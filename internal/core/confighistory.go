@@ -184,6 +184,11 @@ func (h *configHistory) get(id uint64) (historyFile, error) {
 	return h.read(kind, id)
 }
 
+func (h *configHistory) listable(e management.ConfigHistoryEntry) bool {
+	info, err := os.Stat(h.path(e.Kind, e.ID))
+	return err == nil && info.Mode().IsRegular() && info.Size() <= maxHistoryFile
+}
+
 func (h *configHistory) list(current func(kind, account string) string) []management.ConfigHistoryEntry {
 	h.mu.Lock()
 	entries := slices.Clone(h.entries)
@@ -193,7 +198,7 @@ func (h *configHistory) list(current func(kind, account string) string) []manage
 	marked := map[subject]bool{}
 	out := make([]management.ConfigHistoryEntry, 0, len(entries))
 	for _, e := range slices.Backward(entries) {
-		if info, err := os.Stat(h.path(e.Kind, e.ID)); err != nil || !info.Mode().IsRegular() || info.Size() > maxHistoryFile {
+		if !h.listable(e) {
 			continue
 		}
 		s := subject{e.Kind, e.Account}
@@ -306,17 +311,24 @@ func (h *configHistory) pruneLocked() {
 				n++
 			}
 		}
-		for i := 0; n > configHistoryKeep && i < len(h.entries); {
-			old := h.entries[i]
-			if !ofKind(old) {
-				i++
+		if n <= configHistoryKeep {
+			continue
+		}
+		kept := 0
+		for i, e := range slices.Backward(h.entries) {
+			if !ofKind(e) {
 				continue
 			}
-			if err := os.Remove(h.path(old.Kind, old.ID)); err != nil && !errors.Is(err, fs.ErrNotExist) {
-				log.Printf("config history: removing revision %d: %v", old.ID, err)
+			if h.listable(e) {
+				kept++
+				if kept <= configHistoryKeep {
+					continue
+				}
+				if err := os.Remove(h.path(e.Kind, e.ID)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+					log.Printf("config history: removing revision %d: %v", e.ID, err)
+				}
 			}
 			h.entries = slices.Delete(h.entries, i, i+1)
-			n--
 		}
 	}
 }

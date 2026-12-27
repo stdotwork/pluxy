@@ -416,3 +416,41 @@ func TestConfigHistoryPrunesEvenWhenOnlyTheBeforeVersionFits(t *testing.T) {
 		t.Error("the next small change was not kept")
 	}
 }
+
+func TestConfigHistoryPruningPreservesOversizedRevisions(t *testing.T) {
+	for _, index := range []int{0, configHistoryKeep / 2, configHistoryKeep - 1} {
+		t.Run(fmt.Sprint(index), func(t *testing.T) {
+			state := t.TempDir()
+			h := openConfigHistory(state)
+			record := func(i int) {
+				data := fmt.Appendf(nil, `{"marker":%d}`, i)
+				h.record(data, false, fileHash(data), "cli", "marker", nil)
+			}
+			for i := range configHistoryKeep {
+				record(i)
+			}
+			list := func(h *configHistory) []management.ConfigHistoryEntry {
+				return h.list(func(string, string) string { return "" })
+			}
+			before := list(h)
+			if len(before) != configHistoryKeep {
+				t.Fatalf("started with %d revisions, want %d", len(before), configHistoryKeep)
+			}
+			id := before[index].ID
+			path := filepath.Join(state, configHistoryFolder, historyName(id))
+			if err := os.Truncate(path, maxHistoryFile+1); err != nil {
+				t.Fatal(err)
+			}
+			record(configHistoryKeep)
+			for _, history := range []*configHistory{h, openConfigHistory(state)} {
+				got := list(history)
+				if len(got) != configHistoryKeep || got[0].ID <= before[0].ID {
+					t.Errorf("got %d readable revisions, want %d and a new ID", len(got), configHistoryKeep)
+				}
+			}
+			if info, err := os.Stat(path); err != nil || info.Size() != maxHistoryFile+1 {
+				t.Errorf("pruning removed or replaced oversized revision %d: %v", id, err)
+			}
+		})
+	}
+}
