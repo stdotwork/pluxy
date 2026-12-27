@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stdotwork/pluxy/sdk"
@@ -47,6 +48,75 @@ func closedClaudeSettings(t *testing.T) json.RawMessage {
 		t.Fatal(err)
 	}
 	return raw
+}
+
+func TestConcurrentUnknownModelsReadOncePerInterval(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		account := protocol.Account{ID: t.Name(), Credential: &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: "sk-test"}}
+		defer limitReads.Delete(account.ID)
+		captureModelLog(t)
+		var reads atomic.Int32
+		var release chan struct{}
+		base := client.Transport
+		client.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			reads.Add(1)
+			<-release
+			return &http.Response{StatusCode: http.StatusServiceUnavailable, Body: http.NoBody}, nil
+		})
+		defer func() { client.Transport = base }()
+
+		for i := range 32 {
+			release = make(chan struct{})
+			start := make(chan struct{})
+			var returned atomic.Int32
+			for range 32 {
+				go func() {
+					<-start
+					listedOrReadOutputLimits(account, "claude-future-9")
+					returned.Add(1)
+				}()
+			}
+			synctest.Wait()
+			close(start)
+			synctest.Wait()
+			n := returned.Load()
+			close(release)
+			synctest.Wait()
+			if n != 32 {
+				t.Fatalf("%d requests returned before the list read finished, want 32", n)
+			}
+			listedOrReadOutputLimits(account, "claude-another")
+			synctest.Wait()
+			if n := reads.Load(); int(n) != i+1 {
+				t.Fatalf("%d list reads in %d intervals, want one per interval", n, i+1)
+			}
+			time.Sleep(limitRereadAfter)
+		}
+	})
+}
+
+func TestOutputLimitForDatedModels(t *testing.T) {
+	listed := outputLimits([]protocol.Model{
+		{ID: "claude-future-9-20260201", MaxCompletionTokens: 46000},
+		{ID: "claude-future-9-20261101", MaxCompletionTokens: 90000},
+		{ID: "claude-future-9-1-20261101", MaxCompletionTokens: 10000},
+	})
+	for range 128 {
+		if n, ok := maxOutputTokens("claude-future-9", listed); !ok || n != 46000 {
+			t.Fatalf("undated limit = %d, want 46000 to fit both versions", n)
+		}
+	}
+	listed["claude-future-9"] = 70000
+	for model, want := range map[string]int{
+		"claude-future-9":          70000,
+		"claude-future-9-20260201": 46000,
+		"claude-future-9-20261101": 90000,
+		"claude-future-9-20261201": 70000,
+	} {
+		if n, ok := maxOutputTokens(model, listed); !ok || n != want {
+			t.Errorf("%s: limit = %d, want %d", model, n, want)
+		}
+	}
 }
 
 func TestListModelsEveryAccountKind(t *testing.T) {

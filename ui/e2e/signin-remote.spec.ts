@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
-import { nav, useCore } from "./support";
+import { accountRow, nav, openPanel, signIn, useCore } from "./support";
 
 const core = useCore();
 const ELSEWHERE = "http://pluxy-remote.test";
@@ -103,6 +103,26 @@ test("from the computer it runs on, the sign-in is the plain key form, reached w
   await expect(page.getByText("This pluxy runs on another computer")).toHaveCount(0);
   expect(asked).toEqual([]);
   expect(errors).toEqual([]);
+});
+
+test("the sign-in screen waits for a session before loading the other pages", async ({ page }) => {
+  const assets: string[] = [];
+  page.on("request", (request) => {
+    const path = new URL(request.url()).pathname;
+    if (/^\/panel\/(pages-.*\.css|(?:overlays|accounts)-.*\.js)$/.test(path)) assets.push(path);
+  });
+  await page.clock.install();
+  await openPanel(page, core, "/panel/#/accounts");
+  await page.getByLabel("Management key").fill("intentionally-wrong");
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByText("This management key was not accepted.")).toBeVisible();
+  await page.clock.runFor(5_000);
+  expect(assets).toEqual([]);
+
+  await signIn(page, core);
+  await expect(accountRow(page, "local-1")).toBeVisible();
+  expect(assets.filter((path) => path.endsWith(".css"))).toHaveLength(1);
+  expect(assets.filter((path) => path.startsWith("/panel/accounts-"))).toHaveLength(1);
 });
 
 test("a sign-in link from the app opens the panel signed in once, and the same link again asks for the key", async ({

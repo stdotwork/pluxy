@@ -197,6 +197,24 @@ fn recipe() -> Value {
     json!({"client": "Gemini CLI", "kind": "terminal", "program": "gemini", "args": []})
 }
 
+fn preview(tx: &Transactions, input: &Value) -> Result<Value, Error> {
+    let sels = selections(input)?;
+    let (mut v, [env_file, settings_file]) = pinned_read(CHANGED, || {
+        let v = tx.preview(SET, &sels, &Checked)?;
+        let mut images = [None, None];
+        for (image, sel) in images.iter_mut().zip(&sels) {
+            *image = Target::resolve(sel)?.read_now()?.1;
+        }
+        Ok((v, images))
+    })?;
+    v["settings"] = settings_of(
+        env_file.as_deref(),
+        settings_file.as_deref(),
+        input["base_url"].as_str(),
+    );
+    Ok(v)
+}
+
 impl Handler for Gemini {
     fn call(&self, call: &Call) -> Result<Value, Error> {
         let input = &call.input;
@@ -207,24 +225,7 @@ impl Handler for Gemini {
             }
         }
         match call.op.as_str() {
-            "preview" => {
-                let sels = selections(input)?;
-                let tx = Transactions::new(call, data_dir()?);
-                let (mut v, [env_file, settings_file]) = pinned_read(CHANGED, || {
-                    let v = tx.preview(SET, &sels, &Checked)?;
-                    let mut images = [None, None];
-                    for (image, sel) in images.iter_mut().zip(&sels) {
-                        *image = Target::resolve(sel)?.read_now()?.1;
-                    }
-                    Ok((v, images))
-                })?;
-                v["settings"] = settings_of(
-                    env_file.as_deref(),
-                    settings_file.as_deref(),
-                    input["base_url"].as_str(),
-                );
-                Ok(v)
-            }
+            "preview" => preview(&Transactions::new(call, data_dir()?), input),
             "folders" => {
                 let folder = gemini_folder(&env)?;
                 let created = make_folder(&folder)

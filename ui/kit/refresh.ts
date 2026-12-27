@@ -16,6 +16,7 @@ export type RefreshPhase = "idle" | "running" | "done" | "failed";
 export interface RefreshPage {
   disabled: boolean;
   paused?: string;
+  stale?: boolean;
   asks?: (go: () => void) => boolean;
 }
 
@@ -35,6 +36,7 @@ export type RefreshState =
       unread: readonly Unread[];
       live: boolean;
       paused?: string;
+      stale?: boolean;
     };
 
 export interface RefreshHub {
@@ -146,7 +148,8 @@ export function createRefreshHub(): RefreshHub {
 
   return {
     offer(next) {
-      const changed = page?.disabled !== next?.disabled || page?.paused !== next?.paused;
+      const changed =
+        page?.disabled !== next?.disabled || page?.paused !== next?.paused || page?.stale !== next?.stale;
       page = next;
       if (!next) {
         turn++;
@@ -190,6 +193,7 @@ export function createRefreshHub(): RefreshHub {
             unread,
             live: followers.size > 0,
             paused: page.paused,
+            stale: page.stale,
           }
         : { offered: false },
     subscribe(changed) {
@@ -205,12 +209,15 @@ export const RefreshContext = createContext<RefreshHub | undefined>(undefined);
 
 export function usePageRefresh(page: Partial<RefreshPage> & { offered?: boolean } = {}): void {
   const hub = useContext(RefreshContext);
-  const { disabled = false, offered = true, paused } = page;
+  const { disabled = false, offered = true, paused, stale } = page;
   const asks = useRef(page.asks);
   asks.current = page.asks;
   useLayoutEffect(
-    () => hub?.offer(offered ? { disabled, paused, asks: (go) => asks.current?.(go) ?? false } : undefined),
-    [hub, disabled, offered, paused],
+    () =>
+      hub?.offer(
+        offered ? { disabled, paused, stale, asks: (go) => asks.current?.(go) ?? false } : undefined,
+      ),
+    [hub, disabled, offered, paused, stale],
   );
   useLayoutEffect(() => () => hub?.offer(undefined), [hub]);
 }

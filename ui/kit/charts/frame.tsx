@@ -49,13 +49,14 @@ export function ChartTip(props: {
   width: number;
 }) {
   const side = props.x > props.width / 2 ? "left" : "right";
+  const offset = side === "left" ? props.width - props.x : props.x;
   return (
     <div
       class="ch-tip"
       role="tooltip"
       data-side={side}
       style={{
-        [side === "left" ? "right" : "left"]: `${side === "left" ? props.width - props.x : props.x}px`,
+        [side === "left" ? "right" : "left"]: `clamp(0px, ${offset}px, 100% - var(--tip-min))`,
         top: `${props.y ?? 0}px`,
       }}
     >

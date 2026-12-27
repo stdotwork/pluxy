@@ -10,6 +10,7 @@ import { formatRange, formatTime, fullTime, parseTime } from "../time";
 import { byDay, detourOf, shortCount, whyOf } from "./activity";
 import { figuresFor, type Run, runsOf } from "./requestRuns";
 import { SourceMark } from "./requestsRunning";
+import type { Visit } from "./requestsVisit";
 
 const t = strings("requests.table", {
   list: "Requests",
@@ -34,6 +35,8 @@ const t = strings("requests.table", {
   requests: { one: "{count} request", other: "{count} requests" },
   dayFailed: "{count} failed",
   failed: "Failed",
+  original: "Original",
+  succeeded: "Succeeded",
 });
 
 export const stepKey = (key: string): -1 | 1 | undefined =>
@@ -51,12 +54,12 @@ export interface DayRuns {
   runs: Run[];
 }
 
-export const dayRuns = (events: UsageEvent[], now?: number): DayRuns[] =>
+export const dayRuns = (events: UsageEvent[], now?: number, separate = false): DayRuns[] =>
   byDay(events, now).map((d) => ({
     day: d.day,
     count: d.events.length,
     failed: d.events.filter((e) => e.failed).length,
-    runs: runsOf(d.events),
+    runs: runsOf(d.events, separate),
   }));
 
 export interface RequestNames {
@@ -127,21 +130,23 @@ function AskedCells(props: {
       </td>
       <td class="req-account">
         {(account || e.provider) && <ProviderMark extension={e.provider} size="small" />}
-        {account ? (
-          <span class="req-account-name" title={account}>
-            {account}
-          </span>
-        ) : (
-          <span class="req-none" title={t("noneTook")}>
-            <span class="req-none-short">{t("none")}</span>
-            <span class="req-none-full">{t("noneTook")}</span>
-          </span>
-        )}
-        {props.detour && (
-          <span class="req-detour" title={props.note}>
-            {props.detour}
-          </span>
-        )}
+        <span class="req-account-copy">
+          {account ? (
+            <span class="req-account-name" title={account}>
+              {account}
+            </span>
+          ) : (
+            <span class="req-none" title={t("noneTook")}>
+              <span class="req-none-short">{t("none")}</span>
+              <span class="req-none-full">{t("noneTook")}</span>
+            </span>
+          )}
+          {props.detour && (
+            <span class="req-detour" title={props.note}>
+              {props.detour}
+            </span>
+          )}
+        </span>
       </td>
     </>
   );
@@ -219,6 +224,7 @@ function FailureCell(props: { event: UsageEvent; priced: boolean }) {
 }
 
 interface LineKeys {
+  nearby?: Visit["nearby"];
   onStep: (by: -1 | 1) => void;
   onEnter: () => void;
   onEscape?: () => void;
@@ -236,11 +242,14 @@ function Line(props: {
 }) {
   const { event: e, open, keys } = props;
   const run = props.part === "request-run";
+  const offset = keys.nearby && Date.parse(e.timestamp) - keys.nearby.at;
+  const original = keys.nearby?.seq === e.seq;
   return (
     <tbody
       class="activity-request"
       data-seq={run ? undefined : e.seq}
       data-trace={run ? undefined : e.id}
+      data-original={original ? "" : undefined}
       data-in-run={props.part === "request-row-in-run" ? "" : undefined}
     >
       <tr
@@ -275,9 +284,18 @@ function Line(props: {
               }
             }}
           >
+            {keys.nearby && !e.failed && <ResultMark failed={false} size={13} label={t("succeeded")} />}
             <time dateTime={e.timestamp} title={props.title}>
               {props.time}
             </time>
+            {original ? (
+              <strong>{t("original")}</strong>
+            ) : offset ? (
+              <span>
+                {offset > 0 ? "+" : "−"}
+                {timeTaken(Math.abs(offset))}
+              </span>
+            ) : null}
           </button>
         </td>
         {props.children}
@@ -316,7 +334,7 @@ function RunLines(props: {
       key={inRun ? `in-${event.seq}` : "run"}
       event={event}
       part={inRun ? "request-row-in-run" : "request-row"}
-      time={clockOf(event, inRun ? "clockSeconds" : "clock")}
+      time={clockOf(event, inRun || keys.nearby ? "clockSeconds" : "clock")}
       title={fullOf(event)}
       open={props.open === event.seq}
       keys={keys}

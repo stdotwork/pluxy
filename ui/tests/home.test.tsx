@@ -1,4 +1,14 @@
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, jest, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  jest,
+  setSystemTime,
+  test,
+} from "bun:test";
 import { act } from "preact/test-utils";
 import { type Account, api } from "../kit/api";
 import type { Package } from "../kit/api/packages";
@@ -739,9 +749,15 @@ describe("the page", () => {
       all(page.root, "a").find((a) => attr(a, "href") === `#/devices/${id}`)?.textContent;
     expect(row("here")).toContain("Studio");
     expect(row("here")).toContain("Viewing your home");
-    expect(row("d1")).toContain("5 requests");
+    const reported = (device: string) =>
+      all(page.root, "a").find(
+        (a) => attr(a, "href") === `#/requests?device=${device}&since=2026-12-01T00%3A00%3A00Z`,
+      )?.textContent;
+    expect(reported("d1")).toContain("5 requests");
+    expect(reported("studio")).toContain("2 requests");
     expect(row("d2")).toContain("Offline");
-    expect(row("d2")).toContain("1 request");
+    expect(page.text()).toContain("Offline computers report when they reconnect.");
+    expect(reported("d2")).toContain("1 request");
     expect(page.calls.filter((c) => c === "GET /devices/traffic")).toHaveLength(1);
     expect(page.calls).not.toContain("GET /link/computers");
   });
@@ -771,6 +787,7 @@ describe("the page", () => {
     const links = () => all(page.root, "a").filter((a) => attr(a, "href")?.startsWith("#/devices/"));
     expect(links()).toHaveLength(3);
     expect(links().some((a) => a.textContent.includes("Kitchen"))).toBe(true);
+    expect(links().find((a) => a.textContent.includes("Studio"))?.textContent).toContain("No report");
     expect(page.text()).not.toContain("On Kitchen");
     expect(page.text()).not.toContain("1 request running");
     expect(all(page.root, "a").find((a) => attr(a, "href") === "#/devices?view=list")?.textContent).toContain(
@@ -887,6 +904,53 @@ describe("the page", () => {
     return link && [parts(link, "ht-value", "class")[0]?.textContent, attr(link, "href")];
   };
 
+  test("an unavailable status and one lapsed sign-in do not prove the provider is down", async () => {
+    const page = await mount([
+      {
+        ...good,
+        accounts: list(
+          account("active", { extension: claude }),
+          account("lapsed", { extension: claude, state: "reauth_required" }),
+        ),
+        status: hiccup,
+      },
+    ]);
+    expect(parts(page.root, "home-provider")[0]?.textContent).toContain("Not checked");
+    expect(page.text()).not.toContain("None ready");
+    expect(parts(page.root, "home-need")[0]?.textContent).toContain("lapsed");
+  });
+
+  for (const [zone, first] of [
+    ["Asia/Kolkata", 30],
+    ["Asia/Kathmandu", 45],
+  ] as const) {
+    test(`the first hourly total and its request links agree in ${zone}`, async () => {
+      const previous = process.env.TZ;
+      try {
+        process.env.TZ = zone;
+        const start = new Date(2026, 11, 27, 0, first);
+        const time = formatTime(start, "clock");
+        setSystemTime(new Date(2026, 11, 27, 0, 10));
+        const early = await mount([{ ...good, usage: summary(1) }]);
+        expect(figure(early.root, "requests")).toBeUndefined();
+        expect(early.text()).toContain(`Hourly totals start at ${time}`);
+        expect(all(early.root, "a").some((a) => attr(a, "href") === "#/requests?when=today")).toBe(true);
+        await early.unmount();
+        setSystemTime(new Date(2026, 11, 27, 0, 50));
+        const later = await mount([{ ...good, usage: summary(3, 1) }]);
+        expect(later.text()).toContain(`Today from ${time}`);
+        const since = encodeURIComponent(start.toISOString());
+        expect(figure(later.root, "requests")).toEqual(["3", `#/requests?since=${since}`]);
+        expect(figure(later.root, "failed")).toEqual(["1", `#/requests?failed=1&since=${since}`]);
+        expect(later.calls.filter((c) => c.startsWith("GET /usage?"))).toHaveLength(2);
+      } finally {
+        setSystemTime();
+        if (previous === undefined) Reflect.deleteProperty(process.env, "TZ");
+        else process.env.TZ = previous;
+      }
+    });
+  }
+
   test("a slow usage summary holds back neither the accounts nor the requests", async () => {
     const usage = Promise.withResolvers<Reply<unknown>>();
     const page = await mount([{ ...good, usage: usage.promise, events: eventsOf(request(9)) }]);
@@ -897,8 +961,8 @@ describe("the page", () => {
       usage.resolve(summary(5, 4));
     });
     await settle();
-    expect(figure(page.root, "requests")).toEqual(["5", "#/requests"]);
-    expect(figure(page.root, "failed")).toEqual(["4", "#/requests?failed=1"]);
+    expect(figure(page.root, "requests")).toEqual(["5", "#/requests?when=today"]);
+    expect(figure(page.root, "failed")).toEqual(["4", "#/requests?failed=1&when=today"]);
   });
 
   test("a hung summary times out, the next read recovers and a late reply cannot replace it", async () => {
@@ -1020,12 +1084,12 @@ describe("the page", () => {
     expect(text).not.toContain("Last 7 days");
   });
 
-  test("with accounts it says how things stand, then what is left, today, the requests and extension cards", async () => {
+  test("with accounts it says how things stand, then today, what is left, the requests and extension cards", async () => {
     const page = await mount([good]);
     const text = page.text();
     expect(parts(page.root, "home-status")).toHaveLength(0);
     expect(text).toContain("Every account is ready.");
-    const order = ["home-now", "home-quota", "home-today", "home-requests", "slot"].map((p) =>
+    const order = ["home-now", "home-today", "home-quota", "home-requests", "slot"].map((p) =>
       text.indexOf(parts(page.root, p)[0]?.textContent ?? "missing"),
     );
     expect(order).not.toContain(-1);
@@ -1228,6 +1292,32 @@ describe("the page", () => {
   const requestRows = (root: FakeNode) =>
     parts(root, "home-request").map((r) => [r.textContent, attr(r, "href")]);
 
+  test("the first request message retires after another request", async () => {
+    const page = await mount([{ ...good, usage: summary(0) }]);
+    await page.emit({ type: "request.finished", data: request(1) });
+    expect(page.text()).toContain("Your first request went through. work-1 answered it.");
+    await page.emit({ type: "request.finished", data: request(2, { failed: true, status: 500 }) });
+    expect(page.text()).not.toContain("Your first request");
+    await page.emit({ type: "request.finished", data: request(3, { account: "work-2" }) });
+    expect(page.text()).not.toContain("Your first request");
+  });
+
+  test("a failure followed by success does not claim the first request succeeded", async () => {
+    const page = await mount([{ ...good, usage: summary(0) }]);
+    await page.emit({ type: "request.finished", data: request(1, { failed: true, status: 500 }) });
+    await page.emit({ type: "request.finished", data: request(2) });
+    expect(page.text()).not.toContain("Your first request");
+  });
+
+  test("a batch after a quiet start does not credit the newest as the first request", async () => {
+    const page = await mount([
+      { ...good, usage: summary(0) },
+      { ...good, usage: summary(2), events: eventsOf(request(2), request(1)) },
+    ]);
+    await page.refresh();
+    expect(page.text()).not.toContain("Your first request");
+  });
+
   test("requests that repeat are one row with their count, and a failed one says why", async () => {
     const page = await mount(
       [
@@ -1252,11 +1342,74 @@ describe("the page", () => {
     ]);
   });
 
+  test("Overview distinguishes local and remote requests when computers are linked", async () => {
+    const page = await mount(
+      [{ ...good, events: eventsOf(request(10), request(9, { device: desk.id, device_name: desk.name })) }],
+      {
+        devices: () => ({ linking: { open: false }, devices: [desk], requests: [], accounts: [] }),
+      },
+    );
+    expect(requestsOf(page.root)).toContain("On Studio");
+    expect(requestsOf(page.root)).toContain("On desk");
+  });
+
+  test("a request without a tool label still names the computer that handled it", async () => {
+    const page = await mount([
+      { ...good, events: eventsOf(request(9, { device: desk.id, device_name: desk.name })) },
+    ]);
+    expect(requestsOf(page.root)).toContain("desk");
+  });
+
   test("a finished request joins the list at once", async () => {
     const page = await mount([{ ...good, events: eventsOf(request(8)) }]);
     expect(requestRows(page.root)).toHaveLength(1);
     await page.emit({ type: "request.finished", data: request(9, { model: "haiku" }) });
     expect(requestRows(page.root).map(([text]) => text?.startsWith("haiku"))).toEqual([true, false]);
+  });
+
+  test("a device reporting usage refreshes Today, Latest requests and Computers together", async () => {
+    jest.useFakeTimers();
+    try {
+      const round = { ...good, usage: summary(4, 1), events: eventsOf(request(4)) };
+      const page = await mount([round]);
+      const calls = (path: string) => page.calls.filter((c) => c.startsWith(`GET /${path}`)).length;
+      const advance = async (ms: number) => {
+        await act(async () => {
+          jest.advanceTimersByTime(ms);
+        });
+        await settle();
+      };
+      await page.emit({ type: "ready" });
+      const traffic = calls("devices/traffic");
+      await page.emit({ type: "devices.changed", data: {} });
+      await advance(COUNTS_AFTER_MS);
+      expect(calls("usage?")).toBe(2);
+      expect(calls("usage/events")).toBe(1);
+      round.usage = summary(7, 2);
+      round.events = eventsOf(request(7, { device: desk.id, device_name: desk.name }));
+      for (let i = 0; i < 5; i++) await page.emit({ type: "devices.changed", data: { usage: true } });
+      await advance(2_000);
+      expect(figure(page.root, "requests")?.[0]).toBe("7");
+      expect(figure(page.root, "failed")?.[0]).toBe("2");
+      expect(requestRows(page.root)[0]?.[1]).toBe("#/requests?trace=r7");
+      expect(calls("devices/traffic")).toBe(traffic + 1);
+      expect(calls("usage?")).toBe(4);
+      expect(calls("usage/events")).toBe(2);
+      expect(calls("status")).toBe(1);
+      await page.emit({ type: "request.finished", data: request(8) });
+      await page.emit({ type: "devices.changed", data: { usage: true } });
+      round.usage = summary(9, 2);
+      round.events = eventsOf(request(9, { device: desk.id, device_name: desk.name }), request(8));
+      await advance(2_000);
+      expect(calls("usage?")).toBe(4);
+      await advance(COUNTS_AFTER_MS);
+      expect(calls("usage?")).toBe(6);
+      expect(calls("usage/events")).toBe(3);
+      expect(figure(page.root, "requests")?.[0]).toBe("9");
+      expect(requestRows(page.root)[0]?.[1]).toBe("#/requests?trace=r9");
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   test("a tool failing now is named above the accounts, and its next answer clears it without a reload", async () => {

@@ -20,6 +20,7 @@ import {
   type LinkStatus,
   type NoAddressWhy,
 } from "../kit/api";
+import type { ClientKey } from "../kit/api/config";
 import type { NetworkMethod } from "../kit/api/network";
 import type { Gate } from "../kit/api/packages";
 import { Toasts } from "../kit/base/toasts";
@@ -172,6 +173,7 @@ function world(opts: {
   traffic?: ComputersTraffic;
   recording?: boolean;
   taken?: string;
+  keys?: ClientKey[];
   limitKeys?: LentKey[];
   tailscale?: NetworkMethod;
   shareError?: { code: string; message: string; fix?: string };
@@ -198,6 +200,7 @@ function world(opts: {
   const host: Host = {
     call: async <T,>(method: Method, path: string, body?: unknown) => {
       calls.push({ method, path, body });
+      if (method === "GET" && path === "/client-keys" && opts.keys) return reply<T>(200, { keys: opts.keys });
       if (method === "GET" && path === "/devices") return reply<T>(200, state.devices);
       if (method === "GET" && path === "/link") return reply<T>(200, state.link);
       if (method === "GET" && path === "/devices/traffic" && opts.traffic) return reply<T>(200, opts.traffic);
@@ -1938,6 +1941,26 @@ test("the map shows your home, each computer under it with its state, and what i
   expect(m.text()).toContain("30 requests in the last 24 hours");
 });
 
+test("provider totals keep past requests when sharing stops and explain missing providers", async () => {
+  const w = world({
+    devices: home({ ...laptop, limited_to: [] }),
+    accounts: [codexAccount],
+    traffic: dayOf(
+      trafficOf({
+        uses: [
+          { provider: "pluxy/codex", requests: 29 },
+          { requests: 1, failed: 1 },
+        ],
+      }),
+    ),
+  });
+  const m = await w.mount();
+  expect(m.text()).toContain("30 requests in the last 24 hours");
+  expect(m.text()).toContain("1 request with no provider shown");
+  expect(nodeOf(m.root, laptop.id).textContent).toContain("Gets no accounts");
+  expect(nodeOf(m.root, "provider:pluxy/codex").textContent).toContain("29 in 24 h");
+});
+
 test("a request a computer starts shows on the map at once, and is gone when it ends", async () => {
   const w = world({ devices: home(laptop), traffic: dayOf(trafficOf()), accounts: [codexAccount] });
   const m = await w.mount();
@@ -1949,6 +1972,7 @@ test("a request a computer starts shows on the map at once, and is gone when it 
   await w.emit("computers.running", { computer: laptop.id, running });
   expect(nodeOf(m.root, laptop.id).textContent).toContain("1 running");
   expect(dots()).toBe(1);
+  expect(nodeOf(m.root, "provider:pluxy/codex").textContent).toContain("1 running");
   await w.click(nodeOf(m.root, laptop.id));
   expect(pane(m.root).textContent).toContain("gpt-5");
   await w.emit("computers.running", { computer: laptop.id, running: [] });
@@ -2061,6 +2085,7 @@ test("an offline computer says it is offline before what it lacks", async () => 
 test("a computer without a provider says so on the map, and its details say what to run there", async () => {
   const w = world({ devices: home(lackingBox), accounts: [codexAccount] });
   const m = await w.mount();
+  expect(nodeOf(m.root, lackingBox.id).textContent).toContain("Online");
   expect(nodeOf(m.root, lackingBox.id).textContent).toContain("Cannot use ChatGPT (Codex)");
   await w.click(nodeOf(m.root, lackingBox.id));
   expect(pane(m.root).textContent).toContain("pluxy ext install pluxy/codex");
@@ -2251,6 +2276,142 @@ test("even one linked computer can get a group with its own choice of tool keys"
   expect(m.text()).toContain("Only checked accounts");
 });
 
+test("group search stays clearable when another group takes the ninth computer", async () => {
+  const boxes = Array.from({ length: 9 }, (_, i) => deviceN(i + 1));
+  const w = world({ devices: home(...boxes), accounts: [codexAccount] });
+  const m = await w.mount();
+  await w.click(button(m.root, "New group"));
+  const search = () =>
+    all(m.root, "input").find((i) => attr(i, "aria-label") === "Find computers for this group");
+  await change(ticks(m.root)[0]);
+  const field = search();
+  if (!field) throw new Error("missing computer search");
+  await w.type(field, "02");
+  await w.click(button(m.root, "Select all shown (1)"));
+  w.state.devices = home(...boxes.slice(0, 8), deviceN(9, { group: "Other" }));
+  await w.emit("devices.changed");
+  expect(search()?.value).toBe("02");
+  expect(m.text()).toContain("2 selected · 1 hidden by search");
+  expect(m.text()).toContain("box-01, box-02");
+  expect(m.text()).toContain("Accounts removedWork CodexFuture accountsOn → Off");
+  await w.type(field, "");
+  expect(ticks(m.root).length).toBe(9);
+  await change(radio(m.root, "all"));
+  expect(m.text()).not.toContain("Accounts removed");
+  expect(m.text()).toContain("Keep current accounts and tool keys");
+});
+
+test("group key changes follow configuration and reconnects without losing the draft", async () => {
+  const build = { id: "one", label: "Build", masked: "b***" };
+  const deploy = { id: "two", label: "Deploy", masked: "d***" };
+  const extra = { id: "three", label: "Edit", masked: "e***" };
+  const opts = {
+    devices: home(deviceN(1, { group: "Studio" })),
+    keys: [build, deploy],
+  };
+  const w = world(opts);
+  const m = await w.mount();
+  await w.click(button(m.root, "Studio · 1"));
+  await change(all(m.root, "input").filter((i) => i.value === "chosen")[1]);
+  await change(ticks(m.root)[2]);
+  const review = () => parts(m.root, "group-changes")[0]?.textContent;
+  expect(review()).toContain("Tool keys removedBuild");
+  opts.keys = [build, deploy, extra];
+  await w.emit("config.changed");
+  expect(review()).toContain("Tool keys removedBuild · b***, Edit · e***");
+  expect(ticks(m.root).map((box) => box.checked)).toEqual([true, false, true, false]);
+  Reflect.deleteProperty(opts, "keys");
+  await w.emit("config.changed");
+  expect(m.text()).toContain("Couldn’t check which tool keys are active.");
+  expect(m.text()).not.toContain("Deploy");
+  expect(review()).not.toContain("Tool keys removed");
+  opts.keys = [extra];
+  await w.emit("ready");
+  expect(review()).toContain("Tool keys removedEdit");
+  expect(review()).toContain("Inactive keysRemoved key · two");
+});
+
+test("a pending approval updates the active tool keys of a returning computer", async () => {
+  const opts = {
+    ...asking({
+      devices: [{ ...laptop, id: request.core_id, client_key_ids: ["one"] }],
+      approval_groups: [{ name: "Studio", revision: "one", limited_to: null, client_key_ids: null }],
+    }),
+    keys: [{ id: "one", label: "Build", masked: "b***" }],
+  };
+  const w = world(opts);
+  const m = await w.mount();
+  expect(m.text()).toContain("Only Build · b***.");
+  opts.keys = [];
+  await w.emit("config.changed");
+  expect(m.text()).toContain("Removed key · one");
+  expect(m.text()).not.toContain("Only Build");
+});
+
+test("a group compares active choices and future additions, excluding computers that leave", async () => {
+  const limits = { group: "Studio", limited_to: ["acc-1"], client_key_ids: ["old", "gone", "one"] };
+  const w = world({
+    devices: home(deviceN(1, limits), deviceN(2, limits), deviceN(3, { limited_to: [], client_key_ids: [] })),
+    accounts: [codexAccount],
+    keys: [
+      { id: "old", label: "Former", masked: "o***", ended: true },
+      { id: "one", label: "Build", masked: "b***" },
+      { id: "two", label: "Deploy", masked: "d***" },
+    ],
+  });
+  const m = await w.mount();
+  await w.click(button(m.root, "Studio · 2"));
+  expect(m.text()).not.toContain("Changes on save");
+  await change(ticks(m.root)[1], false);
+  await change(ticks(m.root)[2]);
+  await change(radio(m.root, "all"));
+  const review = () => parts(m.root, "group-changes")[0]?.textContent;
+  expect(review()).toContain("box-01Future accountsOff → On");
+  expect(review()).toContain("box-03Accounts addedWork CodexFuture accountsOff → OnTool keys addedBuild");
+  expect(review()).toContain("box-02Keep current accounts and tool keys");
+  expect(review()).toContain("Inactive keysExpired · Former");
+  expect(m.text()).toContain("Removed key · gone");
+  await change(all(m.root, "input").filter((i) => i.value === "all")[1]);
+  expect(review()).toContain("Tool keys addedDeploy · d***Future tool keysOff → On");
+  expect(review()).not.toContain("Former");
+  expect(review()).not.toContain("gone");
+  await change(ticks(m.root)[2], false);
+  await change(ticks(m.root)[0], false);
+  expect(review()).toContain("box-01, box-02Keep current accounts and tool keys");
+  expect(review()).not.toContain("added");
+});
+
+test("group review masks names, groups long lists and warns if a selected computer moves", async () => {
+  const accounts = Array.from({ length: 6 }, (_, i) => ({
+    ...codexAccount,
+    id: `acc-${i}`,
+    label: `Workspace ${i}`,
+  }));
+  const w = world({
+    devices: { ...home(laptop, offlineBox), accounts: accounts.map(({ id }) => ({ id, lent: true })) },
+    accounts,
+    keys: [{ id: "a", label: "Personal build", masked: "a***f" }],
+  });
+  const m = await w.mountTree(
+    <PrivacyContext.Provider value={privacyMasks(true)}>
+      <DevicesPage />
+    </PrivacyContext.Provider>,
+  );
+  expect(w.reads("/client-keys")).toBe(0);
+  await w.click(button(m.root, "New group"));
+  await change(ticks(m.root)[0]);
+  await change(all(m.root, "input").filter((i) => i.value === "chosen")[1]);
+  const review = () => parts(m.root, "group-changes")[0];
+  expect(review()?.textContent).toContain("All 6");
+  expect(review()?.textContent).toContain("Tool keys removed");
+  for (const name of [laptop.name, "Workspace", "Personal build"])
+    expect(review()?.textContent).not.toContain(name);
+  w.state.devices = home({ ...laptop, group: "Other" }, offlineBox);
+  await w.emit("devices.changed");
+  expect(review()).toBeUndefined();
+  expect(m.text()).toContain("A selected computer is no longer available");
+});
+
 test("past eight computers the map groups the quiet ones, and a list with filters in the address holds all", async () => {
   const boxes = Array.from({ length: 12 }, (_, i) => deviceN(i + 1, i === 4 ? { online: false } : {}));
   const w = world({ devices: home(...boxes, lackingBox) });
@@ -2258,6 +2419,7 @@ test("past eight computers the map groups the quiet ones, and a list with filter
   const rows = () => all(m.root, "button").filter((b) => attr(b, "class") === "dlist-row");
   expect(nodes(m.root).length).toBe(8);
   expect(nodeOf(m.root, "more").textContent).toContain("7 more computers");
+  expect(nodeOf(m.root, "more").textContent).toContain("6 online");
   expect(nodeOf(m.root, lackingBox.id)).toBeDefined();
   await w.click(nodeOf(m.root, "more"));
   expect(rows().length).toBe(14);
@@ -2469,6 +2631,23 @@ test("a missing home connection status leaves both home and peers unknown, never
   expect(nodeOf(m.root, attic.id).textContent).toContain("Unknown");
   expect(nodeOf(m.root, attic.id).textContent).not.toContain("7 in 24 h");
   expect(m.text()).toContain("2 unknown");
+});
+
+test("a group of computers with unknown status does not report zero online", async () => {
+  const siblings = Array.from({ length: 9 }, (_, i) => ({
+    ...attic,
+    id: deviceN(i + 1).id,
+    name: `laptop-${i + 1}`,
+  }));
+  const w = world({
+    devices: standalone(),
+    link: { ...linked, connection: "offline" },
+    siblings: told({ why: "away", computers: [...told().computers, ...siblings] }),
+  });
+  const m = await w.mount();
+  const group = nodeOf(m.root, "more").textContent;
+  expect(group).toContain("5 unknown");
+  expect(group).not.toContain("0 online");
 });
 
 test("an older or limiting home says why no other computers are shown", async () => {

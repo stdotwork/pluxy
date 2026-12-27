@@ -33,9 +33,13 @@ the next" you can put it anywhere. Under the other strategies pluxy orders the a
 you can say which one is always first or comes last. **Then use** your API key adds the fallback
 chain for that model.
 
+The panel checks the order every 15 seconds while the page is visible. If a check fails, the clock
+beside the answer marks the last order it could read. Choose **Try again** to check before you
+change the order.
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../assets/screens/order-dark.webp">
-  <img alt="Order and fallbacks: the accounts a model goes to in turn, and how pluxy chooses between them" src="../assets/screens/order-light.webp" width="100%">
+  <img alt="The Order &amp; fallbacks tab shows why pluxy tries Work before Home for claude-demo-sonnet and keeps the paid API key aside." src="../assets/screens/order-light.webp" width="100%">
 </picture>
 
 ## Strategies
@@ -91,6 +95,10 @@ After `/clear`, Claude Code has a new session ID, and the agent tools it started
 old one. Tell the agent to pass its current `$CLAUDE_CODE_SESSION_ID` to `pin_session`.
 
 ## Fallback chains
+
+In **Accounts › Order & fallbacks**, choose **Then use another model**. Keep the requested model
+first, pick the model to try next, then choose **Save**. The order above shows when pluxy would
+move to that step. Use **Change the fallback** to edit the steps.
 
 A fallback chain lists what to try, in order, for a model name. Each step names a model and,
 optionally, a provider, a kind of access and accounts:

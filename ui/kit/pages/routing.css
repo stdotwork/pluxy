@@ -539,6 +539,10 @@
     box-shadow: var(--px-shadow-raised);
   }
 
+  .routing-picture > .stale-notice {
+    margin: calc(var(--s) * 4) calc(var(--s) * 4) 0;
+  }
+
   .routing-picture > .state-pane {
     padding: calc(var(--s) * 5);
   }

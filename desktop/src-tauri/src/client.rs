@@ -139,7 +139,7 @@ fn put_allowed(path: &str) -> bool {
             && s.bytes()
                 .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
     }
-    if path == "/config" || path == "/theme" {
+    if matches!(path, "/config" | "/theme" | "/devices/group") {
         return true;
     }
     if let Some(name) = path.strip_prefix("/chains/") {
@@ -809,7 +809,7 @@ impl Client {
                     return Reply::failed(
                         400,
                         "invalid_request",
-                        "PUT is only allowed for /config, /theme, /themes/{publisher}/{name} and /chains/{name}",
+                        "PUT is only allowed for /config, /theme, /themes/{publisher}/{name}, /chains/{name} and /devices/group",
                     );
                 }
                 let req = within(
@@ -1244,6 +1244,9 @@ mod tests {
             "/theme/x",
             "/theme?x=1",
             "/config?x=1",
+            "/devices",
+            "/devices/group/member",
+            "/devices/group?x=1",
             "/chains/",
             "/chains",
             "/chains/a/b",
@@ -1260,6 +1263,7 @@ mod tests {
         assert_eq!(c.call("k", "PUT", "/themes/t3/nightfall", None).status, 0);
         for path in [
             "/config",
+            "/devices/group",
             "/theme",
             "/themes/t3/nightfall",
             "/themes/a-1/b-2",

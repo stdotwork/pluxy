@@ -14,6 +14,15 @@ A linked device:
 
 Each device keeps the rest of its own settings, such as its address, logs and updates.
 
+Open **Devices** on your home to see which computers are online and where their requests go.
+In this example, Desk and StudioBook belong to the **Design** group. Lab also uses the same
+ChatGPT account. Each of the three linked computers has one request in progress.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../assets/screens/devices-dark.webp">
+  <img alt="The Devices map shows Studio linked to Desk, Lab and StudioBook. The four computers sent 45 requests to ChatGPT in the last 24 hours." src="../assets/screens/devices-light.webp" width="100%">
+</picture>
+
 ## Give a guest temporary access
 
 On the home, open **Devices** and choose **Guest access** (under **More actions** on a phone).
@@ -85,6 +94,11 @@ Under **Tool keys from home**, **All keys** includes new and guest keys. Pick **
 tick only the ones you want accepted on these computers. Leave them all off to accept no client
 keys from home. Give each tool its own key in **Tools** if you want to choose them separately.
 Anyone with a key can use it from another app. Local keys and quota keys are unaffected.
+
+Before you choose **Save group**, check **Changes on save**. It shows which computers gain or
+lose accounts and tool keys, including computers hidden by your search. Expand a count to see
+all the names. Check **Future accounts** and **Future tool keys** if you changed whether new
+ones are included automatically.
 
 When another computer asks to link, you can add it to an existing group before it connects.
 On **Overview** or **Devices**, check the match phrase and choose a **Computer group**.
@@ -247,11 +261,19 @@ nothing there. Run Tailscale with its own network interface, or give your home's
 
 ## In the panel and the desktop app
 
-**Devices** shows your home in the middle of its computers, each with the coding tools it ran in the last
-24 hours, joined to the AI services it uses. A line gets thicker with more requests, and a tool's mark moving
-along it is a request running now. A thin grey line is a connection without requests. A dark screen is a
-computer that is offline, and a warning sign on one needs a look. pluxy picks a laptop, desktop or server
-from the computer's name and system.
+Open **Devices** to see which computers are online, what they ran and which need attention. On a
+small screen your home comes first. The pictures of laptops, desktops and servers are based on
+each computer’s name and operating system. Hover over a computer or provider to highlight its
+connections. With the keyboard, use the arrow keys to move around the map and Enter to open details.
+
+- A **Home link** connects a computer to the home that manages its sign-ins. A dotted link means
+  pluxy can’t confirm the connection is online.
+- A dashed line to a provider shows **Account access** with no requests in the last 24 hours.
+- A solid line to a provider shows requests in the last 24 hours, even if access has since changed.
+  Thicker lines mean more requests. A moving dot or tool icon marks a new or running request.
+  The total includes requests with no provider shown, such as a request for an unknown model.
+
+### Manage computers
 
 - On your home, **Add a computer** goes from start to finish. If no other computer can reach this pluxy
   yet, it offers your local network or Tailscale and sets up the one you pick. It then shows the command

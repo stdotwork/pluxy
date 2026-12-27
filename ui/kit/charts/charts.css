@@ -148,11 +148,12 @@
   }
 
   .ch-tip {
+    --tip-min: min(100%, 11rem);
     position: absolute;
     z-index: 3;
     display: grid;
     gap: 6px;
-    min-width: 11rem;
+    min-width: var(--tip-min);
     max-width: 18rem;
     padding: 8px 12px;
     border: var(--px-shape-border) solid var(--px-color-card-border);

@@ -4,6 +4,7 @@ import { Icon } from "../icons";
 import { usePrivacy } from "../privacy";
 import { strings } from "../strings";
 import { clockText } from "../time";
+import { requestsHref } from "./activity";
 import { devicesHash, HERE, HOME, shownNames } from "./computers";
 import { deviceState } from "./devices.helpers";
 
@@ -11,6 +12,9 @@ const t = strings("home.computers", {
   title: "Computers",
   since: "Reported since {time}",
   manage: "Manage devices",
+  delay: "Offline computers report when they reconnect.",
+  missing: "No report",
+  on: "Requests on {computer} since {time}",
   all: "All {count} computers",
   onlineOf: "{online} of {count} online",
   here: "Viewing your home",
@@ -94,7 +98,7 @@ export function HomeComputers(props: {
       name: d.name,
       state: t(state),
       online: state === "online",
-      count: time ? report?.requests : undefined,
+      count: time && (state === "online" || report?.requests) ? report?.requests : undefined,
       running: state === "online" && !last ? (report?.running.length ?? 0) : 0,
     };
   });
@@ -124,6 +128,7 @@ export function HomeComputers(props: {
             <span class="home-section-note">
               {t("since", { time })}
               {last && <> · {last}</>}
+              {devices.some((d) => d.online === false) && ` · ${t("delay")}`}
             </span>
           )}
         </h2>
@@ -138,25 +143,32 @@ export function HomeComputers(props: {
       </header>
       <div class="hc-strip home-card">
         {shown.map(({ id, state, online, running, count }) => (
-          <a key={id} href={devicesHash({ pick: id })}>
-            <Icon name={id === HERE ? "home" : "computer"} size={20} />
-            <span class="hc-copy">
-              <strong title={names.get(id)}>{names.get(id)}</strong>
-              <span>
-                {state ? <StateChip tone={online ? "good" : "muted"}>{state}</StateChip> : t("here")}
-                {running > 0 && <> · {t("running", { count: running })}</>}
+          <div class="hc-machine" key={id}>
+            <a href={devicesHash({ pick: id })}>
+              <Icon name={id === HERE ? "home" : "computer"} size={20} />
+              <span class="hc-copy">
+                <strong title={names.get(id)}>{names.get(id)}</strong>
+                <span>
+                  {state ? <StateChip tone={online ? "good" : "muted"}>{state}</StateChip> : t("here")}
+                  {running > 0 && <> · {t("running", { count: running })}</>}
+                </span>
               </span>
-            </span>
-            {count !== undefined && (
-              <span class="hc-count">
+              {time && count === undefined && t("missing")}
+              <Icon name="chevron" size={12} />
+            </a>
+            {count !== undefined && time && traffic && (
+              <a
+                class="hc-count"
+                aria-label={`${t("on", { computer: names.get(id) ?? "", time })} · ${t("requests", { count })}`}
+                href={requestsHref({ device: id === HERE ? link.core_id : id, since: traffic.since })}
+              >
                 {t("requests", { count })}
                 <span aria-hidden="true">
                   <i style={{ width: `${(count / most) * 100}%` }} />
                 </span>
-              </span>
+              </a>
             )}
-            <Icon name="chevron" size={12} />
-          </a>
+          </div>
         ))}
       </div>
     </div>

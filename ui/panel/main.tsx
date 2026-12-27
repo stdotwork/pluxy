@@ -17,14 +17,15 @@ import { panelStatus, type Reach, ReachWatch } from "./status";
 
 const PAGES_AFTER_MS = 1_500;
 
-waitForStyles(pageStyles(document));
-
 if ("serviceWorker" in navigator) {
   void navigator.serviceWorker.register("/panel/offline.js").catch(() => {});
 }
 
 const reached = new ReachWatch();
 const host = browserHost({ heard: reached.heard });
+const signedIn = host.whenSignedIn();
+waitForStyles(signedIn.then(() => pageStyles(document)));
+
 const themes = new ThemeState(host, document, [defaultTheme, atelier, midnight, terminal, paper]);
 const privacy = prefsPrivacy(host);
 watchPref("privacy", (value) => privacy.adopt(value === "on"));
@@ -61,5 +62,5 @@ function Panel(props: { signInReason?: string }) {
 
 signInReason(link, host).then((reason) => {
   render(<Panel signInReason={reason} />, document.body);
-  setTimeout(loadCorePages, PAGES_AFTER_MS);
+  signedIn.then(() => setTimeout(loadCorePages, PAGES_AFTER_MS));
 });

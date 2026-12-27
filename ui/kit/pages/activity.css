@@ -839,16 +839,14 @@
     transform: rotate(90deg);
   }
 
-  .requests-table td.req-account {
-    overflow: hidden;
-  }
-
-  .req-account-name:not(:last-child) {
-    min-width: 2.5rem;
+  .req-account-copy {
+    display: flex;
+    flex-wrap: wrap;
+    column-gap: calc(var(--s) * 2);
+    min-width: 0;
   }
 
   .req-detour {
-    flex: none;
     color: var(--px-color-text-muted);
     font-size: var(--px-font-size-small);
   }
@@ -1011,7 +1009,7 @@
       justify-self: start;
     }
 
-    .req-row:not([data-failed]) > .req-account > .req-none,
+    .req-row:not([data-failed]) > .req-account .req-none,
     .req-none-short,
     .requests-table .req-in-run {
       display: none;
@@ -1098,6 +1096,55 @@
 
   .activity-end > p {
     margin: 0;
+  }
+
+  .req-nearby,
+  .request-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: calc(var(--s) * 2);
+    font-size: var(--px-font-size-small);
+    overflow-wrap: anywhere;
+  }
+
+  .req-nearby {
+    position: sticky;
+    top: 0;
+    z-index: 3;
+    background: var(--px-color-card);
+    border-bottom: var(--px-shape-border) solid var(--px-color-border);
+    padding: calc(var(--s) * 3) calc(var(--s) * 4);
+  }
+
+  .req-nearby ~ .req-card thead {
+    position: static;
+  }
+
+  .req-nearby ~ .req-card .req-open {
+    scroll-margin-top: 110px;
+  }
+
+  .req-nearby > span:last-child {
+    color: var(--px-color-text-muted);
+  }
+
+  .activity-request[data-original] {
+    box-shadow: inset 3px 0 var(--px-color-focus);
+    background: var(--px-color-row-hover);
+  }
+
+  .req-open > span,
+  .req-open strong {
+    display: block;
+    font-size: var(--px-font-size-label);
+    line-height: 1.25;
+  }
+
+  .req-open .result-mark {
+    display: inline-block;
+    vertical-align: middle;
+    margin-inline-end: var(--s);
   }
 
   .req-pane.detail {
@@ -1203,6 +1250,7 @@
 
   .req-pane-status {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: calc(var(--s) * 2);
     min-width: 0;
@@ -1222,7 +1270,7 @@
     color: var(--px-color-text-muted);
     font-size: var(--px-font-size-small);
     font-variant-numeric: tabular-nums;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
   }
 
   .req-pane-title {
@@ -1276,8 +1324,8 @@
     overflow-wrap: anywhere;
   }
 
-  .req-pane .request-story p,
-  .req-pane .request-story ul {
+  .req-pane > :is(p, ul),
+  .req-pane .request-story :is(p, ul) {
     margin: 0;
   }
 
@@ -1286,6 +1334,8 @@
     border-inline-start: 2px solid var(--px-color-error);
   }
 
+  .request-actions:empty,
+  .request-chips:empty,
   .req-pane .request-story:empty {
     display: none;
   }
@@ -1334,7 +1384,7 @@
     min-width: 0;
   }
 
-  .request-next .b-button {
+  .request-actions .b-button {
     max-width: 100%;
   }
 
@@ -1407,6 +1457,20 @@
     color: var(--px-color-text-muted);
   }
 
+  .request-attempts {
+    overflow-wrap: anywhere;
+    font-size: var(--px-font-size-small);
+  }
+
+  .attempt-scale {
+    display: flex;
+    justify-content: space-between;
+    margin-top: calc(var(--s) * 3);
+    border-bottom: 1px solid var(--px-color-border);
+    color: var(--px-color-text-muted);
+    font-size: var(--px-font-size-label);
+  }
+
   .detail .request-attempts h3 {
     margin: 0 0 calc(var(--s) * 2);
     font-size: var(--px-font-size-small);
@@ -1439,6 +1503,7 @@
 
   .attempt-track {
     position: relative;
+    overflow: hidden;
     height: 10px;
     border-radius: 3px;
     background: var(--px-color-meter-track);
@@ -1494,7 +1559,7 @@
   }
 
   .request-attempts .attempt-why {
-    margin-top: calc(var(--s) * 2);
+    margin-bottom: calc(var(--s) * 2);
     color: var(--px-color-text);
     font-size: inherit;
   }
@@ -1514,8 +1579,9 @@
   }
 
   .request-attempts .request-attempt-result {
-    flex: none;
-    white-space: nowrap;
+    max-width: 50%;
+    text-align: end;
+    text-wrap: balance;
   }
 
   .request-attempts .request-attempt-result[data-result="ok"] {

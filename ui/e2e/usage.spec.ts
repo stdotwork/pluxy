@@ -246,6 +246,9 @@ test("a request that fell back says how many accounts failed, and its row what e
   await expect(pane(page)).toContainText(
     "tries-second is a backup in its provider's account order: no account above it could take the request then.",
   );
+  const retry = request.locator(".req-detour");
+  await expect(retry).toBeInViewport({ ratio: 1 });
+  expect(await retry.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
   const attempts = pane(page).locator(".request-attempts li");
   await expect(attempts).toHaveCount(2);
   await expect(attempts.nth(0)).toContainText("tries-first");

@@ -30,6 +30,24 @@ async function open(page: Page, theme: string, appearance: (typeof APPEARANCES)[
 for (const theme of THEMES) {
   for (const appearance of APPEARANCES) {
     const name = `${theme || "pluxy/default"} in ${appearance}`;
+    test(`the current computer and the add action stand out on the Devices map: ${name}`, async ({
+      page,
+    }) => {
+      await open(page, theme, appearance);
+      await goTo(page, "Devices");
+      const labels = page.locator(".dnet-tag[data-here], .dnet-add strong");
+      await expect(labels).toHaveCount(2);
+      const measured = await measureContrast(labels);
+      const add = page.getByRole("button", { name: "Add a computer", exact: true });
+      await expect(add).toBeVisible();
+      measured.push(...(await measureContrast(add)));
+      await page.locator(".dnet-computer[data-here]").click();
+      const links = page.locator(".dpane-links a");
+      await expect(links).toHaveCount(2);
+      measured.push(...(await measureContrast(links)));
+      expect(measured.filter((m) => m.ratio < AA)).toEqual([]);
+    });
+
     test(`badge text is readable on every surface: ${name}`, async ({ page }) => {
       await open(page, theme, appearance);
       await page.evaluate(
@@ -87,6 +105,11 @@ for (const theme of THEMES) {
       await expect(page.locator('[data-part="home-status"][data-verdict="nothing-serving"]')).toBeVisible();
       await expect(page.locator('[data-part="home-requests"]')).toBeVisible();
       await expect(page.locator('[data-part="home-quota"]')).toBeVisible();
+      if (theme === "") {
+        const badge = page.locator('[data-part="nav-badge"]');
+        await expect(badge).toBeVisible();
+        expect((await measureContrast(badge))[0]?.ratio).toBeGreaterThanOrEqual(AA);
+      }
       const parts = page.locator(
         [
           '[data-part="home-status"] .notice',
@@ -154,7 +177,7 @@ for (const theme of THEMES) {
         const pages = await page
           .locator(".theme-sample .ts-page")
           .evaluateAll((elements) => elements.map((el) => getComputedStyle(el).backgroundColor));
-        expect(pages[0]).toBe(appearance === "light" ? "rgb(249, 249, 250)" : "rgb(15, 15, 18)");
+        expect(pages[0]).toBe(appearance === "light" ? "rgb(251, 250, 247)" : "rgb(24, 23, 22)");
         expect(new Set(pages).size).toBe(5);
       } finally {
         await core.mgmt("DELETE", "/themes/me/broken");

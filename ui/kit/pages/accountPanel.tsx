@@ -29,7 +29,7 @@ import { clientNames, ModelRate } from "./accountTools";
 import { Panel, Section } from "./detailPane";
 import { count, Hours } from "./devicesMap";
 import { slug } from "./requestsRunning";
-import { PanelActions, type RowActionSet, RowTest } from "./rowActions";
+import { PanelActions, QuotaButton, type RowActionSet, RowTest } from "./rowActions";
 import { ToolMark } from "./toolMark";
 import { WhoMayUse, whoTitle } from "./whoMayUse";
 import { canRule, ruleOf } from "./whoMayUse.helpers";
@@ -308,11 +308,12 @@ export function AccountPanel(props: {
             <Icon name={kindIcon(a)} size={13} />
             <span>{kindLine(a)}</span>
           </p>
+          {!p.on && !!a.tags?.length && <p class="dpane-state">{a.tags.join(" · ")}</p>}
           {a.source === "home" && <ManagedOnHome compact />}
         </>
       }
     >
-      <Callout account={a} status={s} name={line.name} ids={ids} run={props.run} />
+      {s.kind !== "off" && <Callout account={a} status={s} name={line.name} ids={ids} run={props.run} />}
       {s.kind === "kept_aside" && s.sentence && (
         <p class="dpane-quiet">
           {p.text(s.sentence, ids)} <a href="#/routing">{t("change")}</a>
@@ -326,7 +327,10 @@ export function AccountPanel(props: {
       {!broken && (
         <>
           {w && (
-            <Section title={t("quota")}>
+            <Section
+              title={t("quota")}
+              end={<QuotaButton account={a} name={line.name} actions={props.actions} />}
+            >
               <LimitList
                 w={w}
                 name={line.name}

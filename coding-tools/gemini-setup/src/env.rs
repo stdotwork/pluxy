@@ -78,14 +78,18 @@ pub fn check(bytes: Option<&[u8]>) -> Result<(), Error> {
     Ok(())
 }
 
-pub fn get(bytes: Option<&[u8]>, key: &str) -> Result<Option<String>, Error> {
+fn lookup<'a>(bytes: Option<&'a [u8]>, key: &str) -> Result<Option<(&'a str, String)>, Error> {
     let mut found = None;
     for line in text(bytes)?.lines() {
         if let Some(a) = assignment(line).filter(|a| a.key == key) {
-            found = Some(value_of(a.raw)?);
+            found = Some((a.raw, value_of(a.raw)?));
         }
     }
     Ok(found)
+}
+
+pub fn get(bytes: Option<&[u8]>, key: &str) -> Result<Option<String>, Error> {
+    Ok(lookup(bytes, key)?.map(|(_, value)| value))
 }
 
 fn eol(source: &str) -> &'static str {
@@ -160,8 +164,8 @@ impl Merge for Checked {
         for key in KEYS {
             let untouched = get(Some(out.as_bytes()), key)? == get(applied, key)?;
             if untouched {
-                let before = get(original, key)?;
-                out = rewrite(&out, key, before.as_deref());
+                let before = lookup(original, key)?.map(|(raw, _)| raw);
+                out = rewrite(&out, key, before);
             }
         }
         if original.is_none() && out.trim().is_empty() {

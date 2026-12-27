@@ -2,14 +2,21 @@ import { type ComponentChildren, createContext, type Ref } from "preact";
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { PageHeader } from "./base";
 import type { Crumb } from "./base/header";
-import { BrandMark } from "./brand";
 import { Icon, type IconName } from "./icons";
 import { type PulseTarget, usePulse } from "./pulse";
 import { RefreshContext, type RefreshHub } from "./refresh";
 import { RefreshControl } from "./refreshControl";
 import { RefreshNotice } from "./refreshNotice";
 import { useRootMark } from "./rootMark";
-import { type CoreStatus, type NavLink, type SearchButton, Sidebar, type Switcher, TabBar } from "./sidebar";
+import {
+  Brand,
+  type CoreStatus,
+  type NavLink,
+  type SearchButton,
+  Sidebar,
+  type Switcher,
+  TabBar,
+} from "./sidebar";
 import { strings } from "./strings";
 import type { ThemeState } from "./theme/state";
 import { HeadContext, type HeadSlot } from "./ui";
@@ -236,7 +243,7 @@ function NavSheet(props: { onClose: () => void; children: ComponentChildren }) {
     const root = box.current;
     if (!root) return;
     const current = root.querySelector<HTMLElement>('[aria-current="page"]');
-    (current ?? tabbables(root)[0] ?? root).focus({ preventScroll: true });
+    (current ?? tabbables(root)[0] ?? root).focus();
   }, []);
   useEffect(() => {
     const away = () => onClose();
@@ -276,19 +283,6 @@ function NavSheet(props: { onClose: () => void; children: ComponentChildren }) {
       </div>
     </div>
   );
-}
-
-function useScrolled(pane: { current: HTMLElement | null }, page: string): boolean {
-  const [scrolled, setScrolled] = useState(false);
-  useEffect(() => {
-    const el = pane.current;
-    if (!el) return;
-    const read = () => setScrolled(el.scrollTop > 2);
-    read();
-    el.addEventListener("scroll", read, { passive: true });
-    return () => el.removeEventListener("scroll", read);
-  }, [pane, page]);
-  return scrolled;
 }
 
 export function AppFrame(props: {
@@ -351,7 +345,6 @@ export function AppFrame(props: {
 
   const slot = useHeadSlot();
   const framed = useFrameSlot();
-  const scrolled = useScrolled(pane, props.page);
   const pageFrame = framed.frame;
   const pageWidth = pageFrame?.width ?? props.width ?? "wide";
   const title = props.head.fixedTitle ? props.head.title : (slot.title ?? props.head.title);
@@ -418,12 +411,7 @@ export function AppFrame(props: {
             sidebar={() => frame.current?.querySelector<HTMLElement>("[data-slot=sidebar]") ?? null}
           />
         )}
-        <div
-          class="frame-body"
-          data-scrolled={scrolled ? "" : undefined}
-          data-width={pageWidth}
-          data-controls={props.head.controls ? "" : undefined}
-        >
+        <div class="frame-body" data-width={pageWidth} data-controls={props.head.controls ? "" : undefined}>
           <PageHeader
             title={title}
             icon={props.head.icon}
@@ -488,10 +476,7 @@ export function FlowFrame(props: {
     <div class="shell" data-part="shell" data-frame="flow" ref={props.rootRef}>
       <div class="flow" data-part="flow-frame">
         <header class="flow-bar">
-          <span class="sb-brand" data-part="brand">
-            <BrandMark />
-            <span class="sb-label">{props.brand}</span>
-          </span>
+          <Brand brand={props.brand} />
           {props.end && <div class="flow-bar-end">{props.end}</div>}
         </header>
         <main class="main flow-main" data-part="main" data-pane tabIndex={-1}>

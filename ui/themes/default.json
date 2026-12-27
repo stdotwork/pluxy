@@ -2,14 +2,34 @@
   "theme_version": 0,
   "id": "pluxy/default",
   "name": "Default",
-  "description": "Zinc neutrals and one blue, in Inter, with the page on a panel inset from the window.",
+  "description": "Warm paper and ink, with gold for your place and blue for actions.",
   "appearance": "both",
   "tokens": {
     "font.body": "\"Inter Variable\", -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
-    "color.chrome": "#f1f1f3",
-    "color.nav-control": "var(--px-color-nav)"
+    "color.chrome": "#f3efe6",
+    "color.bg": "#fbfaf7",
+    "color.surface-raised": "#f3f1ec",
+    "color.text": "#191816",
+    "color.text-muted": "#615e57",
+    "color.border": "#e2ded5",
+    "color.nav-control": "var(--px-color-nav)",
+    "color.nav-indicator": "#936311",
+    "size.control": "32px",
+    "size.row": "36px",
+    "size.header": "64px"
   },
   "dark": {
-    "color.chrome": "#09090b"
+    "color.chrome": "#111010",
+    "color.bg": "#181716",
+    "color.surface": "#211f1e",
+    "color.surface-raised": "#2b2927",
+    "color.text": "#f6f2e9",
+    "color.text-muted": "#b6b0a6",
+    "color.text-subtle": "#a8a298",
+    "color.border": "#393633",
+    "color.accent": "#628eff",
+    "color.message-action": "color-mix(in srgb, var(--px-color-accent) 78%, black)",
+    "color.nav-selected": "#302b23",
+    "color.nav-indicator": "var(--px-color-brand-accent)"
   }
 }

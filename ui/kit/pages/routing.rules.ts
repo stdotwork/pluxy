@@ -63,6 +63,7 @@ const t = strings("routing.rules", {
   totalTimeoutAbout: "Default for every account from start to finish. 0 turns the limit off.",
   notNumber: "Enter a number.",
   notWhole: "Enter a whole number.",
+  invalidRest: "Enter 0 or more seconds, or -1 to skip the wait.",
   tooSmall: "Enter {min} or more.",
   tooBig: "Enter {max} or less.",
   tooFine: "Enter 0, or {least} or more.",
@@ -217,6 +218,7 @@ export function parseNumber(
   const n = Number(s);
   if (!Number.isFinite(n)) return { error: t("notNumber") };
   if (def.whole && !Number.isInteger(n)) return { error: t("notWhole") };
+  if (def.min === -1 && n < 0 && n !== -1) return { error: t("invalidRest") };
   if (def.min !== undefined && n < def.min) return { error: t("tooSmall", { min: def.min }) };
   if (def.max !== undefined && n > def.max) return { error: t("tooBig", { max: def.max }) };
   if (def.perShown && n > 0 && n * def.perShown < 1)

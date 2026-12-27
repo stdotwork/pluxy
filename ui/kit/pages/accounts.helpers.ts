@@ -227,10 +227,14 @@ export function showOf(line: Line): Show {
 export interface Fact {
   text: string;
   count: number;
-  show?: Show;
+  show: Show;
 }
 
-export function factsLine(input: { lines: readonly Line[]; showing?: Show }): Fact[] {
+export function factsLine(input: {
+  lines: readonly Line[];
+  showing?: Show;
+  available?: readonly Line[];
+}): Fact[] {
   const n: Record<Show, number> = {
     needs: 0,
     serving: 0,
@@ -250,14 +254,15 @@ export function factsLine(input: { lines: readonly Line[]; showing?: Show }): Fa
     quota: t("quotaOnly"),
     off: t("turnedOff"),
   };
-  return SHOWS.filter((show) => n[show] > 0 || show === input.showing).map((show) => ({
+  const kinds = new Set((input.available ?? input.lines).map(showOf));
+  return SHOWS.filter((show) => kinds.has(show) || show === input.showing).map((show) => ({
     text: words[show],
     count: n[show],
     show,
   }));
 }
 
-export const SORTS = ["order", "name", "needs", "oldest"] as const;
+export const SORTS = ["order", "name", "needs", "oldest", "least"] as const;
 
 export type Sort = (typeof SORTS)[number];
 
@@ -278,6 +283,13 @@ const byName = (x: Line, y: Line) => x.name.localeCompare(y.name) || x.account.i
 const byNeed = (line: Line) => NEED_RANK[showOf(line)];
 const byAge = (line: Line) => (line.miss ? 0 : (line.quotaAt ?? Number.MAX_SAFE_INTEGER));
 
+const byQuota = (line: Line) =>
+  Math.min(
+    ...line.windows.map(({ member }) =>
+      member?.usedPercent === undefined ? Infinity : 100 - member.usedPercent,
+    ),
+  );
+
 export function arrange(
   sections: readonly Section[],
   pick: { query: string; tag?: string; show?: Show; sort: Sort },
@@ -286,7 +298,7 @@ export function arrange(
     (!pick.tag || l.account.tags?.includes(pick.tag)) &&
     matchesSearch(l, pick.query) &&
     (pick.show === undefined || showOf(l) === pick.show);
-  const rank = pick.sort === "needs" ? byNeed : pick.sort === "oldest" ? byAge : undefined;
+  const rank = { order: undefined, name: undefined, needs: byNeed, oldest: byAge, least: byQuota }[pick.sort];
   const order = rank ? (x: Line, y: Line) => rank(x) - rank(y) : pick.sort === "name" ? byName : undefined;
   const shown = sections
     .map((s) => ({
@@ -300,7 +312,9 @@ export function arrange(
     }))
     .filter((s) => s.groups.length > 0);
   if (rank) {
-    const first = (s: Section) => Math.min(...s.groups.flatMap((g) => g.lines.map(rank)));
+    const groupRank = (g: PoolGroup) => Math.min(...g.lines.map(rank));
+    for (const s of shown) s.groups.sort((x, y) => groupRank(x) - groupRank(y));
+    const first = (s: Section) => Math.min(...s.groups.map(groupRank));
     return shown.sort((x, y) => first(x) - first(y));
   }
   if (pick.sort === "name") return shown;

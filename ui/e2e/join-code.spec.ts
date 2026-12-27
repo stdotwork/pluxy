@@ -14,6 +14,9 @@ async function openDevices(page: Page, core: Core) {
   return page.locator("body");
 }
 
+const addInHeader = (page: Page) =>
+  page.locator('[data-part="header-actions"]').getByRole("button", { name: "Add a computer", exact: true });
+
 const addIn = (page: Page) =>
   (page.viewportSize()?.width ?? 1280) < 700
     ? page.locator('[data-node="add"]')
@@ -215,14 +218,14 @@ for (const size of SIZES) {
       await expect(dialog.getByText("laptop is linked.")).toHaveCount(0);
       await page.keyboard.press("Escape");
       await expect(dialog).toHaveCount(0);
-      await expect(addIn(page)).toBeFocused();
+      await expect(addInHeader(page)).toBeFocused();
     });
 
     test("by keyboard, a control on the page that goes away with its row hands the focus to Add a computer", async ({
       page,
     }) => {
       const modal = await openDevices(page, home);
-      const add = addIn(page);
+      const add = addInHeader(page);
       const answer = async (name: string, press: "Approve" | "Decline") => {
         await home.mgmt("POST", "/devices/linking", {});
         expect((await other.mgmt("POST", "/link", { address: home.base, name })).status).toBe(202);
@@ -777,7 +780,7 @@ for (const scheme of ["light", "dark"] as const) {
       await page.keyboard.press("Escape");
       await expect(dialog).toHaveCount(0);
       await expect(modal).toBeVisible();
-      await expect(addIn(page)).toBeFocused();
+      await expect(addInHeader(page)).toBeFocused();
       await expect(modal.getByText("Join code for one computer")).toBeVisible();
       await page.unrouteAll({ behavior: "wait" });
       await modal.getByRole("button", { name: "Stop and end the join code" }).click();

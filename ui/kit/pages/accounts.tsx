@@ -100,6 +100,7 @@ const t = strings("accounts", {
   sortName: "Name",
   sortNeeds: "Needs you first",
   sortOldest: "Oldest quota first",
+  sortLeast: "Least quota left",
   select: "Select",
   selectAll: "Select all",
   selectShown: "Select shown",
@@ -110,7 +111,6 @@ const t = strings("accounts", {
   clearSelection: "Clear",
   selectOne: "Select {name}",
   selected: { one: "{count} selected", other: "{count} selected" },
-  selectedHidden: "{count} selected, {hidden} not shown",
   statusUnread: "Could not check which AI services are running.",
   weekUnread: "Could not read this week's requests.",
   actions: "Actions for the selected accounts",
@@ -124,10 +124,6 @@ const t = strings("accounts", {
   removeOne: "Remove {name}?",
   removeMany: { one: "Remove {count} account?", other: "Remove {count} accounts?" },
   removeText: "pluxy deletes its saved sign-in. To use it again, add it again.",
-  hiddenMany: {
-    one: "{count} of them is not shown.",
-    other: "{count} of them are not shown.",
-  },
   skipped: {
     one: "Skipped {count} account set in pluxy's settings file.",
     other: "Skipped {count} accounts set in pluxy's settings file.",
@@ -369,7 +365,14 @@ function SectionBlock(props: {
   const { section: s, now, select } = props;
   const p = usePrivacy();
   const id = sectionId(s);
-  const heads = props.view === "list" ? headsOf(linesOf([s])) : [];
+  const heads =
+    props.view === "list"
+      ? headsOf(
+          linesOf([s]).filter(
+            (l) => lineBody(l.status, l.windows, props.saidAbove.has(l.account.id)) === "windows",
+          ),
+        )
+      : [];
   const headed = heads.length > 0;
   const Row = props.view === "cards" ? AccountCard : AccountLine;
   return (
@@ -471,9 +474,8 @@ function Facts(props: {
   onShow: (show?: Show) => void;
   onShowAll: () => void;
 }) {
-  const { provider } = props;
-  const kinds = props.facts.filter((f) => f.show !== undefined);
-  if (kinds.length < 2 && props.showing === undefined && !provider) return null;
+  const { provider, facts } = props;
+  if (facts.length < 2 && props.showing === undefined && !provider) return null;
   return (
     <fieldset class="accounts-filter" data-part="account-facts">
       <legend class="sr-only">{t("show")}</legend>
@@ -502,8 +504,8 @@ function Facts(props: {
           <Icon name="close" size={12} />
         </button>
       )}
-      {kinds.map((fact) => {
-        const show = fact.show as Show;
+      {facts.map((fact) => {
+        const { show } = fact;
         const on = show === props.showing;
         return (
           <button
@@ -627,14 +629,12 @@ export function AccountsPage() {
   const [renaming, setRenaming] = useState<Account>();
   const [report, setReport] = useState<Report>();
   const view: View = themes?.resolved?.layout?.list === "cards" ? "cards" : "list";
-  const fix = useFix(again);
+  const runFix = useFix(again);
   const tests = useTests(again);
   const readQuota = useQuotaRead();
 
   useEffect(() => {
-    if (!list) return;
-    setChecked((old) => new Set([...old].filter((id) => list.some((a) => a.id === id))));
-    if (list.length === 0) setSelecting(false);
+    if (list?.length === 0) setSelecting(false);
   }, [list]);
 
   const allButton = useRef<HTMLButtonElement>(null);
@@ -674,22 +674,25 @@ export function AccountsPage() {
     turns,
     inUse: (a) => inUse.has(a.id),
   });
-  const sections = tag ? arrange(pool, { tag, query: "", sort: "order" }) : pool;
+  const sections = tag || query ? arrange(pool, { tag, query, sort: "order" }) : pool;
   const all = linesOf(sections);
   const provider = providerPick(sections, address.provider);
   const picked = provider?.sections ?? sections;
-  const shown = arrange(picked, { query, show: address.show, sort: address.sort });
-  const ordered = linesOf(shown).map((l) => l.account);
-  const firstRepairId = firstNeeding(picked)?.account.id;
+  const shown = arrange(picked, { query: "", show: address.show, sort: address.sort });
+  const visible = linesOf(shown);
+  const ordered = visible.map((l) => l.account);
+  const firstRepairId = firstNeeding(shown)?.account.id;
   const repairs = firstNeeding(pool) !== undefined;
 
   const requests = new Map<string, number>();
   for (const g of week.data?.accounts ?? []) requests.set(g.name, g.total_requests);
   const weekCount = (id: string) => (week.data ? (requests.get(id) ?? 0) : undefined);
-  const selected = (tag ? ordered : (list ?? [])).filter((a) => checked.has(a.id));
-  const shownIds = new Set(ordered.map((a) => a.id));
-  const hidden = selected.filter((a) => !shownIds.has(a.id)).length;
-  const allVisibleSelected = ordered.length > 0 && ordered.every((a) => checked.has(a.id));
+  const selected = ordered.filter((a) => checked.has(a.id));
+  const filtered = !!tag || !!query.trim() || !!address.show || !!provider;
+  const allVisibleSelected = ordered.length > 0 && selected.length === ordered.length;
+  useEffect(() => {
+    if (selected.length !== checked.size) setChecked(new Set(selected.map((a) => a.id)));
+  }, [checked, selected]);
 
   const undoing = useRef<Promise<void>>(undefined);
   const refocus = () => void again().then(() => setLanding({ on: doneButton, ifLost: true }));
@@ -710,7 +713,14 @@ export function AccountsPage() {
     const errors: string[] = [];
     const removed = new Set<string>();
     const turned: Account[] = [];
+    const paused =
+      action === "turnOff"
+        ? new Set(
+            (before?.kind === "read" ? before.accounts : chosen).filter((a) => a.disabled).map((a) => a.id),
+          )
+        : undefined;
     for (const a of targets) {
+      if (paused?.has(a.id)) continue;
       let why: string | undefined;
       try {
         const r =
@@ -734,7 +744,9 @@ export function AccountsPage() {
       else if (turns) turned.push(a);
     }
     setChecked((old) => new Set([...old].filter((id) => !removed.has(id))));
-    setReport({ skipped: chosen.length - targets.length, errors });
+    if (turns && !selecting && toasts && errors[0]) {
+      toasts.show({ kind: "note", tone: "bad", title: errors[0] });
+    } else setReport({ skipped: chosen.length - targets.length, errors });
     setActing(undefined);
     refocus();
     if (!toasts || !before) return;
@@ -752,6 +764,12 @@ export function AccountsPage() {
         refocus();
       },
     });
+  };
+
+  const fix: RunFix = async (a, action) => {
+    if (action !== "turnOn") return runFix(a, action);
+    await runBatch("turnOn", [a]);
+    return undefined;
   };
 
   const failedToast = (title: string, why: string, a: Account) =>
@@ -781,11 +799,19 @@ export function AccountsPage() {
     });
   };
   const openHash = (id: string) => accountsHash({ ...address, pick: id });
-  const opened = selecting ? undefined : all.find((l) => l.account.id === address.pick);
+  const opened = selecting ? undefined : visible.find((l) => l.account.id === address.pick);
+  useEffect(() => {
+    if (
+      opened &&
+      document.activeElement?.matches(".al-sections :focus-visible, .accounts-find input:focus-visible")
+    ) {
+      document.querySelector<HTMLElement>(".dsplit > .dpane")?.focus({ preventScroll: true });
+    }
+  }, [opened?.account.id]);
   const closePanel = () => {
     const name = document.querySelector<HTMLElement>('.dsplit-main [aria-current="true"]');
     setAddress({ ...address, pick: undefined });
-    requestAnimationFrame(() => name?.focus({ preventScroll: true }));
+    requestAnimationFrame(() => name?.focus());
   };
   const actionsFor = (line: Line, panel = false): RowActionSet => {
     const a = line.account;
@@ -829,15 +855,7 @@ export function AccountsPage() {
       else next.delete(id);
       return next;
     });
-  const toggleVisible = () =>
-    setChecked((old) => {
-      const next = new Set(old);
-      for (const a of ordered) {
-        if (allVisibleSelected) next.delete(a.id);
-        else next.add(a.id);
-      }
-      return next;
-    });
+  const toggleVisible = () => setChecked(new Set(allVisibleSelected ? [] : ordered.map((a) => a.id)));
 
   const hasAccounts = !!list && list.length > 0;
   const head = (
@@ -909,12 +927,14 @@ export function AccountsPage() {
     statusFailed ? t("statusUnread") : "",
     week.phase === "failed" && week.data === undefined ? t("weekUnread") : "",
   ].filter(Boolean);
-  const problems = sharedProblems(all);
+  const problems = sharedProblems(visible);
   const saidAbove = groupedIds(problems);
-  const testable = linesOf(shown)
-    .filter((l) => canTest(l.account, l.status))
-    .map((l) => l.account);
-  const facts = factsLine({ lines: all, showing: address.show });
+  const testable = visible.filter((l) => canTest(l.account, l.status)).map((l) => l.account);
+  const facts = factsLine({
+    lines: all,
+    showing: address.show,
+    available: query ? linesOf(pool).filter((l) => !tag || l.account.tags?.includes(tag)) : all,
+  });
   const select = selecting
     ? { checked, busy, tick, label: (name: string) => t("selectOne", { name }) }
     : undefined;
@@ -933,11 +953,6 @@ export function AccountsPage() {
             data-stale={stale ? "" : undefined}
           >
             <div class="accounts-top">
-              {(list.length > SEARCH_ABOVE || query !== "") && (
-                <span class="accounts-find" ref={find}>
-                  <Search label={t("find")} value={query} onInput={setQuery} />
-                </span>
-              )}
               <Facts
                 facts={facts}
                 total={all.length}
@@ -947,6 +962,22 @@ export function AccountsPage() {
                 onShow={(show) => setAddress({ show, sort: address.sort, pick: address.pick })}
                 onShowAll={showAll}
               />
+              {(list.length > SEARCH_ABOVE || query !== "") && (
+                <span class="accounts-find" ref={find}>
+                  <Search
+                    label={t("find")}
+                    value={query}
+                    onInput={(value) => {
+                      setQuery(value);
+                      if (address.pick) setAddress({ ...address, pick: undefined });
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" && !e.isComposing && !selecting && ordered[0])
+                        location.hash = openHash(ordered[0].id);
+                    }}
+                  />
+                </span>
+              )}
               <div class="accounts-tools">
                 {tags.length > 0 && (
                   <Select
@@ -977,6 +1008,7 @@ export function AccountsPage() {
                       { value: "name", label: t("sortName") },
                       { value: "needs", label: t("sortNeeds") },
                       { value: "oldest", label: t("sortOldest") },
+                      { value: "least", label: t("sortLeast") },
                     ]}
                   />
                 )}
@@ -989,7 +1021,7 @@ export function AccountsPage() {
                     disabled={selecting}
                     onClick={() => tests.run(testable)}
                   >
-                    {t(tag || ordered.length < all.length ? "testShown" : "testAll")}
+                    {t(filtered ? "testShown" : "testAll")}
                   </Button>
                 )}
                 {(list.length >= 2 || selecting) && (
@@ -1102,14 +1134,12 @@ export function AccountsPage() {
             {selecting && (
               <div class="accounts-batch" data-part="batch" role="toolbar" aria-label={t("actions")}>
                 <span class="accounts-batch-count num" aria-live="polite">
-                  {hidden > 0
-                    ? t("selectedHidden", { count: selected.length, hidden })
-                    : t("selected", { count: selected.length })}
+                  {t("selected", { count: selected.length })}
                 </span>
                 <div class="accounts-batch-actions">
                   {ordered.length > 0 && (
                     <Button variant="ghost" size="small" disabled={busy} onClick={toggleVisible}>
-                      {allVisibleSelected ? t("clearSelection") : t(tag ? "selectShown" : "selectAll")}
+                      {allVisibleSelected ? t("clearSelection") : t(filtered ? "selectShown" : "selectAll")}
                     </Button>
                   )}
                   {!p.on && (
@@ -1182,7 +1212,6 @@ export function AccountsPage() {
           close={() => setAsking(undefined)}
         >
           <p>{t("removeText")}</p>
-          {selecting && hidden > 0 && <p>{t("hiddenMany", { count: hidden })}</p>}
           <div class="actions">
             <Button variant="danger" onClick={() => runBatch("remove", asking)}>
               {t("removeNow")}

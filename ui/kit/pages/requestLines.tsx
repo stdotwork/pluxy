@@ -31,12 +31,21 @@ export interface RequestNames {
   account: (id: string, stored?: string) => string;
   keys?: ClientKey[];
   packages?: Package[];
+  here?: string;
 }
 
 function Row(props: {
   event: Pick<
     UsageEvent,
-    "key_id" | "label" | "package" | "model" | "provider" | "account" | "account_name" | "device_name"
+    | "key_id"
+    | "label"
+    | "package"
+    | "model"
+    | "provider"
+    | "account"
+    | "account_name"
+    | "device"
+    | "device_name"
   >;
   names: RequestNames;
   href: string;
@@ -49,6 +58,8 @@ function Row(props: {
   const p = usePrivacy();
   const { event: e, names } = props;
   const source = requestSource({ event: e, keys: names.keys, packages: names.packages, mask: p.id });
+  const machine = e.device_name || (!e.device && names.here);
+  const computer = machine && p.id(machine);
   const account = !props.ofAccount && e.account ? names.account(e.account, e.account_name) : undefined;
   return (
     <li>
@@ -58,13 +69,14 @@ function Row(props: {
         data-part={props.ofAccount ? "request-row" : "home-request"}
         data-running={props.running === undefined ? undefined : ""}
       >
-        <span class="hr-tool">
+        <span class="hr-tool" title={(!props.ofAccount && computer) || undefined}>
+          {!props.ofAccount && !source && computer && <span class="hr-name">{t("on", { computer })}</span>}
           {source && (
             <>
               <SourceMark event={e} keys={names.keys} name={source.name} kind={source.kind} />
               <span class="hr-name">
                 {source.name}
-                {e.device_name && <span class="on-computer"> {p.id(e.device_name)}</span>}
+                {computer && <span class="on-computer"> {computer}</span>}
               </span>
             </>
           )}

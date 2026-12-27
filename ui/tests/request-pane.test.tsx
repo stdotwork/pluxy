@@ -428,3 +428,36 @@ test("a request an account refused shows the reason it was given, masked in priv
   expect(named).not.toContain("Team seat");
   expect(plain(hidden(<Pane e={refused} />))).toContain("Reason given: ***");
 });
+
+test("a failed request explains the last account choice and keeps its model private", () => {
+  const e = event({
+    model: "ft:alice.smith@example.com:custom",
+    failed: true,
+    status: 503,
+    why: "only",
+    tried: [
+      { account: "acc_a", provider: "pluxy/claude", result: "rate_limit" },
+      { account: "acc_b", provider: "pluxy/claude", result: "upstream" },
+    ],
+  });
+  const text = shown(hidden(<Pane e={e} />));
+  expect(text).toContain("Beta is the only account that serves ft:al***@e***.com:custom.");
+  expect(text).not.toContain("alice.smith");
+});
+
+test("a request total is not a measurement of an untimed account or several attempts", () => {
+  const e = event({ failed: true, tried: [{ account: "acc_a", provider: "test", result: "upstream" }] });
+  expect(widths(renderToString(<Pane e={e} />))).toEqual([]);
+  expect(attemptsOf(event({ attempts: 3, device: "laptop" }))).toEqual([]);
+  const fast = event({
+    failed: true,
+    latency_ms: 0,
+    tried: [{ account: "acc_a", provider: "test", result: "upstream", took_ms: 1 }],
+  });
+  expect(widths(renderToString(<Pane e={fast} />))).toEqual([]);
+  const shorter = event({
+    ttft_ms: 1000,
+    tried: [{ account: "acc_b", provider: "test", result: "ok", took_ms: 900 }],
+  });
+  expect(plain(renderToString(<Pane e={shorter} />))).not.toContain("Replied for");
+});

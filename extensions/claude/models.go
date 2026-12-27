@@ -272,10 +272,11 @@ func listedOrReadOutputLimits(account protocol.Account, model string) map[string
 		return nil
 	}
 	now := time.Now()
-	if v, ok := limitReads.Load(account.ID); ok && now.Sub(v.(time.Time)) < limitRereadAfter {
-		return nil
+	if last, loaded := limitReads.LoadOrStore(account.ID, now); loaded {
+		if now.Sub(last.(time.Time)) < limitRereadAfter || !limitReads.CompareAndSwap(account.ID, last, now) {
+			return nil
+		}
 	}
-	limitReads.Store(account.ID, now)
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
@@ -323,11 +324,19 @@ func outputLimit(limits map[string]int, name string) (int, bool) {
 	if n, ok := limits[name]; ok {
 		return n, true
 	}
-	name = dated.ReplaceAllString(name, "")
-	for id, n := range limits {
-		if dated.ReplaceAllString(id, "") == name {
+	if suffix := dated.FindStringIndex(name); suffix != nil {
+		name = name[:suffix[0]]
+		if n, ok := limits[name]; ok {
 			return n, true
 		}
 	}
-	return 0, false
+	var lowest int
+	for id, n := range limits {
+		if strings.HasPrefix(id, name) && dated.ReplaceAllString(id, "") == name {
+			if lowest == 0 || n < lowest {
+				lowest = n
+			}
+		}
+	}
+	return lowest, lowest > 0
 }

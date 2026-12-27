@@ -39,7 +39,6 @@ import {
   READ_MS,
   type Read,
   staleOf,
-  type Verdict,
   verdictOf,
   weekStart,
 } from "./home.helpers";
@@ -78,8 +77,7 @@ const t = strings("home", {
   unreachableHelp: "Check that pluxy is running, then try again.",
   noList: "pluxy could not list its accounts.",
   emptyQuestion: "Which AI account should pluxy use?",
-  emptySentence:
-    "Add the account you pay for, such as Claude, ChatGPT or Gemini. Your coding tools then use it through pluxy, and Overview shows what is left.",
+  emptySentence: "Choose a service below to sign in, then connect a coding tool.",
   guidedSetup: "Guided setup",
   moreKinds: "More",
   refused: "pluxy refused the last change to its settings: {error}. The settings from {time} still serve.",
@@ -189,8 +187,13 @@ function useRound() {
     },
     [api, unauthorized],
   );
+  const counts = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const fromDevices = useRef(false);
   const run = useCallback((): Promise<RefreshOutcome> => {
     if (inflight.current) return inflight.current;
+    clearTimeout(counts.current);
+    counts.current = undefined;
+    fromDevices.current = false;
     const p = readParts(PARTS).finally(() => {
       inflight.current = undefined;
     });
@@ -211,26 +214,39 @@ function useRound() {
   }, [run]);
   usePoll(run, HOME_POLL_MS);
   const settling = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const due = useRef(new Map<string, ReturnType<typeof setTimeout>>());
+  const quota = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const nextCounts = useRef(0);
   useEffect(
     () => () => {
       clearTimeout(settling.current);
-      for (const timer of due.current.values()) clearTimeout(timer);
+      clearTimeout(quota.current);
+      clearTimeout(counts.current);
     },
     [],
   );
-  const readAfter = (type: string, ms: number, parts: readonly Part[]) => {
-    if (due.current.has(type)) return;
-    const read = () => {
-      due.current.delete(type);
-      void readParts(parts);
-    };
-    due.current.set(type, setTimeout(read, ms));
+  const readCounts = () => {
+    counts.current = undefined;
+    nextCounts.current = Date.now() + COUNTS_AFTER_MS;
+    const latest = fromDevices.current;
+    fromDevices.current = false;
+    void readParts(latest ? ["usage", "today", "latest"] : ["usage", "today"]);
+  };
+  const deviceUsage = () => {
+    if (fromDevices.current) return;
+    fromDevices.current = true;
+    clearTimeout(counts.current);
+    counts.current = setTimeout(readCounts, Math.max(EVENT_SETTLE_MS, nextCounts.current - Date.now()));
   };
   useCoreEvents(HOME_EVENTS, (signal) => {
     if (signal.kind !== "event" || document.visibilityState !== "visible") return;
     const { type } = signal.event;
-    if (type === "quota.updated") return readAfter(type, QUOTA_AFTER_MS, ["accounts"]);
+    if (type === "quota.updated") {
+      quota.current ??= setTimeout(() => {
+        quota.current = undefined;
+        void readParts(["accounts"]);
+      }, QUOTA_AFTER_MS);
+      return;
+    }
     if (type === "request.finished") {
       const finished = finishedEvent(signal.event);
       if (finished)
@@ -241,12 +257,13 @@ function useRound() {
             data: withNewer(prev.latest.data ?? [], [finished]).slice(0, LATEST_READ),
           },
         }));
-      return readAfter(type, COUNTS_AFTER_MS, ["usage", "today"]);
+      counts.current ??= setTimeout(readCounts, COUNTS_AFTER_MS);
+      return;
     }
     clearTimeout(settling.current);
     settling.current = setTimeout(() => void again(), EVENT_SETTLE_MS);
   });
-  return { round, run, again };
+  return { round, run, again, deviceUsage };
 }
 
 function useOnce() {
@@ -319,19 +336,6 @@ function Skeleton() {
   );
 }
 
-function Alert(props: { verdict: Verdict }) {
-  const { verdict } = props;
-  if (verdict.tone !== "bad") return null;
-  return (
-    <div data-part="home-status" data-verdict={verdict.kind} data-tone={verdict.tone}>
-      <Notice tone="danger">
-        <strong>{verdict.headline}</strong>
-        {verdict.note && ` ${verdict.note}`}
-      </Notice>
-    </div>
-  );
-}
-
 function NoAccounts(props: { setup?: Setup }) {
   const { host } = useKit();
   const reminded = laterPending(host);
@@ -367,22 +371,28 @@ function NoAccounts(props: { setup?: Setup }) {
 export function HomePage() {
   const p = usePrivacy();
   const { api } = useKit();
-  const { round, again } = useRound();
+  const { round, again, deviceUsage } = useRound();
   const naming = useNaming(round.accounts.data);
   const { setup, keys, packages, settings, readSettings, readPackages, readSetup } = useOnce();
   const outages = useOutages();
   const devices = useLoad("devices", api.devices);
   const link = useLoad("link", api.linkStatus);
+  const { traffic, staleAt, countSoon } = useTrafficRead();
   useCoreEvents([DEVICES_CHANGED, DEVICE_ASKED, LINK_CHANGED], (signal) => {
     const type = signal.kind === "event" ? signal.event.type : undefined;
     if (type !== LINK_CHANGED) devices.reload();
     if (type === LINK_CHANGED || type === undefined) link.reload();
+    if (signal.kind !== "event" || type !== DEVICES_CHANGED || document.visibilityState !== "visible") return;
+    const { data } = signal.event;
+    if (data && typeof data === "object" && "usage" in data && data.usage === true) {
+      deviceUsage();
+      countSoon();
+    }
   });
   const now = useNow(30_000);
   const { accounts, status, usage, today, latest } = round;
   const list = accounts.data;
   const using = useInUse(!!list?.length, latest.data);
-  const { traffic, staleAt } = useTrafficRead();
   const elsewhere = runningElsewhere(staleAt === undefined ? traffic : undefined, p).filter(
     (r) => devices.phase === "ready" && devices.data?.devices?.some((d) => d.id === r.device && d.online),
   );
@@ -506,7 +516,11 @@ export function HomePage() {
     now,
     statusFailed,
     mask: (_, a) => naming.of(a),
-  });
+  }).map((provider) =>
+    provider.out && provider.pools.some((pool) => pool.serves && pool.members.some((m) => m.unchecked))
+      ? { ...provider, out: false }
+      : provider,
+  );
   const verdict = verdictOf({
     status: status.data,
     counts: grouped.counts,
@@ -582,14 +596,15 @@ export function HomePage() {
           running={inFlight.length}
           quiet={inFlight.length === 0 && latest.data?.length === 0 && usage.data?.total_requests === 0}
           clients={setup?.found.clients}
-          newest={latest.data?.[0]}
+          onlyRequest={
+            latest.data?.length === 1 && (usage.data?.total_requests ?? 0) <= 1 ? latest.data[0] : undefined
+          }
           account={(id) => naming.byId(id)}
           now={now}
         />
         {linkRequests}
         {staleTools}
         <GoneKeysNotice accounts={list} name={naming.of} />
-        <Alert verdict={verdict} />
         <ProblemList problems={shared} now={now} run={fix} />
         <HomeProblemsBand
           accounts={needs}
@@ -609,16 +624,6 @@ export function HomePage() {
           run={fix}
           now={now}
         />
-        <HomeServices
-          providers={providers}
-          tiles={accountTiles({ accounts: list, windows, context, name: naming.of })}
-          windows={windows}
-          name={naming.of}
-          inUse={using.has}
-          running={using.runs}
-          unsigned={notSignedIn(packages, list)}
-          now={now}
-        />
         <Kept by={[usage, today.data, keys, list, again, now]}>
           {() => (
             <HomeFigures
@@ -632,14 +637,26 @@ export function HomePage() {
             />
           )}
         </Kept>
-        <HomeRequests
-          usage={usage}
-          latest={latest}
-          running={inFlight}
-          names={{ account: naming.byId, keys, packages }}
-          onRetry={again}
-          now={now}
-        />
+        <div class="home-details">
+          <HomeServices
+            providers={providers}
+            tiles={accountTiles({ accounts: list, windows, context, name: naming.of })}
+            windows={windows}
+            name={naming.of}
+            inUse={using.has}
+            running={using.runs}
+            unsigned={notSignedIn(packages, list)}
+            now={now}
+          />
+          <HomeRequests
+            usage={usage}
+            latest={latest}
+            running={inFlight}
+            names={{ account: naming.byId, keys, packages, here: computers ? linked?.name : undefined }}
+            onRetry={again}
+            now={now}
+          />
+        </div>
         <Kept by={[]}>
           {() => <Slot slot="home.card" title={t("extensionsTitle")} offerTitle={t("addTitle")} />}
         </Kept>

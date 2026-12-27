@@ -1,7 +1,7 @@
 import { type ComponentChildren, Fragment, type Ref } from "preact";
 import { useId, useRef, useState } from "preact/hooks";
 import { Popover } from "./base/popover";
-import { BrandMark } from "./brand";
+import { BrandLockup, BrandMark } from "./brand";
 import { Icon, type IconName } from "./icons";
 import { usePrivacy } from "./privacy";
 import { strings } from "./strings";
@@ -156,7 +156,7 @@ function Entry(props: { link: NavLink; icons: boolean }) {
       {link.mark ? (
         <span class="icon sb-glyph" aria-hidden="true" data-mark={link.mark} />
       ) : (
-        <Icon name={link.icon} />
+        <Icon name={link.icon} size={18} />
       )}
       <span class="sb-label">{link.label}</span>
       {!link.mark && link.tip && !props.icons && (
@@ -266,17 +266,18 @@ function ViewSwitch(props: { home: { name: string; panel: string } }) {
   );
 }
 
-function Brand(props: { brand: string; home?: string }) {
-  const body = (
-    <>
-      <span class="sb-brand-tile">
+export function Brand(props: { brand: string; home?: string; compact?: boolean }) {
+  const body =
+    props.brand === "pluxy" && !props.compact ? (
+      <BrandLockup label={props.brand} />
+    ) : (
+      <>
         <BrandMark />
-      </span>
-      <span class="sb-label sb-brand-name">{props.brand}</span>
-    </>
-  );
+        <span class="sb-label">{props.brand}</span>
+      </>
+    );
   return props.home !== undefined ? (
-    <a class="sb-brand" data-part="brand" href={props.home} title={props.brand}>
+    <a class="sb-brand" data-part="brand" aria-label={props.brand} href={props.home} title={props.brand}>
       {body}
     </a>
   ) : (
@@ -305,7 +306,7 @@ export function Sidebar(props: {
   const content = (
     <>
       <div class="sb-top" data-switcher={switcher || props.link?.home ? "" : undefined}>
-        <Brand brand={props.brand} home={props.home} />
+        <Brand brand={props.brand} home={props.home} compact={props.icons} />
         {switcher ?? (props.link?.home && <ViewSwitch home={props.link.home} />)}
       </div>
       {props.search && (

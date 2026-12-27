@@ -17,9 +17,7 @@ test.describe("a new install", () => {
     await expect(page.getByRole("heading", { level: 1, name: "Overview", exact: true })).toBeVisible();
     await expect(page.getByText("Which AI account should pluxy use?")).toBeVisible();
     await expect(
-      page.getByText(
-        "Add the account you pay for, such as Claude, ChatGPT or Gemini. Your coding tools then use it through pluxy, and Overview shows what is left.",
-      ),
+      page.getByText("Choose a service below to sign in, then connect a coding tool."),
     ).toBeVisible();
     await expect(page.getByRole("link", { name: "Guided setup", exact: true })).toHaveAttribute(
       "href",

@@ -114,3 +114,23 @@ test("Select works in Cards, chosen in Appearance, and fits at 560 px wide", asy
     await core.mgmt("PATCH", "/appearance", { layout: { list: "table" } });
   }
 });
+
+test("search keeps the filters in place, opens the first result and returns focus on Escape", async ({
+  page,
+}) => {
+  await serve(page);
+  await openPanel(page, core);
+  await signIn(page, core);
+  await goTo(page, "Accounts");
+  const find = page.getByRole("searchbox", { name: "Find an account" });
+  const before = await find.boundingBox();
+  await find.fill("out-2");
+  await expect(rows(page)).toHaveText(["out-2"]);
+  await expect.poll(() => factsShown(page)).toBe("All1Needs you1Ready0Turned off0");
+  expect(await find.boundingBox()).toEqual(before);
+  await find.press("Enter");
+  await expect(page.getByRole("complementary", { name: "Details: out-2" })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(rows(page)).toBeFocused();
+  await expect(find).toHaveValue("out-2");
+});

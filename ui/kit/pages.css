@@ -17,6 +17,7 @@
 @import "./pages/network.css";
 @import "./pages/detailPane.css";
 @import "./pages/devices.css";
+@import "./pages/deviceGroups.css";
 @import "./pages/devicesMap.css";
 @import "./pages/accountTools.css";
 @import "./pages/accountSettings.css";

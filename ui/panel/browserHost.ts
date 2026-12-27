@@ -60,6 +60,7 @@ const LINK_REFUSED =
   "This sign-in link was already used or is more than a minute old. Open the panel from the pluxy app or with pluxy panel again, or sign in with the management key.";
 
 export interface BrowserHost extends Host {
+  whenSignedIn(): Promise<void>;
   signInWithCode(code: string): Promise<string | undefined>;
 }
 
@@ -183,20 +184,20 @@ export function browserHost(options?: {
       : { status: resp.status, error: err, ...(json === undefined ? {} : { details: json }), ...tag };
   }
 
-  function keyOtherThan(rejected: string | null, signal: AbortSignal): Promise<boolean> {
+  function keyOtherThan(rejected: string | null, signal?: AbortSignal): Promise<boolean> {
     return new Promise((resolve) => {
       const settle = (changed: boolean) => {
         keyWatchers.delete(watcher);
-        signal.removeEventListener("abort", aborted);
+        signal?.removeEventListener("abort", aborted);
         resolve(changed);
       };
       const watcher = () => {
         if (key !== null && key !== rejected) settle(true);
       };
       const aborted = () => settle(false);
-      if (signal.aborted) return resolve(false);
+      if (signal?.aborted) return resolve(false);
       keyWatchers.add(watcher);
-      signal.addEventListener("abort", aborted);
+      signal?.addEventListener("abort", aborted);
       watcher();
     });
   }
@@ -484,6 +485,9 @@ export function browserHost(options?: {
     },
     stream,
     signedIn: () => key !== null,
+    async whenSignedIn() {
+      await keyOtherThan(null);
+    },
     onSessionEnded(ended) {
       sessionWatchers.add(ended);
       return () => sessionWatchers.delete(ended);

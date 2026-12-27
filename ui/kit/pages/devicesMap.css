@@ -1,10 +1,52 @@
 @layer kit {
+  .dnet-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--s) calc(var(--s) * 5);
+    color: var(--px-color-text-muted);
+    font-size: var(--px-font-size-small);
+    padding-top: calc(var(--s) * 3);
+    border-top: var(--px-shape-border) solid var(--px-color-border);
+  }
+
+  .dnet-legend:empty {
+    display: none;
+  }
+
+  .dnet-legend span {
+    display: inline-flex;
+    align-items: center;
+    gap: calc(var(--s) * 1.5);
+  }
+
+  .dnet-legend i {
+    width: 20px;
+    border-top: 2px solid var(--px-color-accent);
+  }
+
+  .dnet-legend .dnet-link-key[data-down] {
+    border-top: 2px dotted var(--px-color-text-muted);
+  }
+
+  .dnet-legend .dnet-access-key {
+    border-top: 2px dashed var(--px-color-text-muted);
+  }
+
+  .dnet-legend .dnet-traffic-key {
+    border-top-width: 6px;
+    border-radius: 2px;
+  }
+
   .dnet {
-    --dnet-body: color-mix(in srgb, var(--px-color-text) 13%, var(--px-color-card));
-    --dnet-edge: color-mix(in srgb, var(--px-color-text) 46%, var(--px-color-card));
-    --dnet-lit: var(--px-color-surface);
     position: relative;
     min-width: 0;
+    background:
+      radial-gradient(
+        circle,
+        color-mix(in srgb, var(--px-color-text) 10%, transparent) 0.8px,
+        transparent 1px
+      )
+      center / 16px 16px;
   }
 
   .dnet-wires,
@@ -22,18 +64,20 @@
   }
 
   .dnet-cable {
-    stroke: color-mix(in srgb, var(--px-color-accent) 48%, var(--px-color-card));
-    stroke-width: 1.5px;
+    stroke: color-mix(in srgb, var(--px-color-accent) 62%, var(--px-color-card));
+    stroke-width: 2px;
   }
 
   .dnet-cable:not([data-state="online"]) {
-    stroke-dasharray: 3 4;
+    stroke-dasharray: 1 4;
+    stroke-linecap: round;
     stroke: var(--px-color-text-muted);
   }
 
   .dnet-join {
-    stroke: color-mix(in srgb, var(--px-color-text) 20%, var(--px-color-card));
-    stroke-width: 1px;
+    stroke: color-mix(in srgb, var(--px-color-text) 36%, var(--px-color-card));
+    stroke-dasharray: 5 5;
+    stroke-width: 1.5px;
   }
 
   :is(.dnet-cable, .dnet-join)[data-on="true"] {
@@ -41,7 +85,7 @@
   }
 
   .dnet-flow {
-    opacity: 0.42;
+    opacity: 0.58;
   }
 
   .dnet-flow[data-running] {
@@ -52,8 +96,9 @@
     opacity: 0.8;
   }
 
+  .dnet-join[data-on="false"],
   .dnet-flow[data-on="false"] {
-    opacity: 0.08;
+    opacity: 0.1;
   }
 
   .dnet-cable[data-on="false"] {
@@ -141,34 +186,55 @@
   .dnet-computer,
   .dnet-service {
     position: absolute;
+    display: flex;
+    align-items: center;
+    gap: calc(var(--s) * 3);
     box-sizing: border-box;
     margin: 0;
-    border: var(--px-shape-border) solid transparent;
-    border-radius: calc(var(--px-shape-radius) * 1.25);
-    background: none;
+    min-height: 64px;
+    padding: calc(var(--s) * 2.5) calc(var(--s) * 3.5);
+    border: var(--px-shape-border) solid var(--px-color-card-border);
+    border-radius: calc(var(--px-shape-radius) * 1.5);
+    background: var(--px-color-card);
+    box-shadow: var(--px-shadow-card);
     color: var(--px-color-text);
     font: inherit;
     text-align: start;
     cursor: pointer;
-    transition:
-      border-color 120ms,
-      opacity 160ms;
+    transition: border-color 120ms;
   }
 
-  .dnet-service {
-    border-color: var(--px-color-card-border);
+  .dnet-computer[data-centre] {
+    border-color: color-mix(in srgb, var(--px-color-accent) 42%, var(--px-color-card));
+    background: color-mix(in srgb, var(--px-color-accent) 5%, var(--px-color-card));
+  }
+
+  .dnet-computer[data-here] .dmach,
+  .dnet-computer[data-centre] .dmach {
+    color: var(--px-color-accent);
+  }
+
+  .dnet-add {
+    border-style: dashed;
+    color: var(--px-color-accent);
     background: var(--px-color-surface);
+  }
+
+  .dnet-more > .icon,
+  .dnet-add > .icon {
+    flex: none;
+    color: var(--px-color-accent);
   }
 
   @media (hover: hover) and (pointer: fine) {
     :is(.dnet-computer, .dnet-service):hover {
-      border-color: color-mix(in srgb, var(--px-color-text) 28%, transparent);
+      border-color: var(--px-color-accent);
     }
   }
 
   :is(.dnet-computer, .dnet-service):focus-visible {
     outline: 2px solid var(--px-color-focus);
-    outline-offset: 1px;
+    outline-offset: 2px;
   }
 
   :is(.dnet-computer, .dnet-service)[aria-pressed="true"] {
@@ -176,224 +242,165 @@
     box-shadow: 0 0 0 1px var(--px-color-accent);
   }
 
-  :is(.dnet-computer, .dnet-service)[data-dim] {
-    opacity: 0.4;
+  :is(.dnet-computer, .dnet-service)[data-dim]:not(:hover, :focus-visible) {
+    background: var(--px-color-surface);
+    box-shadow: none;
   }
 
-  .dnet-computer {
+  .dnet-text,
+  .dnet-service-text {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    align-items: end;
-    column-gap: calc(var(--s) * 2.5);
-    padding: 5px;
-  }
-
-  .dnet-computer[data-here] {
-    --dnet-edge: var(--px-color-accent);
-    --dnet-body: color-mix(in srgb, var(--px-color-accent) 15%, var(--px-color-card));
-  }
-
-  .dnet-text {
-    display: grid;
-    gap: 2px;
+    flex: 1;
     min-width: 0;
-    padding: 0 0 6px 4px;
-    text-align: end;
+    gap: 3px;
+    line-height: 1.35;
   }
 
   .dnet[data-size="wide"] .dnet-computer[data-centre] {
-    grid-template-columns: minmax(0, 1fr);
-    justify-items: center;
-    row-gap: calc(var(--s) * 1.5);
-  }
-
-  .dnet[data-size="wide"] .dnet-computer[data-centre] .dnet-text {
-    grid-row: 2;
-    padding: 0;
+    flex-direction: column;
+    gap: calc(var(--s) * 2);
+    padding: calc(var(--s) * 4) calc(var(--s) * 2);
     text-align: center;
   }
 
   .dnet[data-size="wide"] .dnet-computer[data-centre] :is(.dnet-name, .dnet-line) {
     justify-content: center;
+    gap: var(--s);
   }
 
-  @container devices (max-width: 370px) {
-    .dnet[data-size="narrow"] .dnet-computer {
-      grid-template-columns: minmax(0, 1fr);
-      justify-items: end;
-    }
+  .dnet-computer[data-centre] .dnet-name strong {
+    width: 100%;
+    font-size: var(--px-font-size-heading);
+  }
+
+  .dnet-computer .dnet-tools:empty {
+    display: none;
+  }
+
+  .dnet-computer .dnet-tools {
+    flex-wrap: wrap;
+    max-width: 43px;
+  }
+
+  .dnet[data-size="wide"] [data-centre] .dnet-tools {
+    max-width: 100%;
   }
 
   .dmach {
     position: relative;
-    display: block;
+    display: grid;
+    place-items: center;
     flex: none;
+    width: 48px;
+    color: var(--px-color-text-muted);
   }
 
-  .dmach > svg {
-    display: block;
+  .dnet[data-size="wide"] [data-centre] .dmach {
+    width: 76px;
+  }
+
+  .dmach > svg:first-child {
     width: 100%;
-    height: 100%;
-    overflow: visible;
-  }
-
-  .dmach-body {
-    fill: var(--dnet-body);
-    stroke: var(--dnet-edge);
-    stroke-width: 1.3;
+    fill: color-mix(in srgb, currentColor 12%, var(--px-color-card));
+    stroke: currentColor;
+    stroke-width: 2;
     stroke-linejoin: round;
-  }
-
-  .dmach-lit {
-    fill: var(--dnet-lit);
-  }
-
-  .dmach-line {
-    fill: none;
-    stroke: var(--dnet-edge);
-    stroke-width: 1.2;
     stroke-linecap: round;
+  }
+
+  .dmach-screen {
+    stroke: none;
+    fill: var(--px-color-card);
   }
 
   .dmach-led {
-    fill: var(--px-color-text-muted);
+    stroke-width: 5;
   }
 
-  .dmach[data-state="online"] .dmach-led {
-    fill: var(--px-tone-good);
-  }
-
-  .dmach:is([data-state="offline"], [data-state="never"], [data-state="unknown"], [data-state="connecting"]) {
-    --dnet-body: var(--px-color-card);
-    --dnet-edge: color-mix(in srgb, var(--px-color-text) 30%, var(--px-color-card));
-    --dnet-lit: color-mix(in srgb, var(--px-color-text) 16%, var(--px-color-card));
-  }
-
-  .dmach:is([data-state="never"], [data-kind="new"]) .dmach-body {
-    stroke-dasharray: 3 2.5;
-  }
-
-  .dmach[data-state="offline"] .dmach-tools {
-    filter: grayscale(1);
-    opacity: 0.5;
-  }
-
-  .dmach-plus {
-    fill: none;
-    stroke: var(--px-color-accent);
-    stroke-width: 3;
-    stroke-linecap: round;
-  }
-
-  .dmach[data-kind="new"] {
-    --dnet-body: color-mix(in srgb, var(--px-color-accent) 9%, var(--px-color-card));
-    --dnet-edge: color-mix(in srgb, var(--px-color-accent) 60%, var(--px-color-card));
-  }
-
-  .dmach-tools {
-    --tile: clamp(15px, calc(var(--machine) * 0.19), 26px);
+  .dmach .icon {
     position: absolute;
-    inset: 11% 17% 25%;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: calc(var(--machine) * 0.025);
+    top: 27%;
+    width: 28%;
+    height: auto;
   }
 
-  .dmach[data-kind="desktop"] .dmach-tools {
-    inset: 9% 11% 30%;
-  }
-
-  .dmach[data-kind="server"] .dmach-tools {
-    inset: 9% 15% 47%;
-  }
-
-  .dmach-tool {
-    display: grid;
-    flex: none;
-    place-items: center;
-    width: var(--tile);
-    height: var(--tile);
-    border-radius: 26%;
+  .dnet-computer:not([data-state="online"]) .dmach {
     color: var(--px-color-text-muted);
+    opacity: 0.65;
   }
 
-  .dmach-tool .tool-mark-tile {
-    width: 100%;
-    height: 100%;
-    border-radius: inherit;
+  .dnet .dnet-tool[data-running] {
+    outline: 1px solid var(--px-tone-good);
+    border-radius: 5px;
   }
 
-  .dmach-tool .tool-mark-tile > svg,
-  .dmach-tool .tool-mark-tile .provider-mark svg {
-    width: 64%;
-    height: 64%;
-  }
-
-  .dmach-tool[data-running] {
-    outline: 1.5px solid var(--px-tone-good);
-    outline-offset: 0;
-  }
-
-  .dmach-more {
-    color: var(--px-color-text-muted);
-    font-size: calc(var(--px-font-size-small) - 1px);
-    white-space: nowrap;
-  }
-
-  .dmach-badge {
-    position: absolute;
-    top: -6px;
-    right: -2px;
-    display: grid;
-    place-items: center;
-    width: 20px;
-    height: 20px;
-    border: 2px solid var(--px-color-card);
-    border-radius: 999px;
-    background: var(--px-tone-warn);
-    color: var(--px-color-card);
-  }
-
-  .dmach-badge[data-kind="adding"] {
-    background: var(--px-color-text-muted);
-  }
-
-  .dnet-service {
-    display: flex;
-    align-items: center;
-    gap: calc(var(--s) * 2.5);
-    padding: 0 calc(var(--s) * 3);
-  }
-
-  .dnet-service[data-idle] strong {
-    color: var(--px-color-text-muted);
-  }
-
-  .dnet-service-text {
-    display: grid;
-    flex: 1;
-    min-width: 0;
-    line-height: 1.35;
-  }
-
-  .dnet-service-text > strong,
-  .dnet-service > b {
+  .dnet-service-text > strong {
     font-weight: var(--px-font-weight-strong);
+  }
+
+  .dnet-total {
+    color: var(--px-color-text);
+    font-size: var(--px-font-size-small);
+    font-weight: var(--px-font-weight-medium);
   }
 
   .dnet[data-size="narrow"] .dnet-service {
     flex-direction: column;
     justify-content: center;
-    gap: 3px;
-    padding: 0 3px;
+    gap: 4px;
+    padding: 8px 4px;
     font-size: var(--px-font-size-small);
     text-align: center;
   }
 
   .dnet[data-size="narrow"] .dnet-service-text {
     flex: none;
-    line-height: 1.2;
+    width: 100%;
+    line-height: 1.25;
+  }
+
+  .dnet[data-size="narrow"] .dnet-computer {
+    padding: 8px;
+    gap: 6px;
+  }
+
+  .dnet[data-size="narrow"] .dmach {
+    width: 32px;
+  }
+
+  @container devices (max-width: 410px) {
+    .dnet .dmach {
+      display: none;
+    }
+
+    .dnet .dnet-name > strong,
+    .dnet .dnet-computer[data-centre] .dnet-name > strong {
+      font-size: inherit;
+    }
+
+    .dnet .dnet-computer {
+      flex-wrap: wrap;
+    }
+
+    .dnet .dnet-computer .dnet-tools {
+      max-width: 100%;
+    }
+
+    .dnet .dnet-text {
+      flex-basis: 100%;
+    }
+
+    .dnet :is(.dnet-add, .dnet-more) .dnet-text {
+      flex-basis: 0;
+    }
+
+    .dnet-legend {
+      column-gap: calc(var(--s) * 3);
+    }
+
+    .dnet-legend i {
+      width: 14px;
+    }
   }
 
   .dnet-state {
@@ -430,7 +437,6 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    justify-content: end;
     gap: 2px calc(var(--s) * 1.5);
     min-width: 0;
     line-height: 1.3;
@@ -450,14 +456,12 @@
     display: inline-flex;
     align-items: center;
     gap: var(--s);
-    flex: none;
     padding: 1px 6px;
     border-radius: var(--r-chip);
     background: var(--px-color-surface-raised);
     color: var(--px-color-text-muted);
     font-size: calc(var(--px-font-size-small) - 1px);
     line-height: 1.4;
-    white-space: nowrap;
   }
 
   .dnet-tag[data-here] {
@@ -469,7 +473,6 @@
   .dnet-line {
     display: flex;
     flex-wrap: wrap;
-    justify-content: end;
     gap: 2px calc(var(--s) * 2);
     min-width: 0;
     color: var(--px-color-text-muted);
@@ -497,8 +500,10 @@
   }
 
   .dnet-running {
-    flex: none;
-    color: var(--px-color-text);
+    display: inline-flex;
+    align-items: center;
+    gap: var(--s);
+    color: var(--px-tone-good-text);
     font-size: var(--px-font-size-small);
     font-weight: var(--px-font-weight-medium);
   }

@@ -62,21 +62,27 @@ pub fn marker(version: &str) -> String {
 pub enum State {
     Absent,
     Installed(Option<String>),
+    Incomplete(Option<String>, &'static str),
     Foreign,
 }
 
 impl State {
+    pub fn owned(&self) -> bool {
+        matches!(self, State::Installed(_) | State::Incomplete(..))
+    }
+
     pub fn to_json(&self) -> Value {
         let (installed, version, foreign) = match self {
             State::Absent => (false, None, false),
             State::Installed(v) => (true, v.clone(), false),
+            State::Incomplete(v, _) => (false, v.clone(), false),
             State::Foreign => (false, None, true),
         };
         serde_json::json!({
             "installed": installed,
             "version": version,
             "bundled": VERSION,
-            "update": installed && version.as_deref() != Some(VERSION),
+            "update": matches!(self, State::Incomplete(..)) || installed && version.as_deref() != Some(VERSION),
             "foreign": foreign,
         })
     }
@@ -87,7 +93,22 @@ pub fn folder(agent: &Path) -> PathBuf {
 }
 
 pub fn state(agent: &Path) -> State {
-    state_of(agent, FOLDER)
+    let state = state_of(agent, FOLDER);
+    let State::Installed(version) = state else {
+        return state;
+    };
+    let dir = folder(agent);
+    let bundled = version.as_deref() == Some(VERSION);
+    for &(name, _) in FILES {
+        let required = matches!(name, "package.json" | "extensions/index.ts")
+            || bundled && name.ends_with(".ts");
+        if required
+            && !fs::symlink_metadata(dir.join(name)).is_ok_and(|m| m.is_file() && m.len() > 0)
+        {
+            return State::Incomplete(version, name);
+        }
+    }
+    State::Installed(version)
 }
 
 fn state_of(agent: &Path, name: &str) -> State {
@@ -155,6 +176,10 @@ fn put(tx: &Transactions, folder: &Folder) -> Result<Folder, Error> {
 pub fn ensure(tx: &Transactions, agent: &Path) -> Result<Option<Folder>, Error> {
     match state(agent) {
         State::Installed(_) => Ok(None),
+        State::Incomplete(_, missing) => Err(Error::invalid_request(format!(
+            "Pi's plugin is incomplete (missing or unusable {missing}): move {} aside and connect again",
+            folder(agent).display()
+        ))),
         State::Foreign => Err(foreign(agent)),
         State::Absent => put(tx, &Folder::empty(agent, FOLDER, MARKER)?).map(Some),
     }

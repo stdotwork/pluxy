@@ -166,6 +166,16 @@ func (m *setupManager) saveLocked() error {
 	})
 }
 
+func saveSetupFieldLocked[T any](m *setupManager, field *T, next T) error {
+	before := *field
+	*field = next
+	if err := m.saveLocked(); err != nil {
+		*field = before
+		return err
+	}
+	return nil
+}
+
 func (m *setupManager) isFirstRun() bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -181,8 +191,7 @@ func (m *setupManager) updateCheckAnswered() bool {
 func (m *setupManager) answerUpdateCheck() error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.updateCheckAsked = true
-	return m.saveLocked()
+	return saveSetupFieldLocked(m, &m.updateCheckAsked, true)
 }
 
 func (m *setupManager) declinedSet() map[string]bool {
@@ -208,8 +217,7 @@ func (m *setupManager) recordDeclined(add, remove []string) error {
 	if slices.Equal(next, m.declined) {
 		return nil
 	}
-	m.declined = next
-	return m.saveLocked()
+	return saveSetupFieldLocked(m, &m.declined, next)
 }
 
 func orderedSetupSteps(steps []string) []string {
@@ -234,20 +242,14 @@ func (m *setupManager) skipStep(step string) error {
 	if slices.Contains(m.skipped, step) {
 		return nil
 	}
-	before := m.skipped
-	m.skipped = orderedSetupSteps(append(slices.Clone(before), step))
-	if err := m.saveLocked(); err != nil {
-		m.skipped = before
-		return err
-	}
-	return nil
+	next := orderedSetupSteps(append(slices.Clone(m.skipped), step))
+	return saveSetupFieldLocked(m, &m.skipped, next)
 }
 
 func (m *setupManager) markDone() error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.firstRun = false
-	return m.saveLocked()
+	return saveSetupFieldLocked(m, &m.firstRun, false)
 }
 
 func (m *setupManager) refreshClients(listen string, tlsEnable bool) {
@@ -379,11 +381,12 @@ func (m *setupManager) recordImport(config string, rec management.SetupLastImpor
 	key := importKey(config)
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.imported == nil {
-		m.imported = map[string]management.SetupLastImport{}
+	next := maps.Clone(m.imported)
+	if next == nil {
+		next = map[string]management.SetupLastImport{}
 	}
-	m.imported[key] = rec
-	return m.saveLocked()
+	next[key] = rec
+	return saveSetupFieldLocked(m, &m.imported, next)
 }
 
 func (m *setupManager) stop() {

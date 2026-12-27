@@ -1,6 +1,7 @@
 import type { ServedModel } from "../api";
 import { LinkButton } from "../base";
 import { accountHref } from "../parts";
+import { usePrivacy } from "../privacy";
 import { rich, strings } from "../strings";
 import { useKit, useLoad } from "../ui";
 
@@ -43,6 +44,7 @@ export function NoServeHelp(props: {
   editable: (account: string) => boolean;
 }) {
   const { api } = useKit();
+  const p = usePrivacy();
   const served = useLoad("models", api.servedModels);
   if (served.phase === "loading") return <p class="muted">{t("loading")}</p>;
   const rows = modelsByAccount(served.data?.models ?? []);
@@ -84,7 +86,7 @@ export function NoServeHelp(props: {
                   >
                     {t(editable ? "addAlias" : "open")}
                   </LinkButton>
-                  <span class="request-served-list">{models}</span>
+                  <span class="request-served-list">{p.text(models)}</span>
                 </li>
               );
             })}
@@ -95,7 +97,7 @@ export function NoServeHelp(props: {
         {rich(
           rows.length && !rows.some((r) => props.editable(props.idOf(r.account)))
             ? t("pick")
-            : t("fix", { model: props.model }),
+            : t("fix", { model: p.text(props.model) }),
           { tools: <a href="#/tools">{t("tools")}</a> },
         )}
       </p>

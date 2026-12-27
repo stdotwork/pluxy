@@ -473,8 +473,10 @@ export function LinkToHome(props: {
   const submitter = useRef<HTMLButtonElement>(null);
   const cancelled = useRef(false);
   useLayoutEffect(() => {
-    if (open) field.current?.focus();
-    else if (cancelled.current) opener.current?.focus();
+    if (open) {
+      field.current?.form?.scrollIntoView?.({ block: "nearest" });
+      field.current?.focus();
+    } else if (cancelled.current) opener.current?.focus();
   }, [open]);
   useLayoutEffect(() => {
     if (props.takeLostFocus && document.activeElement === document.body) opener.current?.focus();

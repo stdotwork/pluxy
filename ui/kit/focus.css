@@ -37,20 +37,6 @@
     min-width: 0;
   }
 
-  .focus-brand {
-    display: inline-flex;
-    align-items: center;
-    gap: calc(var(--s) * 2.5);
-    font-size: var(--px-font-size-heading, 15px);
-    font-weight: var(--px-font-weight-strong);
-    letter-spacing: -0.015em;
-  }
-
-  .focus-brand .brand-mark {
-    width: 20px;
-    height: 20px;
-  }
-
   .focus-stage {
     display: flex;
     flex-direction: column;

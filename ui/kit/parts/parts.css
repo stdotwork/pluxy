@@ -28,12 +28,18 @@
     display: inline-flex;
     flex: none;
     align-items: center;
-    gap: calc(var(--b-s) * 1.5);
+    gap: calc(var(--b-s) * 2);
   }
 
   .page-refresh .b-button {
-    --b-button-h: var(--px-size-control);
-    min-height: var(--px-size-control);
+    --b-button-h: var(--px-size-control-main);
+    min-height: var(--px-size-control-main);
+  }
+
+  .page-refresh .b-button[data-variant="secondary"] .icon {
+    width: 16px;
+    height: 16px;
+    color: currentColor;
   }
 
   .page-refresh[data-phase="done"] .b-button[data-variant="secondary"]:not(:disabled) [data-part="icon"] {

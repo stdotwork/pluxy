@@ -697,6 +697,22 @@ func TestWildcardDualStack(t *testing.T) {
 	}
 }
 
+func piPluginFiles() map[string]string {
+	const dir = ".pi/agent/" + piAdapterFolder + "/"
+	return map[string]string{
+		dir + ".pluxy-adapter.json": `{"package":"pluxy/pi-setup","version":"1"}`,
+		dir + "package.json":        `{"name":"pluxy-pi-provider","pi":{"extensions":["./extensions/index.ts"]}}`,
+		dir + "extensions/index.ts": "export default function () {}\n",
+	}
+}
+
+func writePiPlugin(t *testing.T, home string) {
+	t.Helper()
+	for path, contents := range piPluginFiles() {
+		writeTestFile(t, filepath.Join(home, path), contents)
+	}
+}
+
 func TestConnectedAtEveryInterface(t *testing.T) {
 	own := ownAddr(t)
 	if !netip.MustParseAddr(own).Unmap().Is4() && !wildcardDualStack() {
@@ -718,7 +734,7 @@ func TestConnectedAtEveryInterface(t *testing.T) {
 			writeTestFile(t, filepath.Join(home, rest), f.Content)
 		}
 		if tool == "pi" {
-			writeTestFile(t, filepath.Join(home, ".pi", "agent", piAdapterFolder, ".pluxy-adapter.json"), `{"package": "pluxy/pi-setup"}`)
+			writePiPlugin(t, home)
 		}
 		spec, _ := clientSpecByID(tool)
 		if state := c.inspectAddon(context.Background(), spec, home, core).state; state != stateConfigured {
@@ -931,7 +947,7 @@ func TestClientSnippetsReadThroughTheAddOns(t *testing.T) {
 				writeTestFile(t, filepath.Join(home, rest), f.Content)
 			}
 			if tc.tool == "pi" {
-				writeTestFile(t, filepath.Join(home, ".pi", "agent", piAdapterFolder, ".pluxy-adapter.json"), `{"package": "pluxy/pi-setup"}`)
+				writePiPlugin(t, home)
 			}
 			spec, _ := clientSpecByID(tc.tool)
 			if got := c.inspectAddon(context.Background(), spec, home, connectURL).state; got != stateConfigured {

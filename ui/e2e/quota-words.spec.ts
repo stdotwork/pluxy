@@ -36,8 +36,9 @@ const metersOn = (list: Locator): Promise<Shown[]> =>
       .map((m) => {
         const box = m.getBoundingClientRect();
         const seen = (el: Element | null) => !!el && el.getBoundingClientRect().width > 0;
-        const right = m.querySelector(".b-meter-value")?.getBoundingClientRect().right ?? 0;
-        const left = m.querySelector(".b-meter-reset")?.getBoundingClientRect().left ?? box.right;
+        const value = m.querySelector(".b-meter-value")?.getBoundingClientRect();
+        const reset = m.querySelector(".b-meter-reset")?.getBoundingClientRect();
+        if (!value?.width || !reset?.width) throw new Error(`Missing visible quota text: ${m.textContent}`);
         const heading = [...(m.closest(".al-section")?.querySelectorAll(".al-head-window") ?? [])].some(
           (h) => {
             const head = h.getBoundingClientRect();
@@ -70,7 +71,7 @@ const metersOn = (list: Locator): Promise<Shown[]> =>
             .map((el) => el.textContent)
             .join(" "),
           named: heading !== seen(m.querySelector(".b-meter-label")),
-          overlap: Math.max(0, right - left),
+          overlap: Math.max(0, Math.min(value.right, reset.right) - Math.max(value.left, reset.left)),
         };
       }),
   );

@@ -25,7 +25,7 @@ for (const theme of THEMES) {
       await expect(page.getByRole("combobox")).toBeFocused();
       const parts = page.locator(
         [
-          '[data-part="search"] .nav-label',
+          '[data-part="search"] .sb-label',
           '[data-part="search"] kbd',
           ".command-heading",
           ".command-label",

@@ -31,7 +31,7 @@ In the panel, **Usage** answers who used what, when and what it cost:
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../assets/screens/usage-dark.webp">
-  <img alt="The Usage page: requests, tokens and cost over 7 days, by tool" src="../assets/screens/usage-light.webp" width="100%">
+  <img alt="Usage compares seven days of requests by tool with the previous week and separates pay-per-use costs from usage covered by plans." src="../assets/screens/usage-light.webp" width="100%">
 </picture>
 
 Amounts marked `≈` are worked out from token prices, not read from a bill.
@@ -157,7 +157,7 @@ first word, or when nothing has come from the provider for 30.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../assets/screens/requests-dark.webp">
-  <img alt="The Requests page: a chart of answered and failed requests above the list" src="../assets/screens/requests-light.webp" width="100%">
+  <img alt="The Requests page, filtered to gemini-demo-pro, shows answered and failed requests by day and a timeout in the list below." src="../assets/screens/requests-light.webp" width="100%">
 </picture>
 
 Below that, narrow the list to **Failed** or **Slow** requests (20 seconds or longer until the first word),
@@ -166,9 +166,14 @@ requests over time: press a day to see its hours, and an hour to see only its re
 the failures by cause, and says what to do about each. The arrow keys or `J` and `K` move through the
 list, and `Enter` opens a request beside it.
 
-Open a request to see its outcome. On the computer that handled it, you can see each account pluxy
-tried, how long it took, when the first word arrived and why pluxy chose the account that answered.
+Open a request to see which accounts pluxy tried and why it chose the last one. When pluxy recorded
+the timings, the bars show where each attempt fell within the request and when the first word arrived.
 Your home can show the number of attempts on another computer without the individual results.
+
+Choose **Nearby requests** to see what else ran on the same computer in the five minutes before and
+after the request. The list includes successes even if you filtered by **Failed**. Times with a minus
+sign are earlier than **Original**, and times with a plus sign are later. A later success may be a
+different task. Choose **Back to original request** to restore the details, filters and search.
 
 If you see **Model not served**, open **Tools** → **Models** on the computer that handled the request.
 Its list can differ from your home’s. In **Requests** on your home, choose **View in Devices** to

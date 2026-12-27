@@ -46,6 +46,25 @@ test.beforeEach(async ({ page }) => {
   await signIn(page, core);
 });
 
+test("the page behind Search cannot show through when blur is unavailable", async ({ page }) => {
+  await open(page);
+  await input(page).fill("Accounts");
+  await expect(rows(page).first()).toBeVisible();
+  await menu(page).evaluate((el) => {
+    el.style.backdropFilter = "none";
+    el.style.setProperty("--px-color-overlay", "rgb(238 236 234 / 70%)");
+    el.style.setProperty("--px-color-surface", "rgb(255 255 255 / 90%)");
+  });
+  const over = async (background: string) => {
+    await page.locator('[data-part="command-backdrop"]').evaluate((el, color) => {
+      el.style.background = color;
+    }, background);
+    return input(page).screenshot({ animations: "disabled", caret: "hide" });
+  };
+  const onBlack = await over("black");
+  expect(onBlack.equals(await over("white"))).toBe(true);
+});
+
 test("the Search field opens it, Escape closes it and focus goes back to the field", async ({ page }) => {
   await expect(field(page)).toBeVisible();
   await expect(field(page)).toContainText("Ctrl K");

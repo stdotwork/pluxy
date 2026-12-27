@@ -100,6 +100,7 @@ func (c *Core) takeDeviceUsage(device, name string, records []json.RawMessage) (
 		oldest = today.AddDate(0, 0, -(days - 1))
 	}
 	refused := 0
+	stored := false
 	taken := len(records)
 	for i, raw := range records {
 		var s sharedUsage
@@ -123,6 +124,7 @@ func (c *Core) takeDeviceUsage(device, name string, records []json.RawMessage) (
 			taken = i
 			break
 		}
+		stored = true
 	}
 	if refused > 0 {
 		log.Printf("link: %d usage records from %s (%s) were not stored: they are not usage records this home reads", refused, name, device)
@@ -134,7 +136,9 @@ func (c *Core) takeDeviceUsage(device, name string, records []json.RawMessage) (
 	if taken < len(records) {
 		log.Printf("link: the usage records from %s (%s) are stored up to %d of %d: this home cannot save more now, and the rest are sent again", name, device, taken, len(records))
 	}
-	c.deviceUsageArrived()
+	if stored {
+		c.deviceUsageArrived()
+	}
 	return taken, nil
 }
 
@@ -194,7 +198,7 @@ func (c *Core) deviceUsageArrived() {
 		c.usageNoticeMu.Lock()
 		c.usageNotice, c.usageNoticed = nil, time.Now()
 		c.usageNoticeMu.Unlock()
-		c.publishLinkChange(management.EventDevicesChanged)
+		c.publishLinkEvent(management.EventDevicesChanged, management.DevicesChanged{Usage: true})
 	})
 }
 

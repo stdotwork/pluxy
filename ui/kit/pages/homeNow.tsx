@@ -5,7 +5,7 @@ import type { UsageEvent } from "../api/usageEvents";
 import { Icon } from "../icons";
 import { strings } from "../strings";
 import { clockText } from "../time";
-import { type Counts, toolToConnect, type Verdict, type VerdictKind } from "./home.helpers";
+import { type Counts, toolToConnect, type Verdict } from "./home.helpers";
 
 const t = strings("home.now", {
   title: "Right now",
@@ -13,15 +13,15 @@ const t = strings("home.now", {
   idle: "Nothing is running",
   quiet: "No running requests reported",
   ready: { one: "{ready} of 1 account ready", other: "{ready} of {count} accounts ready" },
-  back: "The next one is back {when}.",
+  back: "{count} waiting · Next back {when}",
+  waiting: "{count} waiting",
+  readyCount: { one: "1 account ready", other: "{count} accounts ready" },
   noTool: "No coding tool uses pluxy yet.",
   first: "Your first request went through. {account} answered it.",
   firstAny: "Your first request went through.",
   connect: "Connect {tool}",
   connectTool: "Connect a tool",
 });
-
-const COUNTED: readonly VerdictKind[] = ["needs-you", "waiting", "provider-out", "nothing-serving"];
 
 export function HomeNow(props: {
   verdict: Verdict;
@@ -31,29 +31,52 @@ export function HomeNow(props: {
   running: number;
   quiet: boolean;
   clients?: SetupClient[];
-  newest?: UsageEvent;
+  onlyRequest?: UsageEvent;
   account: (id: string) => string;
   now: number;
 }) {
   const { verdict, now } = props;
   const waited = useRef(false);
   if (props.quiet) waited.current = true;
-  const first = waited.current && props.newest && !props.newest.failed ? props.newest : undefined;
+  const first = waited.current && !props.onlyRequest?.failed ? props.onlyRequest : undefined;
   const { serving, waiting, needs } = props.counts;
-  const headline = COUNTED.includes(verdict.kind)
-    ? t("ready", { ready: serving, count: serving + waiting + needs })
-    : verdict.headline;
+  const available = serving > 0 && verdict.tone !== "bad" && verdict.kind !== "unchecked";
+  const headline =
+    available && waiting + needs > 0
+      ? t("ready", { ready: serving, count: serving + waiting + needs })
+      : verdict.kind === "serving" && serving !== props.counts.total
+        ? t("readyCount", { count: serving })
+        : verdict.headline;
   const tool = props.quiet && verdict.tone !== "bad" ? toolToConnect(props.clients ?? []) : undefined;
   return (
     <section class="home-now" data-part="home-now" aria-label={t("title")}>
-      <p class="hn-verdict" data-tone={verdict.tone} data-verdict={verdict.kind}>
+      <p
+        class="hn-verdict"
+        role={verdict.tone === "bad" ? "alert" : undefined}
+        data-part={verdict.tone === "bad" ? "home-status" : undefined}
+        data-tone={verdict.tone}
+        data-verdict={verdict.kind}
+      >
         <i aria-hidden="true" />
-        <strong>{headline}</strong>
+        {available ? (
+          <a href="#/accounts?show=serving">
+            {headline}
+            <Icon name="chevron" size={14} />
+          </a>
+        ) : (
+          <strong>{headline}</strong>
+        )}
       </p>
       <p class="hn-note">
-        {verdict.kind === "unchecked" && <span>{verdict.note}</span>}
-        {props.firstBack !== undefined && props.firstBack > now && (
-          <span>{t("back", { when: clockText(props.firstBack, now) })}</span>
+        {(verdict.tone === "bad" || verdict.kind === "unchecked" || verdict.kind === "quota-only") && (
+          <span>{verdict.note}</span>
+        )}
+        {waiting > 0 && verdict.tone !== "bad" && (
+          <a href="#/accounts?show=waiting">
+            {props.firstBack !== undefined && props.firstBack > now
+              ? t("back", { count: waiting, when: clockText(props.firstBack, now) })
+              : t("waiting", { count: waiting })}
+          </a>
         )}
         {first && (
           <span class="hn-first" role="status">
@@ -69,9 +92,7 @@ export function HomeNow(props: {
         )}
       </p>
       <a class="hn-running" href="#/requests" data-live={props.running > 0 ? "" : undefined}>
-        <span class="hn-lane" aria-hidden="true">
-          <i />
-        </span>
+        <Icon name="activity" size={14} />
         {props.running > 0 ? t("running", { count: props.running }) : t(props.computers ? "quiet" : "idle")}
         <Icon name="chevron" size={12} />
       </a>

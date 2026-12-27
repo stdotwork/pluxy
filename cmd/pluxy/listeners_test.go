@@ -258,6 +258,7 @@ func TestListenerSetCloseEndsKeptConnectionsOnceIdle(t *testing.T) {
 	if err := get(); err != nil {
 		t.Fatal(err)
 	}
+	ln := set.listener(second, nil)
 	if err := set.Close(second); err != nil {
 		t.Fatal(err)
 	}
@@ -267,6 +268,9 @@ func TestListenerSetCloseEndsKeptConnectionsOnceIdle(t *testing.T) {
 			t.Fatalf("a connection kept alive before %s closed still reaches the server", second)
 		}
 		time.Sleep(50 * time.Millisecond)
+	}
+	if set.keep(ln) != nil {
+		t.Fatal("a closed listener was handed to the next core")
 	}
 }
 

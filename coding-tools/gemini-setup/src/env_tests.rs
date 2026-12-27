@@ -123,7 +123,7 @@ fn clearing_gives_the_original_back_exactly_and_keeps_edits_made_since() {
     .unwrap();
     assert_eq!(
         merged,
-        "# mine\nFOO=baz\nNEW=1\nGEMINI_MODEL=gemini-2.5-pro\n"
+        "# mine\nFOO=baz\nNEW=1\nGEMINI_MODEL=\"gemini-2.5-pro\"\n"
     );
 
     let changed = String::from_utf8(after.clone())
@@ -159,4 +159,27 @@ fn clearing_a_file_apply_made_removes_it_unless_the_person_added_to_it() {
         .unwrap();
     assert_eq!(kept, b"EXTRA=1\n");
     assert_eq!(Checked.merge(0, None, Some(&after), None).unwrap(), None);
+}
+
+#[test]
+fn clearing_after_an_unrelated_edit_preserves_quoted_values() {
+    for quote in ['"', '\'', '`'] {
+        let original = format!("export GEMINI_MODEL={quote}a # b{quote} # mine\r\nOTHER=1\r\n");
+        let after = applied(Some(&original));
+        let edited = after.replace("OTHER=1", "OTHER=2");
+        let restored = Checked
+            .merge(
+                0,
+                Some(original.as_bytes()),
+                Some(after.as_bytes()),
+                Some(edited.as_bytes()),
+            )
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            get(Some(&restored), MODEL).unwrap().as_deref(),
+            Some("a # b")
+        );
+        assert_eq!(restored, original.replace("OTHER=1", "OTHER=2").as_bytes());
+    }
 }

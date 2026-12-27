@@ -462,6 +462,9 @@ func (v *live) draw() {
 	if s.width != v.lastSize.width || s.height != v.lastSize.height {
 		v.drawn, v.lastSize = nil, s
 	}
+	if s.height < 1 || s.width < 1 {
+		return
+	}
 	now := time.Now()
 	v.seen.at = now
 	body := v.body(s)

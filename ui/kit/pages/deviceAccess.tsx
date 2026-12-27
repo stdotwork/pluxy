@@ -3,7 +3,7 @@ import { SegmentedControl } from "../base";
 import { ProviderMark, useNow } from "../parts";
 import { accountIdentities, type Privacy, usePrivacy } from "../privacy";
 import { strings } from "../strings";
-import { useKit, useLoad } from "../ui";
+import { useCoreEvents, useKit, useLoad } from "../ui";
 import { Section } from "./detailPane";
 import type { LentRow } from "./devices.helpers";
 
@@ -143,9 +143,15 @@ export function ToolKeys({ ids }: { ids?: string[] | null }) {
   );
 }
 
-function SelectedKeys({ ids }: { ids: string[] }) {
+export function useToolKeys() {
   const { api } = useKit();
   const keys = useLoad("keys", api.clientKeys);
+  useCoreEvents(["config.changed", "client.changed", "core.started"], keys.reload);
+  return { ...keys, data: keys.loading || keys.phase === "failed" ? undefined : keys.data };
+}
+
+function SelectedKeys({ ids }: { ids: string[] }) {
+  const keys = useToolKeys();
   const p = usePrivacy();
   const now = useNow();
   if (!keys.data) return <span>{t(keys.loading ? "loadingKeys" : "unavailable")}</span>;

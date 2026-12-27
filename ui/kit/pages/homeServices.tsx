@@ -1,5 +1,6 @@
-import { useLayoutEffect, useRef } from "preact/hooks";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Account } from "../api";
+import { Button } from "../base";
 import { Meter } from "../base/meter";
 import { Icon } from "../icons";
 import { accountHref, billingOf, billingWord, ProviderMark, QuotaMissed, quotaMiss } from "../parts";
@@ -10,15 +11,17 @@ import { clockText, shortDuration } from "../time";
 import { providerAccountsHash } from "./accounts.helpers";
 import { glanceOf, type Provider } from "./home.helpers";
 import { type AccountTile, ROOMY_UP_TO, shownOf, unusedSoon } from "./homeAccounts";
-import { keepHomePlace, leaveHomeAt } from "./homeVisit";
+import { keepHomePlace, leaveHomeAt, leftAt } from "./homeVisit";
 import { SignInLinks } from "./notSignedIn";
 import { ServingWords } from "./servingWords";
 
 const t = strings("home.accounts", {
   title: "Quota left",
   lowest: "Lowest quota left",
+  limits: "All limits",
   all: "All accounts",
   add: "Add an account",
+  addShort: "Add",
   inUse: "In use",
   back: "back {when}",
   unknown: "Quota not known",
@@ -115,7 +118,9 @@ export function HomeServices(props: {
   const { tiles, now } = props;
   const box = useRef<HTMLElement>(null);
   useLayoutEffect(() => (box.current ? keepHomePlace(box.current) : undefined), []);
-  const roomy = tiles.length <= ROOMY_UP_TO;
+  const [expanded, expand] = useState(() => leftAt(globalThis.history?.state)?.expanded ?? false);
+  const large = tiles.length > ROOMY_UP_TO;
+  const roomy = !large || expanded;
   const title = t(roomy ? "title" : "lowest");
   const unused = unusedSoon(tiles, now);
   const needy = (provider: Provider) =>
@@ -126,9 +131,15 @@ export function HomeServices(props: {
       <header class="home-section-head">
         <h2 class="home-section-title">{title}</h2>
         <span class="home-section-links">
-          <a class="home-section-link" href="#/add-account">
+          {large && (
+            <Button size="small" pressed={expanded} onClick={() => expand(!expanded)}>
+              {t("limits")}
+            </Button>
+          )}
+          <a class="home-section-link" href="#/add-account" aria-label={t("add")}>
             <Icon name="plus" size={12} />
-            {t("add")}
+            <span class="hs-long">{t("add")}</span>
+            <span class="hs-short">{t("addShort")}</span>
           </a>
           <a class="home-section-link" href="#/accounts">
             {t("all")}
@@ -155,7 +166,17 @@ export function HomeServices(props: {
         {providers.map((provider) => {
           const glance = glanceOf(provider);
           const own = tiles.filter((x) => (x.account.extension ?? "") === provider.extension);
-          const { shown, more } = shownOf(own, props.inUse);
+          const active = own.filter(
+            (tile) =>
+              tile.status.group === "serving" ||
+              tile.status.group === "waiting" ||
+              tile.status.group === "unchecked" ||
+              tile.account.quota_only ||
+              quotaMiss(props.windows.get(tile.account.id)),
+          );
+          const { shown, more } = expanded
+            ? { shown: own, more: 0 }
+            : shownOf(!roomy && active.length ? active : own, props.inUse);
           const href = providerAccountsHash(provider.extension);
           return (
             <div class="hs-card" key={provider.extension} data-state={glance.state}>
@@ -165,7 +186,7 @@ export function HomeServices(props: {
                 data-part="home-provider"
                 data-provider={provider.extension}
                 data-state={glance.state}
-                onClick={(e) => leaveHomeAt(e.currentTarget, provider.extension)}
+                onClick={(e) => leaveHomeAt(e.currentTarget, provider.extension, expanded)}
               >
                 <ProviderMark extension={provider.extension} />
                 <span class="hs-name">{provider.name}</span>

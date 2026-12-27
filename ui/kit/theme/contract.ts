@@ -370,6 +370,7 @@ export const TOKENS = {
     light: "var(--px-color-surface)",
     dark: "color-mix(in srgb, var(--px-color-text) 7%, transparent)",
   },
+  "color.nav-indicator": { light: "var(--px-tone-info-text)" },
   "color.nav-border": { light: "var(--px-color-border)" },
   "color.overlay": { light: "var(--px-color-surface)" },
   "color.card": { light: "var(--px-color-surface)" },

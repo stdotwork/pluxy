@@ -108,19 +108,32 @@ const drawn = (rows: Computer[], width: number, providers = ["x", "y"]) =>
   mapShape({ rows, providers, width, heights: rows.map(() => 76) });
 const middleOf = (shape: ReturnType<typeof drawn>, i: number) => (shape.computers[i]?.y ?? 0) + 38;
 
-test("your home stands in the middle of its computers, at every width and count", () => {
+test("your home anchors the centre of a wide map and comes first on smaller screens", () => {
   for (const width of [334, 700, 1108])
     for (const count of [3, 5, 9]) {
       const rows = Array.from({ length: count }, (_, i) => computer(`c${i}`, { x: i + 1 }));
       const shape = drawn(rows, width);
       const others = rows.slice(1).map((_, i) => middleOf(shape, i + 1));
-      expect(others.filter((y) => y < middleOf(shape, 0)).length).toBe((count - 1) / 2);
+      expect(others.filter((y) => y < middleOf(shape, 0)).length).toBe(width === 1108 ? (count - 1) / 2 : 0);
       expect(shape.cables.map((c) => c.computer)).toEqual(rows.slice(1).map((_, i) => i + 1));
       const inside = [...shape.computers, ...shape.providers].every(
         (at) => at.x >= 0 && at.x + at.width <= width,
       );
       expect(inside).toBe(true);
     }
+});
+
+test("the add action and folded computers do not get a home link of their own", () => {
+  const shape = mapShape({
+    rows: [{}, {}, { traffic: traffic("others", { x: 3 }) }, {}],
+    computerCount: 2,
+    providers: ["x"],
+    width: 334,
+    heights: [],
+  });
+  expect(shape.cables.map((c) => c.computer)).toEqual([1]);
+  expect(shape.providers[0]?.y).toBeLessThan(shape.computers[1]?.y ?? 0);
+  expect(shape.flows.map((f) => [f.computer, f.requests])).toEqual([[2, 3]]);
 });
 
 test("no two computers on the map cover each other", () => {

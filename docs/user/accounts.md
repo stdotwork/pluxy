@@ -213,7 +213,7 @@ On a device, select the home named on the account to check the connection.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../assets/screens/accounts-dark.webp">
-  <img alt="The Accounts page: each account with its plan, its state, what is left of its 5-hour and weekly limits, and when they reset" src="../assets/screens/accounts-light.webp" width="100%">
+  <img alt="The Accounts page groups accounts by provider and shows each plan, remaining quota and reset time. One account needs a new sign-in and another has reached its limit." src="../assets/screens/accounts-light.webp" width="100%">
 </picture>
 
 Choose **Turn off** on the row or open **⋯** for more actions, including **Test it**, **Use first**,

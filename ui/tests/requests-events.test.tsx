@@ -9,7 +9,7 @@ import { RequestsPage } from "../kit/pages/requests";
 import { RUNNING_SETTLE_MS, useRunning } from "../kit/pages/requestsLive";
 import { PrivacyContext, privacyMasks } from "../kit/privacy";
 import { type Kit, KitContext } from "../kit/ui";
-import { all, mountIn, restoreDom, settle } from "./fakeDom";
+import { all, button, mountIn, restoreDom, settle } from "./fakeDom";
 
 const globals = ["location", "history"] as const;
 const originals = globals.map((name) => [name, Object.getOwnPropertyDescriptor(globalThis, name)] as const);
@@ -167,4 +167,64 @@ test("a request that started during an old read of what is running appears once 
   old.resolve(ok({ requests: [] }));
   await settle();
   expect(page.root.textContent).toBe("started-meanwhile");
+});
+
+test("Nearby keeps the original request when more than a page arrived during a disconnect", async () => {
+  const device = "d".repeat(32);
+  location.hash = `#/requests?device=${device}&since=2026-12-01T09:55:00Z&until=2026-12-01T10:05:00Z`;
+  Object.assign(history, {
+    state: {
+      requests: { view: "nearby", pushed: false, nearby: { seq: 7, at: Date.parse(finished.timestamp) } },
+    },
+  });
+  const row = (seq: number) => ({ ...finished, seq, device, id: `trace-${seq}`, model: `model-${seq}` });
+  const rows = [{ ...row(7), failed: true }, row(6)];
+  const page = await mountWith(<RequestsPage />, (path) => {
+    if (!path.startsWith("/usage/events")) return requestsAnswer(path);
+    const query = new URL(path, "http://localhost").searchParams;
+    expect(query.get("device")).toBe(device);
+    const before = Number(query.get("before"));
+    const matching = rows.filter((r) => !before || r.seq < before);
+    const events = matching.slice(0, Number(query.get("limit")));
+    return ok({
+      enabled: true,
+      events,
+      next: events.at(-1)?.seq,
+      more: matching.length > events.length,
+      lost: false,
+    });
+  });
+  expect(page.root.textContent).toContain("Original");
+  rows.unshift(...Array.from({ length: 51 }, (_, i) => row(58 - i)));
+  await page.hear("ready");
+  expect(page.root.textContent).toContain("Original");
+  expect(page.root.textContent).toContain("model-6");
+  expect(page.root.textContent).toContain("model-58");
+  expect(page.root.textContent).not.toContain("model-8");
+  expect(page.root.textContent).not.toContain("every matching request");
+  expect(page.reads.filter((path) => path.startsWith("/usage/events"))).toHaveLength(1);
+  await page.hear("request.finished", { ...row(59), device: "other", failed: true });
+  expect(page.root.textContent).not.toContain("model-59");
+  await page.hear("ready");
+  const loadGap = async () => {
+    await act(async () => {
+      button(page.root, "Show missing requests").dispatchEvent(new Event("click"));
+    });
+    await settle();
+  };
+  await loadGap();
+  expect(page.root.textContent).toContain("model-8");
+  expect(page.root.textContent.match(/Original/g)).toHaveLength(1);
+  expect(page.root.textContent).toContain("every matching request");
+
+  rows.unshift(...Array.from({ length: 51 }, (_, i) => row(110 - i)));
+  await page.hear("ready");
+  rows.length = 50;
+  await loadGap();
+  expect(page.root.textContent).not.toContain("Show missing requests");
+  expect(page.root.textContent).not.toContain("Original");
+  expect(page.root.textContent).toContain("model-110");
+  rows.length = 0;
+  await page.hear("ready");
+  expect(page.root.textContent).toContain("No requests match");
 });

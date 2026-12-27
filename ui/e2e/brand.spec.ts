@@ -40,6 +40,12 @@ async function expectMark(mark: Locator, appearance: keyof typeof BRAND, minSize
   expect(drawn.height).toBeGreaterThanOrEqual(minSize);
 }
 
+async function expectLockup(parent: Locator, appearance: keyof typeof BRAND) {
+  const lockup = parent.locator('[data-part="brand-lockup"]');
+  await expectMark(lockup, appearance, 30);
+  await expect(lockup).toHaveAccessibleName("pluxy");
+}
+
 async function open(page: Page, appearance: keyof typeof BRAND) {
   await page.emulateMedia({ colorScheme: appearance });
   await openPanel(page, core);
@@ -51,19 +57,24 @@ for (const appearance of ["light", "dark"] as const) {
   }) => {
     await open(page, appearance);
     const focusBrand = page.locator('[data-part="focus-brand"]');
-    await expectMark(focusBrand.locator('[data-part="brand-mark"]'), appearance, 20);
-    await expect(focusBrand).toContainText("pluxy");
+    await expectLockup(focusBrand, appearance);
     await shot(page.locator(".focus-bar"), `signin-${appearance}`);
 
     await signIn(page, core);
     await expect(nav(page)).toBeVisible();
     const sidebarTop = page.locator(".sb-top");
-    await expectMark(sidebarTop.locator('[data-part="brand"] [data-part="brand-mark"]'), appearance, 18);
+    await expectLockup(sidebarTop, appearance);
+    await expect(sidebarTop.getByRole("link", { name: "pluxy" })).toBeVisible();
     await shot(sidebarTop, `sidebar-${appearance}`);
+
+    await page.setViewportSize({ width: 700, height: 800 });
+    await expectMark(sidebarTop.locator('[data-part="brand-mark"]'), appearance, 18);
+    await expect(sidebarTop.getByRole("link", { name: "pluxy" })).toBeVisible();
+    await page.setViewportSize({ width: 1280, height: 800 });
 
     await page.goto(`${core.base}/panel/#/setup`);
     const flowBar = page.locator('[data-part="flow-frame"] .flow-bar');
-    await expectMark(flowBar.locator('[data-part="brand-mark"]'), appearance, 18);
+    await expectLockup(flowBar, appearance);
     await shot(flowBar, `flow-bar-${appearance}`);
 
     await page.goto(`${core.base}/panel/#/`);

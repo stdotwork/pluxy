@@ -26,6 +26,27 @@ func onTerminal(t *testing.T, width int) {
 	t.Cleanup(func() { screenOf = before })
 }
 
+func TestLiveRedrawsAfterZeroHeightResize(t *testing.T) {
+	var out bytes.Buffer
+	v := &live{x: &invocation{stdout: &out, client: &management.Client{}}, seen: &overview{}}
+	size := screen{width: 80, height: 24}
+	before := screenOf
+	screenOf = func(io.Writer, func(string) string) screen { return size }
+	t.Cleanup(func() { screenOf = before })
+	v.draw()
+	out.Reset()
+	size.height = 0
+	v.draw()
+	if out.Len() != 0 {
+		t.Fatal("drew rows on a terminal with no height")
+	}
+	size.height = 24
+	v.draw()
+	if !strings.Contains(out.String(), "pluxy") {
+		t.Fatalf("missing dashboard after resize: %q", out.String())
+	}
+}
+
 type peopleCore struct {
 	srv      *httptest.Server
 	mu       sync.Mutex

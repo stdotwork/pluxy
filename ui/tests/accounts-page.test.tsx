@@ -644,7 +644,7 @@ test("an account pluxy cannot read sits in a section with no add link, says it c
   expect(all(page.root, "a").some((n) => attr(n, "aria-label") === "See what to do: x")).toBe(true);
 });
 
-test("selected accounts the search hides are counted in the bar and the question, and Remove removes what they say", async () => {
+test("search drops hidden selections from the count, confirmation and deletion", async () => {
   const others = ["c1", "c2", "c3", "c4", "c5"].map((id) => account(id));
   const page = await mount([reply(account("alpha"), account("beta"), ...others)]);
   await click(button(page.root, "Select"));
@@ -658,12 +658,14 @@ test("selected accounts the search hides are counted in the bar and the question
   if (!find) throw new Error("no Find an account");
   await type(find, "alpha");
   expect(rowNames(page.root)).toEqual(["alpha"]);
-  expect(page.text()).toContain("2 selected, 1 not shown");
+  expect(page.text()).toContain("1 selected");
+  await type(find, "");
+  expect(box(page.root, "beta").checked).toBe(false);
+  await type(find, "alpha");
   await click(button(page.root, "Remove…"));
-  expect(page.text()).toContain("Remove 2 accounts?");
-  expect(page.text()).toContain("1 of them is not shown.");
+  expect(page.text()).toContain("Remove alpha?");
   await click(button(page.root, "Remove"));
-  expect(page.changes().sort()).toEqual(["DELETE /accounts/alpha", "DELETE /accounts/beta"]);
+  expect(page.changes().sort()).toEqual(["DELETE /accounts/alpha"]);
 });
 
 test("the theme's list layout picks list or cards, and the page offers no List | Cards switch", async () => {
@@ -1065,4 +1067,27 @@ test("Oldest quota first uses the time core read each quota, not when the page o
   expect(rowNames(page.root)).toEqual(["older", "newer", "none"]);
   expect(rows(page.root)[0]?.textContent).toContain("Read 7m ago");
   expect(rows(page.root)[2]?.textContent).not.toContain("Check quota");
+});
+
+test("Least quota left compares each account's lowest window and puts unknown limits last", async () => {
+  place.hash = "#/accounts?sort=least";
+  const reading = (short: number, week: number) => ({
+    fetched_at: new Date().toISOString(),
+    quota: {
+      limits: [
+        { id: "5h", window_seconds: 18000, used_percent: short },
+        { id: "week", window_seconds: 604800, used_percent: week },
+      ],
+    },
+  });
+  const page = await mount(
+    [reply(account("new", { priority: 10 }), account("low"), account("none", { no_quota: "unsupported" }))],
+    {
+      get: {
+        "/accounts/new/quota?max_age=120s": reading(70, 25),
+        "/accounts/low/quota?max_age=120s": reading(20, 99),
+      },
+    },
+  );
+  expect(rowNames(page.root)).toEqual(["low", "new", "none"]);
 });

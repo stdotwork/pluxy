@@ -4,9 +4,9 @@ import { Button, Search, SegmentedControl } from "../base";
 import { useNow } from "../parts";
 import { usePrivacy } from "../privacy";
 import { strings } from "../strings";
-import { Notice, useKit, useLoad } from "../ui";
+import { Notice, useKit } from "../ui";
 import type { Computer } from "./computers";
-import { AccountChoice, groupNames, toolKeyExpired, toolKeyName } from "./deviceAccess";
+import { AccountChoice, groupNames, toolKeyExpired, toolKeyName, useToolKeys } from "./deviceAccess";
 import { KeysLeft } from "./devicePanel";
 import { useRun } from "./deviceParts";
 import type { LentRow } from "./devices.helpers";
@@ -21,8 +21,26 @@ const t = strings("deviceGroups", {
   none: "No matching computers.",
   name: "Group name",
   hint: "Work or servers",
-  about:
-    "Saving replaces the account and key choices on selected computers. Unchecked computers keep theirs.",
+  changes: "Changes on save",
+  many: "All {count}",
+  apiKey: "API key",
+  joining: "Joining",
+  leaving: "Leaving",
+  keep: "Keep current accounts and tool keys",
+  addAccounts: "Accounts added",
+  removeAccounts: "Accounts removed",
+  addKeys: "Tool keys added",
+  removeKeys: "Tool keys removed",
+  futureAccounts: "Future accounts",
+  futureKeys: "Future tool keys",
+  include: "Off → On",
+  exclude: "On → Off",
+  inactive: "Inactive keys",
+  cleared: "Inactive keys cleared",
+  hidden: "{count} hidden by search",
+  unavailable: "A selected computer is no longer available. Cancel and reopen the editor.",
+  checking: "Checking tool keys…",
+  unknown: "Couldn’t check which tool keys are active.",
   accounts: "Accounts for this group",
   all: "Every account this home lends, including future accounts and API keys.",
   chosen: "Only checked accounts. New accounts stay off until you add them here.",
@@ -32,7 +50,7 @@ const t = strings("deviceGroups", {
   keysAbout: "Includes new keys and guest keys. Each computer still accepts its own local keys.",
   chosenKeys:
     "Only checked, unexpired keys from home work. A key can be used by more than one app. Local keys still work.",
-  widen: "Some selected computers accept fewer keys today. Saving will give them all keys from home.",
+  widen: "Saving removes the limits on which tool keys these computers accept from home.",
   noKeys: "No keys from this home will work on these computers.",
   subscriptions: "Select subscriptions only",
   save: "Save group",
@@ -87,12 +105,18 @@ export function DeviceGroups({ computers, rows, revisions, reload }: Props) {
     setSaved(undefined);
   };
   const available = devices.filter((c) => !c.device?.group || c.device.group === edit);
+  const searchable = available.length > 8 || !!find;
   const shown = available.filter((c) => c.shown.toLowerCase().includes(find.trim().toLowerCase()));
   const ids = new Set(shown.map((c) => c.id));
   const all = shown.length > 0 && shown.every((c) => members.includes(c.id));
   const duplicate = !edit && groups.some((g) => g.toLowerCase() === name.trim().toLowerCase());
+  const selected = draft ? available.filter((c) => members.includes(c.id)) : [];
+  const hidden = selected.filter((c) => !ids.has(c.id)).length;
+  const unavailable = selected.length !== members.length;
+  const widen = !toolKeys && selected.some((c) => c.device?.client_key_ids);
+  const review = { computers: available, members, rows, accounts, toolKeys, stale: stale || unavailable };
   async function save() {
-    if (locked) return;
+    if (locked || unavailable) return;
     setBusy(true);
     const done = await run(() =>
       api.saveDeviceGroup(name.trim(), members, accounts, toolKeys, draft?.revision),
@@ -144,11 +168,14 @@ export function DeviceGroups({ computers, rows, revisions, reload }: Props) {
           {duplicate && <Notice tone="warn">{t("duplicate")}</Notice>}
           <div class="devices-open-head">
             <strong>{t("members")}</strong>
-            {available.length > 8 && (
-              <span class="devices-muted">{t("selected", { count: members.length })}</span>
+            {searchable && (
+              <span class="devices-muted">
+                {t("selected", { count: members.length })}
+                {hidden > 0 && ` · ${t("hidden", { count: hidden })}`}
+              </span>
             )}
           </div>
-          {available.length > 8 && (
+          {searchable && (
             <div class="devices-actions">
               <Search label={t("find")} value={find} onInput={setFind} />
               {shown.length > 0 ? (
@@ -220,18 +247,18 @@ export function DeviceGroups({ computers, rows, revisions, reload }: Props) {
                 onChange={(v) => setToolKeys(v === "all" ? null : [])}
               />
               <p class="dpane-quiet">{t(toolKeys ? "chosenKeys" : "keysAbout")}</p>
-              {toolKeys ? (
-                <ToolKeyChoices selected={toolKeys} change={setToolKeys} busy={locked} />
-              ) : (
-                devices.some((c) => members.includes(c.id) && c.device?.client_key_ids) && (
-                  <Notice tone="warn">{t("widen")}</Notice>
-                )
-              )}
+              {widen && <Notice tone="warn">{t("widen")}</Notice>}
             </>
           )}
-          <p class="devices-muted">{t("about")}</p>
+          {(toolKeys || widen) && (!edit || members.length) ? (
+            <ToolKeyChoices {...review} change={setToolKeys} busy={locked} />
+          ) : (
+            <GroupChanges {...review} keys={[]} />
+          )}
           {stale ? (
             <Notice tone="warn">{t(gone ? "gone" : "changed")}</Notice>
+          ) : unavailable ? (
+            <Notice tone="warn">{t("unavailable")}</Notice>
           ) : (
             error && <Notice tone="danger">{p.text(error, [name])}</Notice>
           )}
@@ -239,7 +266,7 @@ export function DeviceGroups({ computers, rows, revisions, reload }: Props) {
             <Button
               variant="primary"
               busy={busy}
-              disabled={locked || !name.trim() || duplicate || (!edit && !members.length)}
+              disabled={locked || unavailable || !name.trim() || duplicate || (!edit && !members.length)}
               onClick={save}
             >
               {t(members.length ? "save" : "remove")}
@@ -258,43 +285,157 @@ export function DeviceGroups({ computers, rows, revisions, reload }: Props) {
   );
 }
 
-function ToolKeyChoices(props: { selected: string[]; change: (ids: string[]) => void; busy: boolean }) {
-  const { api } = useKit();
-  const keys = useLoad("keys", api.clientKeys);
+interface Review {
+  computers: Computer[];
+  members: string[];
+  rows: LentRow[];
+  accounts: string[] | null;
+  toolKeys: string[] | null;
+  stale: boolean;
+}
+
+function ToolKeyChoices(
+  props: Review & {
+    change: (ids: string[]) => void;
+    busy: boolean;
+  },
+) {
+  const keys = useToolKeys();
   const now = useNow();
   const p = usePrivacy();
-  const { selected, change, busy } = props;
-  const own =
-    keys.data?.keys.filter(
-      (k) => k.source !== "home" && (!toolKeyExpired(k, now) || selected.includes(k.id)),
-    ) ?? [];
-  const ids = new Set([...own.map((k) => k.id), ...selected]);
+  const { toolKeys: selected, change, busy } = props;
+  const own = new Map(keys.data?.keys.filter((k) => k.source !== "home").map((k) => [k.id, k]));
+  const name = (id: string) => toolKeyName(p, own.get(id), id, now);
+  const active = [...own.values()]
+    .filter((k) => !toolKeyExpired(k, now))
+    .map((k) => ({ id: k.id, name: name(k.id) }));
+  const ids = new Set([...active.map((k) => k.id), ...(selected ?? [])]);
   return (
     <>
-      {keys.error && <Notice tone="danger">{p.text(keys.error)}</Notice>}
-      {!selected.length && <p class="dpane-quiet">{t("noKeys")}</p>}
-      {keys.data && (
+      {keys.error && (
+        <Notice tone="danger">
+          {t("unknown")} {p.text(keys.error)}
+        </Notice>
+      )}
+      {keys.loading && <p class="dpane-quiet">{t("checking")}</p>}
+      {selected?.length === 0 && <p class="dpane-quiet">{t("noKeys")}</p>}
+      {selected && keys.data && (
         <ul class="dpane-checks device-group-members">
-          {[...ids].map((id) => {
-            const k = own.find((k) => k.id === id);
-            return (
-              <li key={id}>
-                <label>
-                  <input
-                    type="checkbox"
-                    disabled={busy}
-                    checked={selected.includes(id)}
-                    onChange={(e) =>
-                      change(e.currentTarget.checked ? [...selected, id] : selected.filter((v) => v !== id))
-                    }
-                  />
-                  <span class="dpane-main">{toolKeyName(p, k, id, now)}</span>
-                </label>
-              </li>
-            );
-          })}
+          {[...ids].map((id) => (
+            <li key={id}>
+              <label>
+                <input
+                  type="checkbox"
+                  disabled={busy}
+                  checked={selected.includes(id)}
+                  onChange={(e) =>
+                    change(e.currentTarget.checked ? [...selected, id] : selected.filter((v) => v !== id))
+                  }
+                />
+                <span class="dpane-main">{name(id)}</span>
+              </label>
+            </li>
+          ))}
         </ul>
       )}
+      <GroupChanges {...props} keys={keys.data ? active : undefined} keyName={name} />
     </>
+  );
+}
+
+type Choice = { id: string; name: string };
+type Line = [label: string, items: string[]];
+
+function compare(
+  items: Choice[],
+  current: string[] | undefined,
+  chosen: string[] | null,
+  [add, remove, future]: [string, string, string],
+): Line[] {
+  const gained: string[] = [];
+  const lost: string[] = [];
+  for (const { id, name } of items) {
+    const before = current?.includes(id) ?? true;
+    const after = chosen?.includes(id) ?? true;
+    if (before !== after) (after ? gained : lost).push(name);
+  }
+  const lines: Line[] = [];
+  if (gained.length) lines.push([add, gained]);
+  if (lost.length) lines.push([remove, lost]);
+  if (!current && chosen) lines.push([future, [t("exclude")]]);
+  if (current && !chosen) lines.push([future, [t("include")]]);
+  return lines;
+}
+
+function GroupChanges(props: Review & { keys: Choice[] | undefined; keyName?: (id: string) => string }) {
+  const p = usePrivacy();
+  if (props.stale) return null;
+  const { computers, members, rows, accounts, keys, toolKeys, keyName } = props;
+  const names = new Map<string, number>();
+  for (const row of rows) names.set(row.name, (names.get(row.name) ?? 0) + 1);
+  const offered = rows.map(({ id, name, account }) => ({
+    id,
+    name: [p.id(name), names.get(name) !== 1 && p.id(id), account?.kind === "api_key" && t("apiKey")]
+      .filter(Boolean)
+      .join(" · "),
+  }));
+  const groups = new Map<string, { names: string[]; title: "leaving" | "joining" | ""; lines: Line[] }>();
+  for (const { device, id, shown } of computers) {
+    if (!device) continue;
+    const leaving = !members.includes(id);
+    if (leaving && !device.group) continue;
+    const title = leaving ? "leaving" : device.group ? "" : "joining";
+    const lines: Line[] = [];
+    if (!leaving) {
+      lines.push(
+        ...compare(offered, device.limited_to, accounts, [
+          t("addAccounts"),
+          t("removeAccounts"),
+          t("futureAccounts"),
+        ]),
+      );
+      const old = device.client_key_ids;
+      lines.push(...compare(keys ?? [], old, toolKeys, [t("addKeys"), t("removeKeys"), t("futureKeys")]));
+      if (keys && toolKeys && keyName) {
+        const inactive = (ids: string[], other: string[]) =>
+          ids.filter((id) => !other.includes(id) && !keys.some((k) => k.id === id)).map(keyName);
+        const cleared = inactive(old ?? [], toolKeys);
+        const added = inactive(toolKeys, old ?? []);
+        if (cleared.length) lines.push([t("cleared"), cleared]);
+        if (added.length) lines.push([t("inactive"), added]);
+      }
+    }
+    if (!title && !lines.length) continue;
+    const key = JSON.stringify([title, lines]);
+    const group = groups.get(key) ?? { names: [], title, lines };
+    group.names.push(shown);
+    groups.set(key, group);
+  }
+  if (!groups.size) return null;
+  return (
+    <div data-part="group-changes" role="status">
+      <strong>{t("changes")}</strong>
+      {[...groups.values()].map(({ names, title, lines }) => (
+        <div>
+          {title && <span class="devices-muted">{t(title)} · </span>}
+          <strong>{names.join(", ")}</strong>
+          {lines.length
+            ? lines.map(([label, items]) => (
+                <div class="group-change">
+                  <span class="devices-muted">{label}</span>
+                  {items.length > 4 ? (
+                    <details>
+                      <summary>{t("many", { count: items.length })}</summary>
+                      {items.join(", ")}
+                    </details>
+                  ) : (
+                    items.join(", ")
+                  )}
+                </div>
+              ))
+            : (keys || title === "leaving") && <div class="devices-muted">{t("keep")}</div>}
+        </div>
+      ))}
+    </div>
   );
 }
