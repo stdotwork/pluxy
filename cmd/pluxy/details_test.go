@@ -93,6 +93,11 @@ func TestDetailsFitTheTerminalAndUseNames(t *testing.T) {
 		"pins": {func(w int) []line {
 			return o.pinLines([]management.SessionPin{{Session: "s1", ID: "acc_1", Expires: now}}, w)
 		}, []string{"s1", "Work"}},
+		"chain": {func(w int) []line {
+			return o.chainLines([]management.Chain{{Name: "review", Steps: []management.ChainStep{
+				{Model: "claude-sonnet", Provider: "pluxy/claude", Accounts: []string{"acc_1"}, Kind: "oauth"},
+			}}}, w)
+		}, []string{"from Claude", "with Work", "subscription only"}},
 		"quota": {func(w int) []line {
 			return o.quotaLines("acc_1", management.QuotaReply{Quota: &protocol.Quota{Plan: "Max", Resets: []protocol.QuotaReset{{ID: "r1", Label: "Weekly", Usable: true}}}}, w)
 		}, []string{"Work", "reports no limits", "pluxy account use-reset work r1"}},

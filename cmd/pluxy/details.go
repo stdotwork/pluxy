@@ -455,17 +455,17 @@ func (o *overview) chainLines(chains []management.Chain, width int) []line {
 		out = append(out, toned(strong, c.Name).cut(width))
 		var rows [][]line
 		for i, s := range c.Steps {
-			limits := ""
+			var limits []string
 			if s.Provider != "" {
-				limits = "from " + providerTitle(s.Provider)
+				limits = append(limits, "from "+providerTitle(s.Provider))
 			}
 			if len(s.Accounts) > 0 {
-				limits = "with " + o.accountNames(s.Accounts)
+				limits = append(limits, "with "+o.accountNames(s.Accounts))
 			}
 			if s.Kind != "" {
-				limits = strings.TrimSpace(limits + ", " + accountview.Access(s.Kind) + " only")
+				limits = append(limits, accountview.Access(s.Kind)+" only")
 			}
-			rows = append(rows, []line{toned(quiet, "  "+itoa(i+1)), text(s.Model), toned(quiet, strings.TrimPrefix(limits, ", "))})
+			rows = append(rows, []line{toned(quiet, "  "+itoa(i+1)), text(s.Model), toned(quiet, strings.Join(limits, ", "))})
 		}
 		out = append(append(out, fitGrid([]column{{}, {min: 16}, {min: 14, wraps: true}}, rows, width)...), nil)
 	}
