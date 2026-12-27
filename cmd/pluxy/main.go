@@ -534,7 +534,7 @@ func initConfig(args []string, stdout, stderr io.Writer, getenv func(string) str
 			if errors.As(err, &pe) && pe.Path != "" {
 				path = pe.Path
 			}
-			msg := fmt.Sprintf("%s already exists. Start core with: pluxy serve -config %s, or pick another file with -config.", path, path)
+			msg := fmt.Sprintf("%s already exists. Start core with: pluxy serve -config %s, or pick another file with -config.", path, quoteArg(path))
 			if src == fromHome {
 				msg = fmt.Sprintf("%s already exists: pluxy's home has a config. Start core with: pluxy serve, or pick another file with -config.", path)
 			}

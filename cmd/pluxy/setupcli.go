@@ -435,8 +435,8 @@ type connectAllResult struct {
 }
 
 func runClientConnectAll(x *invocation) error {
-	if x.opts.model != "" || x.opts.label != "" {
-		return usageError{"--model and --label apply to one tool, not --all"}
+	if x.opts.model != "" || x.opts.label != "" || x.opts.agentTools.set {
+		return usageError{"name one tool instead of --all to use --model, --label or --agent-tools"}
 	}
 	var current struct {
 		StaleClients []management.StaleClient `json:"stale_clients"`
@@ -853,7 +853,7 @@ func (x *invocation) nextStep(s management.Setup) {
 	line := func() string {
 		for _, im := range s.Found.Imports {
 			if im.Kind == "cliproxyapi" && im.Switched == nil && im.LastImport == nil {
-				return fmt.Sprintf("pluxy switch cpa %s brings that CLIProxyAPI setup across and takes its place on %s, so the tools set up for it keep working (add --dry-run to see the plan first).", im.Config, im.Address)
+				return fmt.Sprintf("pluxy switch cpa %s brings that CLIProxyAPI setup across and takes its place on %s, so the tools set up for it keep working (add --dry-run to see the plan first).", quoteArg(im.Config), im.Address)
 			}
 		}
 		if todo := suggestedUninstalled(s.Picks); len(todo) > 0 {
