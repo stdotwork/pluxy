@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"testing/synctest"
 )
 
 func stopped() bool { return false }
@@ -117,4 +118,49 @@ func TestRepairLeavesAPortAnotherProgramTook(t *testing.T) {
 		t.Fatalf("the new address is not free: %v", err)
 	}
 	free.Close()
+}
+
+func TestRepairKeepsEachDamagedFileInTheSameSecond(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.json")
+	if err := os.MkdirAll(filepath.Dir(lastGoodPath(path)), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeTestFile(t, lastGoodPath(path), `{"listen":"127.0.0.1:0","client_keys":["earlier"],"management_key":"k"}`)
+	synctest.Test(t, func(t *testing.T) {
+		damaged := []string{`{"listen":`, `{"client_keys":[`, ""}
+		var backups []string
+		for _, data := range damaged {
+			writeTestFile(t, path, data)
+			r, err := RepairConfig(path, func() bool { return true })
+			if err != nil || !r.Restored {
+				t.Fatalf("repair = %+v, %v", r, err)
+			}
+			backups = append(backups, r.Damaged)
+		}
+		for i, backup := range backups {
+			if got, err := os.ReadFile(backup); err != nil || string(got) != damaged[i] {
+				t.Errorf("backup %d at %s = %q, %v, want %q", i, backup, got, err, damaged[i])
+			}
+		}
+	})
+}
+
+func TestRepairKeepsAnEditMadeWhileRestoring(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.json")
+	if err := os.MkdirAll(filepath.Dir(lastGoodPath(path)), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeTestFile(t, lastGoodPath(path), `{"listen":"127.0.0.1:0","client_keys":["earlier"],"management_key":"k"}`)
+	writeTestFile(t, path, "{")
+	beforeConfigRename = func() { writeTestFile(t, path, "new edit") }
+	t.Cleanup(func() { beforeConfigRename = func() {} })
+	r, err := RepairConfig(path, stopped)
+	if !errors.Is(err, errFileChanged) || r.Restored {
+		t.Errorf("repair = %+v, %v, want to stop when the file changed", r, err)
+	}
+	for name, want := range map[string]string{path: "new edit", r.Damaged: "{"} {
+		if got, err := os.ReadFile(name); err != nil || string(got) != want {
+			t.Errorf("%s = %q, %v, want %q", name, got, err, want)
+		}
+	}
 }

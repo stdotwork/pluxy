@@ -332,3 +332,87 @@ func TestConfigHistoryNeverKeepsTheKeys(t *testing.T) {
 		}
 	}
 }
+
+func TestConfigHistoryOnlyListsReadableRevisions(t *testing.T) {
+	h := newHistoryHarness(t)
+	value := strings.Repeat(`\`, maxHistoryFile/4)
+	err := h.core.writeConfig("cli", nil, "changed marker", h.core.edit(func(d *configdoc.Doc) error {
+		return d.Set(configdoc.String(value), "marker")
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	entries := h.entries(t)
+	if len(entries) != 1 || entries[0].Current {
+		t.Errorf("want only the previous revision, got %d entries", len(entries))
+	}
+	for _, e := range entries {
+		rec := h.do(http.MethodGet, fmt.Sprintf("/config/history/%d", e.ID), "", "")
+		if rec.Code != http.StatusOK {
+			t.Errorf("GET listed revision %d = %d", e.ID, rec.Code)
+		}
+	}
+	names, err := os.ReadDir(filepath.Join(StateDir(h.path), configHistoryFolder))
+	if err != nil || len(names) != 1 {
+		t.Errorf("history files = %v, %v, want only the previous revision", names, err)
+	}
+	h.mark(t, "cli", "small")
+	if got := h.entries(t); len(got) != 2 || !got[0].Current || got[0].Why != "marker small" {
+		t.Errorf("history after a small edit = %+v", got)
+	}
+}
+
+func TestConfigHistoryKeepsARevisionThatOutgrewTheLimitOnDisk(t *testing.T) {
+	h := newHistoryHarness(t)
+	h.mark(t, "cli", "one")
+	id := h.entries(t)[0].ID
+	state := StateDir(h.path)
+	path := filepath.Join(state, configHistoryFolder, historyName(id))
+	if err := os.Truncate(path, maxHistoryFile+1); err != nil {
+		t.Fatal(err)
+	}
+	if got := h.entries(t); len(got) != 1 || got[0].Current {
+		t.Errorf("history after revision %d grew too large = %+v", id, got)
+	}
+	for _, method := range []string{http.MethodGet, http.MethodPost} {
+		url := fmt.Sprintf("/config/history/%d", id)
+		if method == http.MethodPost {
+			url += "/restore"
+		}
+		rec := h.do(method, url, "", "")
+		if rec.Code != http.StatusInternalServerError || !strings.Contains(rec.Body.String(), "too large") {
+			t.Errorf("%s %s = %d (%s)", method, url, rec.Code, rec.Body)
+		}
+	}
+	again := openConfigHistory(state)
+	data := []byte(`{"marker":"two"}`)
+	again.record(data, false, fileHash(data), "cli", "next", nil)
+	if fi, err := os.Stat(path); err != nil || fi.Size() != maxHistoryFile+1 {
+		t.Errorf("a later save replaced the oversized revision: %v, %v", fi, err)
+	}
+	if got := again.list(func(string, string) string { return "" }); len(got) != 2 || got[0].ID <= id {
+		t.Errorf("history after restart and another save = %+v", got)
+	}
+}
+
+func TestConfigHistoryPrunesEvenWhenOnlyTheBeforeVersionFits(t *testing.T) {
+	state := t.TempDir()
+	h := openConfigHistory(state)
+	for _, content := range looks(configHistoryKeep) {
+		h.recordChange(management.HistoryAppearance, "", nil, content, "panel", "density", nil)
+	}
+	before := []byte(`{"density":"compact"}`)
+	after := []byte(`{"theme":"` + strings.Repeat("&", maxHistoryFile/6) + `"}`)
+	h.recordChange(management.HistoryAppearance, "", before, after, "panel", "theme", nil)
+	for _, history := range []*configHistory{h, openConfigHistory(state)} {
+		got := lookEntries(history)
+		if len(got) != configHistoryKeep || got[0].Hash != fileHash(before) {
+			t.Errorf("kept %d entries, want %d ending with the settings before the large change", len(got), configHistoryKeep)
+		}
+	}
+	small := []byte(`{"density":"comfortable"}`)
+	h.recordChange(management.HistoryAppearance, "", after, small, "panel", "density", nil)
+	if got := lookEntries(h); len(got) != configHistoryKeep || got[0].Hash != fileHash(small) {
+		t.Error("the next small change was not kept")
+	}
+}
