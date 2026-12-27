@@ -182,6 +182,28 @@ describe("catalog", () => {
     expect(kept[0]?.offer?.registry).toBe("official");
   });
 
+  test("a blocked verified listing never replaces the only runnable offer", () => {
+    const blocked = registry("partners", [
+      listed("acme/x", {
+        tier: "verified",
+        signer: "acme-co",
+        releases: [{ version: "2.0.0", protocol: [0], platforms: ["linux/arm64"], runs_here: false }],
+      }),
+    ]);
+    const runs = registry("community", [listed("acme/x")]);
+    for (const lists of [
+      [blocked, runs],
+      [runs, blocked],
+    ]) {
+      const [available] = catalog(lists, []);
+      expect(available?.offer?.registry).toBe("community");
+      expect(available?.trust).toEqual({ tier: "unverified" });
+      const [installed] = catalog(lists, [pkg("acme/x", { registry: "partners" })]);
+      expect(installed?.offer?.registry).toBe("partners");
+      expect(installed?.offer?.newest).toBeUndefined();
+    }
+  });
+
   test("an installed extension whose own permissions are unknown keeps the ones its list names", () => {
     const [e] = catalog(
       [registry("community", [listed("jo/ping", { permissions: ["accounts.read", "usage.read"] })])],

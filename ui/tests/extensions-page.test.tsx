@@ -430,13 +430,25 @@ test("a refused Install says why under its row, and can be pressed again", async
 test("an unverified extension asks first: nothing is sent past the gate until Install anyway, and the retry carries the gate's version and checksum", async () => {
   const w = world({
     hash: "#/extensions?show=available",
-    registries: [registry("community", [listed("jo/low-quota-ping", { title: "Low quota ping" })])],
+    registries: [
+      registry("community", [listed("jo/low-quota-ping", { title: "Low quota ping" })]),
+      registry("partners", [
+        listed("jo/low-quota-ping", {
+          title: "Low quota ping",
+          tier: "verified",
+          signer: "acme-co",
+          releases: [{ version: "3.0.0", protocol: [0], platforms: ["linux/arm64"], runs_here: false }],
+        }),
+      ]),
+    ],
     gate: (a) =>
       a.kind === "install"
         ? gate("jo/low-quota-ping", { version: "2.0.1", source: a.body.source })
         : undefined,
   });
   const m = await w.mount(<ExtensionsPage />);
+  expect(rowOf(m.root, "jo/low-quota-ping").textContent).toContain("Unverified");
+  expect(posts(w)).toHaveLength(0);
   await press(buttonNamed(m.root, "Install Low quota ping"));
   const asked = dialogText(m.root);
   expect(asked).toContain("Install Low quota ping?");
