@@ -26,6 +26,10 @@ func TestBodyBetas(t *testing.T) {
 		{"1h in system", `{"system":[{"type":"text","text":"s","cache_control":{"type":"ephemeral","ttl":"1h"}}]}`, false, []string{extendedCacheTTLBeta}},
 		{"1h in a message", `{"messages":[{"role":"user","content":[{"type":"text","text":"x","cache_control":{"type":"ephemeral","ttl":"1h"}}]}]}`, false, []string{extendedCacheTTLBeta}},
 		{"1h on a count", `{"system":[{"type":"text","text":"s","cache_control":{"type":"ephemeral","ttl":"1h"}}]}`, true, nil},
+		{"escaped 1h", `{"system":[{"type":"text","text":"s","cache_control":{"type":"ephemeral","ttl":"1\u0068"}}]}`, false, []string{extendedCacheTTLBeta}},
+		{"escaped 1h on a count", `{"system":[{"type":"text","text":"s","cache_control":{"type":"ephemeral","ttl":"1\u0068"}}]}`, true, nil},
+		{"escaped block binding", `{"thinking":{"type":"adaptive","block_bind\u0069ng":{}}}`, false, []string{thinkingBindingBeta}},
+		{"escaped tools", `{"t\u006fols":[{"type":"advisor_20260301","name":"advisor"}]}`, false, []string{advisorBeta}},
 		{"5m only", `{"system":[{"type":"text","text":"1h","cache_control":{"type":"ephemeral","ttl":"5m"}}]}`, false, nil},
 		{"block binding", `{"thinking":{"type":"adaptive","block_binding":{"prefix_mismatch_behavior":"drop_block"}}}`, false, []string{thinkingBindingBeta}},
 		{"all, in order", `{"betas":["b1","b2"],"thinking":{"type":"adaptive","block_binding":{}},"system":[{"type":"text","text":"s","cache_control":{"type":"ephemeral","ttl":"1h"}}],"tools":[{"type":"advisor_20260301","name":"advisor"}]}`, false,
@@ -108,6 +112,34 @@ func TestPostAddsBodyBetas(t *testing.T) {
 	}
 }
 
+func TestNativeEscapedBetas(t *testing.T) {
+	srv := claudetest.New(t)
+	account := protocol.Account{
+		ID: "claude", Settings: srv.Settings(""),
+		Credential: &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: srv.IssueKey()},
+	}
+	body := `{"model":"claude-opus-4-6","max_tokens":128,"b\u0065tas":["b1"],"messages":[{"role":"user","content":[{"type":"text","text":"Hi","cache_control":{"type":"ephemeral","ttl":"5m"}}]}]}`
+	req := llm.Request{
+		Model:  "claude-opus-4-6",
+		Native: &llm.Native{Format: llm.FormatAnthropicMessages, Body: json.RawMessage(body)},
+	}
+	evs := events(t, startExtension(t).Generate(context.Background(), account, req))
+	if last := evs[len(evs)-1]; last.Type != llm.EventFinish {
+		t.Fatalf("call ended with %+v, want finish", last)
+	}
+	sent := srv.Requests()[0]
+	if got := sent.Header.Get("Anthropic-Beta"); got != "b1" {
+		t.Errorf("Anthropic-Beta = %q, want b1", got)
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(sent.Body, &fields); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := fields["betas"]; ok {
+		t.Errorf("upstream body still has betas: %s", sent.Body)
+	}
+}
+
 func TestPostClaudeCodeHeadersOnlyFromClaudeCode(t *testing.T) {
 	srv := claudetest.New(t)
 	s, err := readSettings(srv.Settings(""))
@@ -169,6 +201,8 @@ func TestPostToolChangeBetas(t *testing.T) {
 	}{
 		{"tool_addition by ref", `{"model":"claude-test","max_tokens":5,"messages":[{"role":"user","content":"hi"},{"role":"system","content":[{"type":"tool_addition","name":"foo"}]}]}`, "mid-conversation-tool-changes-2026-07-01"},
 		{"tool_removal", `{"model":"claude-test","max_tokens":5,"messages":[{"role":"user","content":"hi"},{"role":"system","content":[{"type":"tool_removal","name":"foo"}]}]}`, "mid-conversation-tool-changes-2026-07-01"},
+		{"escaped tool_removal", `{"model":"claude-test","max_tokens":5,"messages":[{"role":"user","content":"hi"},{"role":"system","content":[{"type":"tool_remov\u0061l","name":"foo"}]}]}`, "mid-conversation-tool-changes-2026-07-01"},
+		{"escaped inline tool_addition", `{"model":"claude-test","max_tokens":5,"messages":[{"role":"user","content":"hi"},{"role":"system","content":[{"type":"tool_addit\u0069on","tool":{"type":"tool_definition","name":"foo","input_schema":{"type":"object"}}}]}]}`, "inline-tools-2026-09-15"},
 		{"inline tool_addition", `{"model":"claude-test","max_tokens":5,"messages":[{"role":"user","content":"hi"},{"role":"system","content":[{"type":"tool_addition","tool":{"type":"tool_definition","name":"foo","input_schema":{"type":"object"}}}]}]}`, "inline-tools-2026-09-15"},
 	} {
 		t.Run(c.name, func(t *testing.T) {

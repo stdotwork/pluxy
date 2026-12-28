@@ -1,11 +1,11 @@
 package main
 
 import (
-	"bytes"
 	"encoding/json"
 	"fmt"
 	"strings"
 
+	"github.com/stdotwork/pluxy/internal/jsonscan"
 	"github.com/stdotwork/pluxy/sdk/llm"
 )
 
@@ -217,8 +217,8 @@ func renameMaxTokens(top map[string]json.RawMessage, field string) bool {
 
 func shapeChat(body []byte, s settings) ([]byte, []llm.Loss, error) {
 	sh := shapingOf(s, body)
-	stripAnnotations := !tierFieldsOf(s, llm.FormatOpenAIChat).assistantAnnotations && bytes.Contains(body, []byte(`"annotations"`))
-	sh.dropBareReasoning = sh.dropBareReasoning && bytes.Contains(body, []byte(`"reasoning`))
+	stripAnnotations := !tierFieldsOf(s, llm.FormatOpenAIChat).assistantAnnotations && jsonscan.MayHold(body, "annotations")
+	sh.dropBareReasoning = sh.dropBareReasoning && (jsonscan.MayHold(body, "reasoning") || jsonscan.MayHold(body, "reasoning_content"))
 	if sh.developerRole == roleDeveloper && !sh.stringContent && sh.passback == nil && sh.reasoningField == "" && sh.maxTokensField == "" && !stripAnnotations && !sh.dropBareReasoning {
 		return body, nil, nil
 	}

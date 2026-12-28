@@ -502,8 +502,8 @@ func mergeAllOf(v any) any {
 					}
 					req, _ := m["required"].([]any)
 					for _, n := range names {
-						if !slices.Contains(req, n) {
-							req = append(req, n)
+						if name, ok := n.(string); ok && !slices.Contains(req, any(name)) {
+							req = append(req, name)
 						}
 					}
 					if len(req) > 0 {

@@ -78,6 +78,7 @@ func TestOpenRouterReplaysReasoningOnlyWithItsDetails(t *testing.T) {
 	}{
 		{"no details", openRouter, "anthropic/claude-sonnet-4.5", `"reasoning_content":"think"`, false},
 		{"no details, reasoning field", openRouter, "anthropic/claude-sonnet-4.5", `"reasoning":"think"`, false},
+		{"escaped reasoning without details", openRouter, "anthropic/claude-sonnet-4.5", `"r\u0065asoning":"think"`, false},
 		{"empty details", openRouter, "anthropic/claude-sonnet-4.5", `"reasoning":"think","reasoning_details":[]`, false},
 		{"with details", openRouter, "anthropic/claude-sonnet-4.5", `"reasoning":"think","reasoning_details":` + details, true},
 		{"deepseek model", openRouter, "deepseek/deepseek-v3.2", `"reasoning_content":"think"`, true},

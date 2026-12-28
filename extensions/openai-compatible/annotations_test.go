@@ -75,6 +75,14 @@ func TestReplayedAssistantAnnotations(t *testing.T) {
 		})
 	}
 
+	t.Run("escaped_annotations", func(t *testing.T) {
+		escaped := strings.Replace(annotated, "annotations", `annotati\u006fns`, 1)
+		msgs, _, tr := shaped(t, `{"base_url":"https://api.openai.com/v1"}`, escaped)
+		if _, ok := msgs[1]["annotations"]; ok || tr.Passthrough || !hasLoss(tr.Losses, llm.LossApproximated, "messages[1].annotations") {
+			t.Errorf("assistant message = %v, translation = %+v, want annotations stripped and reported", msgs[1], tr)
+		}
+	})
+
 	t.Run("keep_openrouter", func(t *testing.T) {
 		req := chatRequest(t, annotated)
 		req.DropPolicy = llm.DropReject
