@@ -516,6 +516,7 @@ export function HomePage() {
     <Kept
       by={[
         linked,
+        status.data?.version,
         link.phase,
         devices.data,
         devices.phase,
@@ -529,6 +530,7 @@ export function HomePage() {
       {() => (
         <HomeComputers
           link={linked}
+          version={status.data?.version}
           devices={devices.data?.devices ?? []}
           staleLink={link.phase === "failed"}
           staleDevices={devices.phase === "failed"}
