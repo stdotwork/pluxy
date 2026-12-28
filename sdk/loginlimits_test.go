@@ -15,6 +15,8 @@ func TestBoundSeconds(t *testing.T) {
 		{-5, time.Hour, 0},
 		{0, time.Hour, 0},
 		{7, time.Hour, 7 * time.Second},
+		{1, 1500 * time.Millisecond, time.Second},
+		{2, 1500 * time.Millisecond, 1500 * time.Millisecond},
 		{3600, time.Hour, time.Hour},
 		{3601, time.Hour, time.Hour},
 		{math.MaxInt64, time.Hour, time.Hour},

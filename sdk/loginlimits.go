@@ -16,7 +16,7 @@ func BoundSeconds(secs int64, max time.Duration) time.Duration {
 	if secs <= 0 {
 		return 0
 	}
-	if secs >= int64(max/time.Second) {
+	if secs > int64(max/time.Second) {
 		return max
 	}
 	return time.Duration(secs) * time.Second

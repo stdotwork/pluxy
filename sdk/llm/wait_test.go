@@ -49,23 +49,19 @@ func TestWholeSecondsIsTheNextWholeSecondAndKeepsAnOverWaitOver(t *testing.T) {
 	}
 }
 
-func TestWholeSecondsOfAnAbsurdWaitDoesNotWrapAround(t *testing.T) {
-	const lastSafe = time.Duration(math.MaxInt64) - (time.Second - 1)
-	knownFailures := map[time.Duration]bool{
-		lastSafe + 1:             true,
-		9223372036 * time.Second: true,
-		math.MaxInt64 - 1:        true,
-		math.MaxInt64:            true,
-	}
-	for _, d := range []time.Duration{
-		lastSafe - 1, lastSafe, lastSafe + 1, 9223372036 * time.Second, math.MaxInt64 - 1, math.MaxInt64,
+func TestWholeSecondsAtDurationLimit(t *testing.T) {
+	const lastSecond = 9_223_372_036 * time.Second
+	for _, tc := range []struct {
+		wait, want time.Duration
+	}{
+		{lastSecond - time.Second + 1, lastSecond},
+		{lastSecond - 1, lastSecond},
+		{lastSecond, lastSecond},
+		{lastSecond + 1, math.MaxInt64},
+		{math.MaxInt64, math.MaxInt64},
 	} {
-		wrapped := WholeSeconds(d) < d
-		switch {
-		case wrapped && !knownFailures[d]:
-			t.Errorf("WholeSeconds(%v) = %v, below the wait it rounds up", d, WholeSeconds(d))
-		case !wrapped && knownFailures[d]:
-			t.Errorf("WholeSeconds(%v) no longer wraps: take it off knownFailures", d)
+		if got := WholeSeconds(tc.wait); got != tc.want {
+			t.Errorf("WholeSeconds(%s) = %s, want %s", tc.wait, got, tc.want)
 		}
 	}
 }
