@@ -67,8 +67,8 @@ export class PluxyPage {
   call(method, params = null) {
     const id = String(++this._next);
     return new Promise((resolve, reject) => {
-      this._pending.set(id, { resolve, reject });
       this._port.postMessage({ v: VERSION, id, method, params });
+      this._pending.set(id, { resolve, reject });
     });
   }
 
