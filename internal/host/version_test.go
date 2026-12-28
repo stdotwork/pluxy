@@ -4,7 +4,8 @@ import "testing"
 
 func TestCompareVersionsFollowsSemanticVersionPrecedence(t *testing.T) {
 	ascending := []string{
-		"0.9.0", "1.0.0-alpha", "1.0.0-alpha.1", "1.0.0-alpha.beta", "1.0.0-beta", "1.0.0-beta.2",
+		"0.9.0", "1.0.0-18446744073709551616", "1.0.0-99999999999999999999", "1.0.0-100000000000000000000", "1.0.0-1a",
+		"1.0.0-alpha", "1.0.0-alpha.1", "1.0.0-alpha.beta", "1.0.0-beta", "1.0.0-beta.2",
 		"1.0.0-beta.11", "1.0.0-rc.1", "1.0.0", "1.0.1", "1.2.0", "1.10.0", "2.0.0",
 	}
 	for i, a := range ascending {
