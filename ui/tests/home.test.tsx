@@ -1198,8 +1198,16 @@ describe("the page", () => {
     let changed = false;
     const page = await mount(
       [
-        { ...good, accounts: list(account("work", { extension: claude, kind: "oauth" })) },
-        { ...good, accounts: list(account("work", { extension: codex, kind: "oauth" })) },
+        {
+          ...good,
+          status: ok({ ...statusBody, extensions: [{ id: claude }] }),
+          accounts: list(account("work", { extension: claude, kind: "oauth" })),
+        },
+        {
+          ...good,
+          status: ok({ ...statusBody, extensions: [{ id: codex }] }),
+          accounts: list(account("work", { extension: codex, kind: "oauth" })),
+        },
       ],
       {
         get quota() {

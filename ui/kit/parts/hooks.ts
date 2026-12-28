@@ -491,7 +491,7 @@ export function useWindows(
           if (listed && !account) return false;
           if (account && account.extension !== extensions.get(id)) {
             observeProvider(account);
-            const group = accountCondition(account, running, now).group;
+            const group = accountCondition(account).group;
             return !account.no_quota && (group === "serving" || group === "waiting");
           }
           const current = kept.get(id);
