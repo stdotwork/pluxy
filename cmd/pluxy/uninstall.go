@@ -81,7 +81,7 @@ func waitStopped(x *invocation, t target) error {
 		case <-time.After(100 * time.Millisecond):
 		}
 	}
-	return nil
+	return x.ctx.Err()
 }
 
 type uninstallKept struct {
@@ -199,7 +199,7 @@ func (u *uninstaller) load() error {
 		err = t.missingKey()
 	}
 	if t.url == "" || !answers(x.ctx, t) {
-		return nil
+		return x.ctx.Err()
 	}
 	if err != nil {
 		return err
@@ -515,12 +515,12 @@ func (u *uninstaller) stopProcess() error {
 }
 
 func (u *uninstaller) stop() {
-	switch {
-	case u.unitMine:
+	if u.unitMine {
 		res, err := u.sd.Remove(u.x.ctx, u.config)
 		if err != nil {
 			u.failed("the background service", err)
 			u.stuck = true
+			u.stopStartedCore()
 			return
 		}
 		kind, place := u.sd.Where()
@@ -531,19 +531,22 @@ func (u *uninstaller) stop() {
 		case res.LingerErr != nil:
 			u.failed("lingering, which pluxy turned on (loginctl disable-linger turns it off)", res.LingerErr)
 		}
-		if u.running {
-			if err := waitStopped(u.x, u.target); err != nil {
-				u.failed("pluxy at "+u.target.url, err)
-				u.stuck = true
-			}
+	}
+	if !u.running {
+		return
+	}
+	var err error
+	if u.unitMine && !u.started {
+		err = waitStopped(u.x, u.target)
+	} else {
+		err = u.stopProcess()
+		if err == nil {
+			u.did("Stopped pluxy at %s", u.target.url)
 		}
-	case u.running:
-		if err := u.stopProcess(); err != nil {
-			u.failed("pluxy at "+u.target.url, err)
-			u.stuck = true
-			return
-		}
-		u.did("Stopped pluxy at %s", u.target.url)
+	}
+	if err != nil {
+		u.failed("pluxy at "+u.target.url, err)
+		u.stuck = true
 	}
 }
 

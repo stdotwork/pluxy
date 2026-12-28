@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -391,7 +392,11 @@ func TestUninstallStopsBeforeRemovingWhenAToolCannotBePutBack(t *testing.T) {
 }
 
 func TestUninstallStartsCoreToPutToolsBack(t *testing.T) {
-	noService(t)
+	uninstallStartsCoreToPutToolsBack(t, nil)
+}
+
+func uninstallStartsCoreToPutToolsBack(t *testing.T, sd service.Manager) {
+	t.Helper()
 	f := &fakeCore{t: t, stoppable: true, refuse: map[string]string{}}
 	port := freePort(t)
 	listen := fmt.Sprintf("127.0.0.1:%d", port)
@@ -402,11 +407,22 @@ func TestUninstallStartsCoreToPutToolsBack(t *testing.T) {
 		f.serve(listen)
 		return spawned{pid: 4242, exited: make(chan error), stop: func() {}}, nil
 	}
-	executable = func() (string, error) { return "/opt/pluxy/pluxy", nil }
+	program := filepath.Join(t.TempDir(), "pluxy")
+	executable = func() (string, error) { return program, nil }
 	t.Cleanup(func() { spawnCore, executable = oldSpawn, oldExe })
+	if sd == nil {
+		noService(t)
+	} else {
+		old := newService
+		newService = func(func(string) string) (service.Manager, error) { return sd, nil }
+		t.Cleanup(func() { newService = old })
+		if err := sd.SetStarts(t.Context(), service.Unit{Program: program, Config: config}, true); err != nil {
+			t.Fatal(err)
+		}
+	}
 	code, out, errOut := runUninstallCLI(t, "", false, "--config", config, "--yes")
 	if code != exitOK {
-		t.Fatalf("exit %d\nstdout:\n%s\nstderr:\n%s", code, out, errOut)
+		t.Fatalf("exit %d, calls %v\nstdout:\n%s\nstderr:\n%s", code, f.called(), out, errOut)
 	}
 	calls := strings.Join(f.called(), "\n")
 	if !strings.Contains(calls, "POST /setup/clients/claude-code/disconnect") || !strings.Contains(calls, "POST /stop") || exists0(home) {
@@ -484,6 +500,45 @@ func TestUninstallRefusesAConfigItCannotRead(t *testing.T) {
 	code, _, errOut := runUninstallCLI(t, "", false, "--config", config, "--yes")
 	if code == exitOK || errOut == "" || !exists0(config) || !exists0(filepath.Join(filepath.Dir(config), "state", "x")) {
 		t.Errorf("exit %d, %s; config kept %v", code, errOut, exists0(config))
+	}
+}
+
+func TestUninstallKeepsDataWhenInitialProbeIsCancelled(t *testing.T) {
+	uninstallWithCancelledProbe(t, false)
+}
+
+func TestUninstallKeepsDataWhenShutdownProbeIsCancelled(t *testing.T) {
+	uninstallWithCancelledProbe(t, true)
+}
+
+func uninstallWithCancelledProbe(t *testing.T, afterStop bool) {
+	t.Helper()
+	noService(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	f := &fakeCore{t: t}
+	handler := f.handler()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/healthz" && slices.Contains(f.called(), "POST /stop") == afterStop {
+			cancel()
+			<-r.Context().Done()
+			return
+		}
+		handler.ServeHTTP(w, r)
+	}))
+	defer srv.Close()
+	f.home, f.config = installedHome(t, strings.TrimPrefix(srv.URL, "http://"), "")
+	if err := os.Remove(filepath.Join(f.home, "state", "tools", "claude-code.json")); err != nil {
+		t.Fatal(err)
+	}
+	var stderr bytes.Buffer
+	x := &invocation{
+		ctx: ctx, configFlag: f.config, opts: opts{yes: true},
+		getenv: func(string) string { return "" }, stdout: io.Discard, stderr: &stderr,
+	}
+	err := runUninstall(x)
+	if err == nil || !strings.Contains(err.Error()+stderr.String(), context.Canceled.Error()) || !exists0(f.config) {
+		t.Errorf("uninstall: %v, stderr: %s, config retained: %v", err, stderr.String(), exists0(f.config))
 	}
 }
 
