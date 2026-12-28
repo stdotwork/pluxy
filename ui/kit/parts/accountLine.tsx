@@ -44,7 +44,7 @@ export function useFix(done: () => unknown): RunFix {
     let r: Outcome;
     switch (run) {
       case "turnOn":
-        r = await api.setDisabled(a.id, false);
+        r = await api.setDisabled(a.id, false, undefined, a.pause_revision);
         break;
       case "clearCooldown":
         r = await api.resetCooldown(a.id);

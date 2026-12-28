@@ -317,6 +317,7 @@ function Loaded(props: {
   const reload = () => void props.again();
   const fix = useFix(props.again);
   const act = useRun(reload);
+  const turnOff = (until?: Date) => act.run(() => api.setDisabled(a.id, true, until, a.pause_revision));
   const [notice, setNotice] = useState<string>();
   const [renaming, setRenaming] = useState(false);
   const signingIn = props.part === "sign-in" && a.source === "login";
@@ -405,7 +406,7 @@ function Loaded(props: {
                   label={t("turnOff")}
                   text={t("turnOff")}
                   busy={act.busy}
-                  turnOff={(until) => act.run(() => api.setDisabled(a.id, true, until))}
+                  turnOff={turnOff}
                 />
               ) : null}
             </>
@@ -415,7 +416,7 @@ function Loaded(props: {
               label={t("turnOff")}
               text={t("turnOff")}
               busy={act.busy}
-              turnOff={(until) => act.run(() => api.setDisabled(a.id, true, until))}
+              turnOff={turnOff}
             />
           ) : undefined
         }

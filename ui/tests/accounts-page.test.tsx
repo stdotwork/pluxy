@@ -1103,7 +1103,8 @@ test("the pause menu and Remove show how many computers would have no other acco
   };
   expect(reads()).toBe(0);
   await open("Turn off main");
-  const warning = "2 computers have no other account from home.";
+  const warning =
+    "2 computers have no other account from home. Offline computers may keep access until they reconnect or it expires.";
   expect(page.text()).toContain(warning);
   expect(reads()).toBe(1);
   await open("Turn off main");
@@ -1128,8 +1129,8 @@ test("a batch counts each computer once, even with local sign-ins, and ignores u
         ],
         devices: [
           { id: "a", name: "Desk", online: true, status: { accounts: [{ id: "local", source: "login" }] } },
-          { id: "b", name: "Travel", limited_to: ["one"] },
-          { id: "c", name: "Spare", limited_to: ["other"] },
+          { id: "b", name: "Travel", limited_to: ["one"], online: true },
+          { id: "c", name: "Spare", limited_to: ["other"], online: false },
         ],
       },
     },
@@ -1137,6 +1138,7 @@ test("a batch counts each computer once, even with local sign-ins, and ignores u
   await click(button(page.root, "Select"));
   await click(button(page.root, "Select all"));
   expect(page.text()).toContain("2 computers have no other account from home.");
+  expect(page.text()).not.toContain("Offline computers");
   await click(button(page.root, "Remove…"));
   expect(page.text().split("2 computers have no other account from home.")).toHaveLength(2);
   expect(page.changes()).toEqual([]);

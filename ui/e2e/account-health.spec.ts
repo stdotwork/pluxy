@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 import type { Account } from "../kit/api/accounts";
 import { accountPanel, accountRow, goTo, openAccount, openPanel, signIn, useCore } from "./support";
 
@@ -36,6 +36,24 @@ const refuseThreeTimes = async (id: string) => {
   }
 };
 
+async function keepNewerPause(page: Page, id: string, act: () => Promise<void>) {
+  const path = `/accounts/${id}`;
+  const until = new Date(Date.now() + 3_600_000).toISOString();
+  await page.route(`**/v0/management${path}`, async (route) => {
+    if (route.request().method() === "PATCH") {
+      expect((await core.mgmt("PATCH", path, { disabled: true, disabled_until: until })).status).toBe(200);
+    }
+    await route.continue();
+  });
+  const reply = page.waitForResponse((r) => r.url().endsWith(path) && r.request().method() === "PATCH");
+  await act();
+  expect((await reply).status()).toBe(409);
+  await expect(page.getByRole("alert").filter({ hasText: /pause changed/i })).toBeVisible();
+  const account = (await core.mgmt<{ account: Account }>("GET", path)).body.account;
+  expect(Date.parse(account.disabled_until ?? "")).toBe(Date.parse(until));
+  expect((await core.mgmt("PATCH", path, { disabled: false })).status).toBe(200);
+}
+
 const health = async (id: string) =>
   (await core.mgmt<{ accounts: Account[] }>("GET", "/accounts")).body.accounts.find((a) => a.id === id)
     ?.health?.state;
@@ -72,13 +90,20 @@ test("an account its provider closed shows Closed with its reason, and Turn back
     .getByRole("listitem")
     .filter({ has: page.getByRole("link", { name: "shut-out-1", exact: true }) });
   await expect(entry).toBeVisible();
-  await expect(entry.getByRole("button", { name: "Turn back on: shut-out-1", exact: true })).toBeVisible();
+  const retry = entry.getByRole("button", { name: "Turn back on: shut-out-1", exact: true });
+  await expect(retry).toBeVisible();
+  await keepNewerPause(page, "shut-out-1", () => retry.click());
 });
 
 test("a closed account set in the settings file can be turned on from its row, its page and Select", async ({
   page,
 }) => {
   const enabled: unknown[] = [];
+  const revision = async () => {
+    const reply = await core.mgmt<{ account: Account }>("GET", "/accounts/local-1");
+    expect(reply.body.account.pause_revision).toBeTruthy();
+    return reply.body.account.pause_revision;
+  };
   page.on("request", (r) => {
     if (r.method() === "PATCH" && r.url().endsWith("/v0/management/accounts/local-1"))
       enabled.push(r.postDataJSON());
@@ -107,21 +132,45 @@ test("a closed account set in the settings file can be turned on from its row, i
     0,
   );
   await expect(main.locator('[data-part="account-opening"]')).toContainText("Closed");
+  const first = await revision();
   await main.getByRole("button", { name: "Turn back on: local-1", exact: true }).click();
   await expect(main.locator('[data-part="account-opening"]')).toContainText("Ready");
   await expect(main.locator('[data-part="account-callout"]')).toHaveCount(0);
-  expect(enabled).toEqual([{ disabled: false }]);
+  expect(enabled).toEqual([{ disabled: false, pause_revision: first }]);
 
   banned = true;
   await goTo(page, "Accounts");
   await expect(accountRow(page, "local-1")).toHaveAttribute("data-status", "closed");
   await page.getByRole("button", { name: "Select", exact: true }).click();
   await page.getByRole("checkbox", { name: "Select local-1", exact: true }).check();
+  const second = await revision();
   await page.getByRole("toolbar").getByRole("button", { name: "Turn on", exact: true }).click();
   await expect(page.getByRole("toolbar")).toContainText("1 selected");
   await page.getByRole("button", { name: "Done", exact: true }).click();
   await expect(accountRow(page, "local-1")).toHaveAttribute("data-status", "serving");
-  expect(enabled).toEqual([{ disabled: false }, { disabled: false }]);
+  expect(enabled).toEqual([
+    { disabled: false, pause_revision: first },
+    { disabled: false, pause_revision: second },
+  ]);
+});
+
+test("Turn off on the account page keeps a newer pause from another client", async ({ page }) => {
+  await openPanel(page, core);
+  await signIn(page, core);
+  await openAccount(page, "local-1");
+  await page.getByRole("button", { name: "Turn off", exact: true }).click();
+  await keepNewerPause(page, "local-1", () =>
+    page.getByRole("menuitem", { name: "Until I turn it on" }).click(),
+  );
+});
+
+test("a timed pause from Search keeps a newer pause from another client", async ({ page }) => {
+  await openPanel(page, core);
+  await signIn(page, core);
+  await page.keyboard.press("Control+k");
+  const choice = "Turn off local-1 until tomorrow";
+  await page.getByRole("combobox").fill(choice);
+  await keepNewerPause(page, "local-1", () => page.getByRole("option").filter({ hasText: choice }).click());
 });
 
 test("an account whose saved sign-in cannot be read says what to do and offers only its removal", async ({
