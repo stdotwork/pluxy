@@ -2308,9 +2308,9 @@ test("the map shows your home, each computer under it with its state, and what i
   const m = await w.mount();
   expect(nodes(m.root).map((n) => attr(n, "aria-label"))).toEqual([
     "server, Online. 0 requests, 0 running now. Your home, This pluxy.",
-    "work laptop, Online. 30 requests, 0 running now.",
-    "attic, Offline",
-    "garage, Not connected yet",
+    "work laptop, Online, All accounts. 30 requests, 0 running now.",
+    "attic, Offline, All accounts",
+    "garage, Not connected yet, All accounts",
     "ChatGPT (Codex): 1 account. 20 requests",
     "Claude: No account here. 10 requests",
   ]);
@@ -2639,7 +2639,7 @@ test("a computer is renamed in its details, and a name another one has is said s
   expect(all(pane(m.root), "h2")[0]?.textContent).toBe("Desk");
 });
 
-test("a computer uses every account until only some are chosen, one tick at a time", async () => {
+test("review a computer’s account changes together and cancel without sharing anything", async () => {
   const other: Account = { ...codexAccount, id: "acc-2", label: "Spare" };
   const w = world({
     devices: { ...home(laptop), accounts: ["acc-1", "acc-2"].map((id) => ({ id, lent: true })) },
@@ -2649,19 +2649,61 @@ test("a computer uses every account until only some are chosen, one tick at a ti
   });
   const m = await w.mount();
   const boxes = () => ticks(pane(m.root));
-  expect(boxes()).toEqual([]);
-  expect(pane(m.root).textContent).toContain("Accounts selected at home");
-  await change(radio(pane(m.root), "chosen"));
-  expect(pane(m.root).textContent).toContain("Saved here");
-  expect(boxes().length).toBe(2);
+  const text = () => pane(m.root).textContent;
+  const spare = () => all(pane(m.root), "label").find((l) => l.textContent.includes("Spare"))?.textContent;
+  const changes = () => w.calls.filter((c) => c.method === "PATCH").map((c) => c.body);
+  expect(boxes().map((box) => box.checked)).toEqual([true, true]);
+  expect(text()).toContain("2 of 2 selected");
   await change(boxes()[1], false);
-  expect(pane(m.root).textContent).toContain("had keys that keep working there");
+  expect(nodeOf(m.root, laptop.id).textContent).toContain("All accounts");
+  expect(spare()).toContain("Remove");
+  expect(text()).toContain("New accounts will stay off");
+  expect(changes()).toEqual([]);
+  await w.click(button(pane(m.root), "Cancel"));
+  expect(boxes()[1]?.checked).toBe(true);
+  await change(radio(pane(m.root), "chosen"));
+  expect(text()).toContain("New accounts will stay off");
+  await change(boxes()[1], false);
+  expect(changes()).toEqual([]);
+  await w.click(button(pane(m.root), "Save access"));
+  expect(text()).toContain("Saved at home");
+  expect(nodeOf(m.root, laptop.id).textContent).toContain("Only one account");
+  expect(text()).toContain("had keys that keep working there");
   await change(radio(pane(m.root), "all"));
-  expect(w.calls.filter((c) => c.method === "PATCH").map((c) => c.body)).toEqual([
-    { limited_to: ["acc-1", "acc-2"] },
-    { limited_to: ["acc-1"] },
-    { limited_to: null },
-  ]);
+  expect(spare()).toContain("Add");
+  expect(text()).toContain("New accounts will be included");
+  expect(changes()).toEqual([{ limited_to: ["acc-1"] }]);
+  await change(radio(pane(m.root), "chosen"));
+  expect(boxes()[1]?.checked).toBe(false);
+  expect(text()).not.toContain("Save access");
+  await change(radio(pane(m.root), "all"));
+  await w.click(button(pane(m.root), "Save access"));
+  await w.click(button(pane(m.root), "Review previous selection"));
+  expect(boxes().map((box) => box.checked)).toEqual([true, false]);
+  expect(spare()).toContain("Remove");
+  expect(changes()).toEqual([{ limited_to: ["acc-1"] }, { limited_to: null }]);
+});
+
+test("the computer shows shared accounts while their labels are unavailable", async () => {
+  const w = world({ devices: home(laptop), accounts: [], hash: `#/devices/${laptop.id}` });
+  const m = await w.mount();
+  expect(pane(m.root).textContent).toContain("acc-1");
+  expect(ticks(pane(m.root))[0]?.checked).toBe(true);
+});
+
+test("an offline computer keeps its group until save and a newer choice blocks a stale edit", async () => {
+  const d = { ...offlineBox, group: "Studio", limited_to: ["acc-1"] };
+  const w = world({ devices: home(d), accounts: [codexAccount], hash: `#/devices/${d.id}` });
+  const m = await w.mount();
+  await change(ticks(pane(m.root))[0], false);
+  expect(pane(m.root).textContent).toContain("when it reconnects");
+  expect(pane(m.root).textContent).toContain("leaves Studio");
+  w.state.devices = home(offlineBox);
+  await w.emit("devices.changed");
+  expect(button(pane(m.root), "Save access").disabled).toBe(true);
+  await w.click(button(pane(m.root), "Cancel"));
+  expect(radio(pane(m.root), "all")?.checked).toBe(true);
+  expect(w.calls.some((c) => c.method === "PATCH")).toBe(false);
 });
 
 test("an offline computer says it is offline before what it lacks", async () => {

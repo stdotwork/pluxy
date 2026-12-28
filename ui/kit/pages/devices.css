@@ -127,6 +127,12 @@
     border-radius: var(--r-card);
   }
 
+  .device-accounts strong {
+    font-size: var(--px-font-size-small);
+    font-weight: var(--px-font-weight-medium);
+  }
+
+  .device-accounts,
   .device-group-members {
     max-height: 14rem;
     overflow-y: auto;
@@ -893,6 +899,7 @@
     color: var(--px-tone-info-text);
   }
 
+  .device-accounts .dpane-main,
   .link-request .dpane-main {
     white-space: normal;
     overflow-wrap: anywhere;
