@@ -215,15 +215,19 @@ export function appHost(
   // A single read can fail while core still answers, as can the event stream.
   let missedRead = false;
   let missedStream = false;
+  let reported: boolean | undefined;
   const contact = (result: "answered" | "read-failed" | "stream-failed") => {
     if (conn.mode === "managed" || !current()) return;
-    const wasDown = missedRead && missedStream;
     if (result === "answered") {
       missedRead = false;
       missedStream = false;
     } else if (result === "read-failed") missedRead = true;
     else missedStream = true;
-    if (wasDown !== (missedRead && missedStream)) unavailable(!wasDown);
+    const down = missedRead && missedStream;
+    // The window may still be showing a failure from the previous host for this core.
+    if (reported === down || (!down && result !== "answered")) return;
+    reported = down;
+    unavailable(down);
   };
 
   let signed = conn.signed_in;

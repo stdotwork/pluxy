@@ -512,18 +512,41 @@ test("connection loss needs both a failed read and a failed event stream, and an
     w.send({ kind: "ended", why: "unreachable" });
     next = { status: 503, error: { code: "unreachable", message: "provider did not answer" } };
     await host.call("GET", "/packages");
-    expect(heard).toEqual([]);
+    expect(heard).toEqual([false]);
     next = io;
     await host.call("GET", "/devices");
-    expect(heard).toEqual([true]);
+    expect(heard).toEqual([false, true]);
     next = { status: 200, body: { accounts: [] } };
     await host.call("GET", "/accounts");
-    expect(heard).toEqual([true, false]);
+    expect(heard).toEqual([false, true, false]);
     expect(w.calls.map((c) => c.cmd)).toEqual(["core_events_open", ...Array(5).fill("core_call")]);
     current = false;
     next = io;
     await host.call("GET", "/devices");
-    expect(heard).toEqual([true, false]);
+    expect(heard).toEqual([false, true, false]);
+  } finally {
+    Reflect.deleteProperty(globalThis, "window");
+  }
+});
+
+test("the first good answer after a remember-key change clears the previous host's outage", async () => {
+  const prev = connection({ mode: "remote", target: "https://computer.example" });
+  const next = { ...prev, remembered: true };
+  expect(refreshKind(prev, next)).toBe("show-and-host");
+  let down = true;
+  nativeAnswers(async () => ({ status: 200, body: { accounts: [] } }));
+  try {
+    const host = appHost(
+      next,
+      () => {},
+      undefined,
+      undefined,
+      (value) => {
+        down = value;
+      },
+    );
+    await host.call("GET", "/accounts");
+    expect(down).toBe(false);
   } finally {
     Reflect.deleteProperty(globalThis, "window");
   }

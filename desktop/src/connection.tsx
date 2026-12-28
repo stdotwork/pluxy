@@ -230,7 +230,7 @@ function Now(props: { connection: Connection; onChange: (c: Connection) => void 
               >
                 {label(act)}
               </Control>
-              {act === "device" && host.features.has("signOut") && (
+              {c.unreachable && act === "device" && host.features.has("signOut") && (
                 <Control
                   icon="unplug"
                   variant="ghost"
