@@ -18,8 +18,9 @@ pluxy usage --by key --model claude-sonnet-4-6
 In the panel, **Usage** answers who used what, when and what it cost:
 
 - Pick a day, 7, 30 or 90 days, and what to count: requests, tokens, **Paid per use**
-  (API keys), **Covered by plans** (what your subscriptions would have cost at API prices, not billed), or
-  failures. The chart breaks it down by tool, account, model, provider or computer.
+  (including API keys and paid extra usage), **Covered by plans** (what your subscriptions
+  would have cost at API prices, not billed), or failures. The chart breaks it down by tool,
+  account, model, provider or computer.
 - The dashed line is the time before, on the same weekdays: the week before for 7 days, 5 weeks
   earlier for 30 and 13 weeks earlier for 90. **What changed most** ranks the largest moves against it.
   Both appear once pluxy has kept usage for that long; `usage.keep_days` below sets how long it keeps.
@@ -47,6 +48,15 @@ that pluxy still keeps. Imported history and requests still being saved can also
 </picture>
 
 Amounts marked `≈` are worked out from token prices, not read from a bill.
+
+## Check which accounts cost the most
+
+In **Usage**, clear any account filter and choose **Paid per use**. **Estimated charges by account**
+ranks accounts by cost and shows each one’s share of the total. Choose **Show all** to see more
+than the first three. Only known prices count. Usage covered by plans stays separate.
+
+Select an account to open **Requests** for the same period and filters. You’ll see only requests
+pluxy still keeps. Imported totals can appear even when there are no individual requests to show.
 
 ## Check usage by computer
 
