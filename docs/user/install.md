@@ -120,12 +120,14 @@ desktop, or with `--print`, it prints the sign-in link instead. The link works o
 browser on the same computer. On a server you reach over SSH, it first shows
 [the command that brings the panel to your own browser](remote-access.md#over-ssh).
 
-In **Setup**, choose **Add** beside the service you use. If your accounts are already in pluxy on
-another computer, choose **Use accounts from another computer** and enter the
-[join code or address](devices.md) instead.
+In **Setup**, choose **Add** beside your service to sign in here. If your accounts are already
+in pluxy on another computer, choose **Use accounts from another computer** instead. Enter the
+[join code or address](devices.md#connect-a-second-computer) in **Setup**. If no accounts appear
+after you link, [share an account from home](devices.md#choose-accounts-for-one-computer).
 
-Select **Choose tools**, then **Connect** beside your coding tool. **Check connection** sends a short
-test message or asks you to send one from your tool. Your service may charge for a test.
+Once an account is ready, select **Choose tools**, then **Connect** beside your coding tool.
+Select **Check connection** to test the settings. pluxy sends a short message or asks you to
+send one from your tool. Your service may charge for a test.
 
 If the scan fails, choose **Look again**. If your tool isn’t listed, choose **Set up another tool by
 hand** and [copy the settings into your tool](coding-tools.md#if-your-tool-is-missing-from-tools).
