@@ -422,3 +422,33 @@ func TestCalendarSplitsTodayAndPartialDates(t *testing.T) {
 		check(true, 1, 3)
 	}
 }
+
+func TestCalendarDoesNotCountTomorrowOnToday(t *testing.T) {
+	zone, err := time.LoadLocation("Asia/Kolkata")
+	if err != nil {
+		t.Fatal(err)
+	}
+	midnight := time.Date(2026, 12, 21, 0, 0, 0, 0, zone)
+	now := midnight.Add(-time.Minute)
+	s, err := openStore(Options{Dir: t.TempDir()}, func() time.Time { return now }, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	events := []Event{{Timestamp: now, Model: "m"}, {Timestamp: midnight.Add(time.Minute), Model: "m"}}
+	if result, err := s.Import(events); err != nil || result.Imported != 2 {
+		t.Fatalf("imported %+v, %v", result, err)
+	}
+	for _, tc := range []struct {
+		until time.Time
+		count int64
+	}{
+		{time.Time{}, 1}, {midnight.Add(2 * time.Minute), 2},
+	} {
+		f := Filter{Since: midnight.AddDate(0, 0, -2), Until: tc.until}
+		got := s.SummarizeDetail(f, 24*time.Hour, 0, Detail{Calendar: true, Zone: zone, Split: ByModel})
+		if got.Requests != tc.count || got.Series[1].Requests != 1 || len(got.Split) != 1 || int64(len(got.Split[0].Series)) != tc.count {
+			t.Fatalf("at %s until %v got %v and split %v", now, tc.until, got.Series, got.Split)
+		}
+	}
+}

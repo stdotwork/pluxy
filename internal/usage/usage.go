@@ -657,6 +657,9 @@ func (s *Store) summarize(f Filter, bucket time.Duration, buckets int, detail De
 	through := s.seq
 	evicted := s.evicted
 	incompleteToday := s.incompleteToday(todayDay)
+	if detail.Calendar && f.Until.IsZero() && nowUTC.In(detail.Zone).Day() != nowUTC.Add(maxFutureSkew).In(detail.Zone).Day() {
+		f.Until = nowUTC.Add(time.Nanosecond)
+	}
 	readsToday := dir != "" && (f.Until.IsZero() || f.Until.After(todayStart))
 	byHour := readsToday && f.wholeHours(todayStart, bucket)
 	if !byHour {
