@@ -33,12 +33,16 @@ async function openAccount(page: Page, account = id) {
 }
 
 async function edit(page: Page, detail: Locator, account = id) {
+  const saved = await core.mgmt<{ account: { settings_revision: string } }>("GET", `/accounts/${account}`);
+  expect(saved.status).toBe(200);
+  const revision = saved.body.account.settings_revision;
+  expect(revision).toBeTruthy();
   await detail.getByRole("button", { name: "Edit settings", exact: true }).click();
   const form = page.getByRole("dialog", { name: `Edit ${account}`, exact: true });
   const aliases = form.getByRole("group", { name: "Account model aliases", exact: true });
   const models = form.getByRole("group", { name: "Models (models)", exact: true });
   const hidden = form.getByRole("group", { name: "Excluded models (excluded_models)", exact: true });
-  return { form, aliases, models, hidden };
+  return { form, aliases, models, hidden, revision };
 }
 
 async function names(model: string, account = id): Promise<string[] | null> {
@@ -55,7 +59,7 @@ test("an account model alias is saved, followed through GET /models, edited, and
   await signIn(page, core);
   let detail = await openAccount(page);
 
-  let { form, aliases } = await edit(page, detail);
+  let { form, aliases, revision } = await edit(page, detail);
   await aliases.getByRole("button", { name: "Add alias", exact: true }).click();
   await aliases.getByLabel("Model name", { exact: true }).fill("fake-model");
   await aliases.getByLabel("Alias", { exact: true }).fill("panel-alias");
@@ -63,6 +67,7 @@ test("an account model alias is saved, followed through GET /models, edited, and
   const added = page.waitForRequest((r) => r.method() === "PATCH" && r.url().endsWith(`/accounts/${id}`));
   await form.getByRole("button", { name: "Save", exact: true }).click();
   expect((await added).postDataJSON()).toEqual({
+    settings_revision: revision,
     model_alias: [{ name: "fake-model", alias: "panel-alias", display_name: "Panel Alias" }],
   });
   await expect(form).toHaveCount(0);
@@ -76,23 +81,24 @@ test("an account model alias is saved, followed through GET /models, edited, and
 
   await page.reload();
   detail = await openAccount(page);
-  ({ form, aliases } = await edit(page, detail));
+  ({ form, aliases, revision } = await edit(page, detail));
   await expect(aliases.getByLabel("Model name", { exact: true })).toHaveValue("fake-model");
   await expect(aliases.getByLabel("Alias", { exact: true })).toHaveValue("panel-alias");
   await aliases.getByLabel("Alias", { exact: true }).fill("panel-alias-v2");
   const changed = page.waitForRequest((r) => r.method() === "PATCH" && r.url().endsWith(`/accounts/${id}`));
   await form.getByRole("button", { name: "Save", exact: true }).click();
   expect((await changed).postDataJSON()).toEqual({
+    settings_revision: revision,
     model_alias: [{ name: "fake-model", alias: "panel-alias-v2", display_name: "Panel Alias" }],
   });
   await expect(form).toHaveCount(0);
   expect(await names("fake-model")).toEqual(["panel-alias-v2"]);
 
-  ({ form, aliases } = await edit(page, detail));
+  ({ form, aliases, revision } = await edit(page, detail));
   await aliases.getByRole("button", { name: "Remove alias", exact: true }).click();
   const removed = page.waitForRequest((r) => r.method() === "PATCH" && r.url().endsWith(`/accounts/${id}`));
   await form.getByRole("button", { name: "Save", exact: true }).click();
-  expect((await removed).postDataJSON()).toEqual({ model_alias: null });
+  expect((await removed).postDataJSON()).toEqual({ settings_revision: revision, model_alias: null });
   await expect(form).toHaveCount(0);
   expect(await names("fake-model")).toEqual(["fake-model"]);
   await page.reload();
@@ -109,7 +115,7 @@ test("a pool, names shown in replies and hidden models are set in Edit settings 
   await openPanel(page, core);
   await signIn(page, core);
   const detail = await openAccount(page, pool);
-  const { form, models, hidden } = await edit(page, detail, pool);
+  const { form, models, hidden, revision } = await edit(page, detail, pool);
 
   await models.getByRole("button", { name: "Add model", exact: true }).click();
   await models.getByLabel("Model name", { exact: true }).fill("fake-model");
@@ -142,6 +148,7 @@ test("a pool, names shown in replies and hidden models are set in Edit settings 
   const saved = page.waitForRequest((r) => r.method() === "PATCH" && r.url().endsWith(`/accounts/${pool}`));
   await form.getByRole("button", { name: "Save", exact: true }).click();
   expect((await saved).postDataJSON()).toEqual({
+    settings_revision: revision,
     models: [
       { name: "fake-model", alias: "pooled", force_mapping: true },
       { name: "alpha-model", alias: "pooled", force_mapping: true },
