@@ -360,7 +360,7 @@ func isResponsesFormat(format string) bool {
 
 func previousResponseID(format string, body []byte) string {
 	const field = "previous_response_id"
-	if !isResponsesFormat(format) || !jsonscan.MayHaveMember(body, field) || !bytes.Contains(body, []byte(`"`+field+`"`)) {
+	if !isResponsesFormat(format) || !jsonscan.MayHaveMember(body, field) || !jsonscan.MayHold(body, field) {
 		return ""
 	}
 	var req struct {
