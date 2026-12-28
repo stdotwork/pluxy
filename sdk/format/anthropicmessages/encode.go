@@ -707,7 +707,7 @@ func inlineFileSource(data string) map[string]any {
 	unpadded := strings.TrimRight(data, "=\r\n")
 	n, _ := io.ReadFull(base64.NewDecoder(base64.RawStdEncoding, strings.NewReader(unpadded)), head[:])
 	mediaType := http.DetectContentType(head[:n])
-	if mediaType != "application/pdf" && !slices.Contains(mediainput.ClaudeImages, mediaType) {
+	if !wirecase.IsMediaType(mediaType, "application/pdf") && !slices.Contains(mediainput.ClaudeImages, mediaType) {
 		return nil
 	}
 	return map[string]any{"type": "base64", "media_type": mediaType, "data": data}
