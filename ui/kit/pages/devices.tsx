@@ -213,6 +213,16 @@ export function DevicesPage() {
   const fromHome = network ? ownAccounts(network, false) : [];
   const waiting = view?.link.state === "waiting";
   const alone = network?.computers.length === 1;
+  const retry = !!view?.link.attempt?.ended_at;
+  const join = view && alone && !waiting && (
+    <Alone
+      key="join"
+      link={view.link}
+      formAsked={formAsked}
+      takeLostFocus={was.current === "waiting"}
+      reload={state.reload}
+    />
+  );
   const localOnly = linked && !network?.computers.find((c) => c.id === HOME)?.traffic;
   const linking = view !== undefined && linkingNow(view.link);
 
@@ -333,6 +343,7 @@ export function DevicesPage() {
             {linked && <StillHere link={view.link} />}
             {!linked && !adding && <SignInAgain />}
             {linked && address.pick !== HERE && <LacksHere network={network} reload={state.reload} />}
+            {retry && join}
             <div class="devices-row" data-beside={beside ? "" : undefined}>
               <div class="devices-split dsplit" data-open={address.pick !== undefined ? "" : undefined}>
                 <div
@@ -454,14 +465,7 @@ export function DevicesPage() {
                 </div>
               )}
             </div>
-            {alone && !waiting && (
-              <Alone
-                link={view.link}
-                formAsked={formAsked}
-                takeLostFocus={was.current === "waiting"}
-                reload={state.reload}
-              />
-            )}
+            {!retry && join}
             {!linked && !waiting && (
               <HomeCare
                 signIns={accountRows.length}
