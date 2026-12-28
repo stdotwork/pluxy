@@ -132,7 +132,7 @@ test("an older draft can keep one saved value and a separate unsaved edit after 
   const save = form.getByRole("button", { name: "Save", exact: true });
   await save.click();
   expect((await first).status()).toBe(409);
-  await expect(form.getByRole("alert")).toContainText("Save again");
+  await expect(form.getByRole("alert")).toContainText("Select Save to try again.");
   await expect(save).toBeInViewport();
   await expect(form.getByLabel("Prefix (prefix)")).toHaveValue("orchard");
   await save.click();
