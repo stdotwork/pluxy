@@ -166,6 +166,18 @@ with `"only_here"` in `POST /accounts`, an import, `POST /setup/sign-ins/{from}/
 very sign-in a person chose, add `"only_if": {"sign_in", "home"}`, with the account's `sign_in` and the
 home's core ID.
 
+### Protect an account edit
+
+When editing a label, API key, routing rule or provider setting, send the account's
+`settings_revision` from `GET /accounts` or `GET /accounts/{id}` alongside the changes in
+`PATCH /accounts/{id}`. If the account, its sign-in or its settings have changed, core returns
+409 `settings_changed` and writes nothing. A config change during the write can also return
+409 `conflict`. Read the account again and review the changes before saving.
+
+Quota and health updates leave the revision alone. Send tags, `disabled`, `disabled_until` and
+`only_here` separately, without a revision. Omitting `settings_revision` makes a settings edit
+unconditional. Older cores omit the field and accept only unconditional settings edits.
+
 ### Account tags
 
 `GET /accounts` and `GET /accounts/{id}` include `tags`, an array of strings, on tagged accounts.

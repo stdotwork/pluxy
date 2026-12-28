@@ -105,6 +105,7 @@ type Management struct {
 	TurnedOff         func(id string) (off bool, until *time.Time)
 	TurnOff           func(id string, off bool, until *time.Time) error
 	ConfigFileOnly    func() string
+	ConfigLock        sync.Locker
 	EditConfigAccount func(w http.ResponseWriter, read *Config, id string, fields map[string]json.RawMessage) bool
 	QuotaPace         func(string, time.Time) map[string]int64
 	ReadsOnlyQuota    func(extension string) bool
@@ -125,6 +126,7 @@ type Management struct {
 }
 
 type AccountRedactor interface {
+	ID(secret string) string
 	Headers(h map[string]string) map[string]string
 	RestoreHeaders(sent, cur map[string]string) (map[string]string, error)
 	RedactSettings(settings []byte) ([]byte, error)
@@ -462,6 +464,7 @@ func (m *Management) view(r cred.Record) AccountView {
 	v := AccountView{ID: r.ID, Name: r.Name(), Source: source, Extension: r.Extension, Kind: r.Credential.Kind, State: r.State,
 		Disabled: r.Disabled, DisabledUntil: r.OffUntil, Reason: r.Reason, Label: r.Label, Version: r.Version, SignIn: r.SignInID(), ExpiresAt: r.Credential.ExpiresAt,
 		Refreshable: m.creds.Refreshable(r), RenewalError: m.creds.LastRenewalError(r)}
+	v.SettingsRevision = m.storedRevision(r)
 	if m.AccountTags != nil {
 		v.Tags = m.AccountTags(r.ID, r.Registration)
 	}
@@ -591,7 +594,7 @@ func (m *Management) check(id string) *AccountCheck {
 }
 
 func (m *Management) configView(a route.Account) AccountView {
-	v := AccountView{ID: a.ID, Name: a.ID, Source: "config", Extension: a.Extension, State: cred.StateActive}
+	v := AccountView{ID: a.ID, Name: a.ID, Source: "config", Extension: a.Extension, State: cred.StateActive, SettingsRevision: m.configRevision(a)}
 	if a.Credential != nil {
 		v.Kind = a.Credential.Kind
 		if m.Shape != nil {
@@ -1052,8 +1055,20 @@ func (m *Management) patch(w http.ResponseWriter, r *http.Request) {
 		m.patchTag(w, r, req)
 		return
 	}
+	var revision string
+	if raw, sent := req["settings_revision"]; sent {
+		if json.Unmarshal(raw, &revision) != nil || revision == "" || req["disabled"] != nil || req["disabled_until"] != nil || req["only_here"] != nil {
+			respond.Error(w, http.StatusBadRequest, "invalid_request", "send a settings_revision from /accounts with account settings only")
+			return
+		}
+		delete(req, "settings_revision")
+	}
 	cfg := m.cfg()
 	if cfgAcct, ok := configured(cfg, id); ok {
+		if revision != "" && revision != m.configRevision(cfgAcct) {
+			writeCredError(w, errSettingsChanged)
+			return
+		}
 		m.patchConfigured(w, cfg, id, cfgAcct, req)
 		return
 	}
@@ -1153,21 +1168,21 @@ func (m *Management) patch(w http.ResponseWriter, r *http.Request) {
 		m.setOnlyHere(w, id, *onlyHere, onlyIf)
 		return
 	}
-	var probe route.Account
-	recs := m.creds.Records()
-	i := slices.IndexFunc(recs, func(r cred.Record) bool { return r.ID == id })
-	if i >= 0 {
-		probe = recs[i].Account
+	current, found := m.creds.Record(id)
+	if revision != "" && found && revision != m.storedRevision(current) {
+		writeCredError(w, errSettingsChanged)
+		return
 	}
+	probe := current.Account
 	for _, c := range changes {
 		if err := c(&probe); err != nil {
 			respond.Error(w, http.StatusBadRequest, "invalid_request", err.Error())
 			return
 		}
 	}
-	if _, sent := req["quota_only"]; sent && !probe.QuotaOnly && i >= 0 && m.readsOnlyQuota(recs[i].Extension) {
+	if _, sent := req["quota_only"]; sent && !probe.QuotaOnly && found && m.readsOnlyQuota(current.Extension) {
 		respond.Error(w, http.StatusBadRequest, "invalid_request", fmt.Sprintf(
-			"quota_only: account %q belongs to %s, which only reads quota, so it can only show its quota", id, recs[i].Extension))
+			"quota_only: account %q belongs to %s, which only reads quota, so it can only show its quota", id, current.Extension))
 		return
 	}
 	var change func(*route.Account, cred.Record) error
@@ -1199,7 +1214,7 @@ func (m *Management) patch(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	replaced, rec, err := m.creds.UpdateAccount(id, nil, change, turn, label)
+	replaced, rec, err := m.editStoredAccount(id, revision, change, turn, label)
 	if err != nil {
 		writeCredError(w, err)
 		return
@@ -1457,6 +1472,10 @@ func (m *Management) refresh(w http.ResponseWriter, r *http.Request) {
 }
 
 func writeCredError(w http.ResponseWriter, err error) {
+	if errors.Is(err, errSettingsChanged) {
+		respond.Error(w, http.StatusConflict, "settings_changed", err.Error())
+		return
+	}
 	e := credImportError(err)
 	respond.JSON(w, e.Status, e.Body)
 }

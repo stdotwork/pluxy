@@ -306,6 +306,8 @@ type Account struct {
 	SettingsInexact bool               `json:"settings_inexact,omitempty"`
 	EditInFile      string             `json:"edit_in_file,omitempty"`
 
+	SettingsRevision string `json:"settings_revision,omitempty"`
+
 	Health Health `json:"health"`
 
 	CooldownUntil  *time.Time       `json:"cooldown_until,omitempty"`

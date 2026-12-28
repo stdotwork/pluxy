@@ -24,6 +24,7 @@ func (c *Core) newManagement() *server.Management {
 	m.TurnedOff = c.off.when
 	m.TurnOff = c.setConfigAccountOff
 	m.ConfigFileOnly = c.configAccountsFileOnly
+	m.ConfigLock = &c.reloading
 	m.EditConfigAccount = c.editConfigAccount
 	m.ReadsOnlyQuota = c.readsOnlyQuota
 	m.CheckCallerNames = c.checkCallerNames
