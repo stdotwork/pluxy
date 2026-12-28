@@ -465,7 +465,7 @@ export function useWindows(
   useQuotaChecks(wanted, out, () => bump((n) => n + 1));
   const unreadOf = (missed: readonly string[]): Unread[] =>
     wanted
-      .filter((a) => missed.includes(a.id))
+      .filter((a) => providers.current.has(a.id) && missed.includes(a.id))
       .map((a) => ({ what: "quota", account: { id: a.id, name: accountName(a) } }));
   const answered = useRefreshSource(
     "quota",

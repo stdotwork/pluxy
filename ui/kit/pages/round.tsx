@@ -94,6 +94,7 @@ export function useRound<T extends Partial<Record<ReadName, unknown>>>(
     return live.current && (await run());
   }, [run]);
   const answered = useRefreshSource("accounts", async (progress) => {
+    if (!inflight.current) return run();
     await inflight.current;
     progress();
     return again();
