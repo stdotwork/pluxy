@@ -25,7 +25,10 @@ func TestAConfigAccountHidesTheStoredAccountItHolds(t *testing.T) {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			t.Fatal(err)
 		}
-		for _, id := range []string{"work", "kept"} {
+		if err := os.WriteFile(filepath.Join(dir, "a.json"), []byte("{"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		for _, id := range []string{"work", "kept", "other"} {
 			b, err := json.Marshal(cred.Record{Format: cred.RecordFormat, ID: id, Extension: echoFakeID, State: cred.StateActive,
 				Credential: protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: "sk-fake-" + id + "123456"}, CreatedAt: now, UpdatedAt: now})
 			if err != nil {
@@ -47,5 +50,13 @@ func TestAConfigAccountHidesTheStoredAccountItHolds(t *testing.T) {
 	}
 	if slices.Contains(ids, "work") {
 		t.Errorf("routed accounts = %v: the stored account %q is routed beside the config's %q", ids, "work", "Work")
+	}
+
+	var listed []string
+	for _, a := range r.core.Management().Views() {
+		listed = append(listed, a.Source+":"+a.ID)
+	}
+	if want := []string{"config:a", "config:Work", "config:other", "login:kept", "login:work"}; !slices.Equal(listed, want) {
+		t.Errorf("listed accounts = %v, want %v", listed, want)
 	}
 }

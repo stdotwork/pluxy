@@ -38,7 +38,7 @@ export interface RowActionSet {
   quota?: Windows;
   readQuota?: ReturnType<typeof useQuotaRead>;
   test?: (a: Account) => unknown;
-  first?: (a: Account) => unknown;
+  firstAction: () => (() => unknown) | undefined;
   rename?: (a: Account) => unknown;
   tags?: (a: Account) => unknown;
   turn: (a: Account, off: boolean, until?: Date) => Promise<unknown>;
@@ -72,10 +72,12 @@ export function TurnOffButton(props: {
       title={props.title}
       busy={props.busy}
       icon="circlePause"
-      items={offChoices(props.account).map((c) => ({
-        label: c.label,
-        onSelect: () => props.turnOff(c.until),
-      }))}
+      items={() =>
+        offChoices(props.account).map((c) => ({
+          label: c.label,
+          onSelect: () => props.turnOff(c.until),
+        }))
+      }
     />
   );
 }
@@ -87,7 +89,7 @@ const itemsOf = (a: Account, actions: RowActionSet, quick = false): MenuItem[] =
   return [
     ...(quick ? [] : item(t("open"), "arrow", actions.open)),
     ...(quick ? [] : item(t("itemTest"), "zap", actions.test)),
-    ...(quick ? [] : item(t("itemFirst"), "chevronsUpDown", actions.first)),
+    ...(quick ? [] : item(t("itemFirst"), "chevronsUpDown", actions.firstAction())),
     ...item(t("itemRename"), "pencil", actions.rename),
     ...item(t("itemTags"), "layers", actions.tags),
     ...(quick
@@ -142,6 +144,7 @@ export function PanelActions(props: { account: Account; name: string; actions: R
   const { account: a, name, actions } = props;
   const off = !!a.disabled;
   const items = itemsOf(a, actions, true);
+  const first = actions.firstAction();
   return (
     <span class="ap-actions">
       {actions.test && (
@@ -149,8 +152,8 @@ export function PanelActions(props: { account: Account; name: string; actions: R
           {t("itemTest")}
         </Button>
       )}
-      {actions.first && (
-        <Button size="small" icon="chevronsUpDown" onClick={() => actions.first?.(a)}>
+      {first && (
+        <Button size="small" icon="chevronsUpDown" onClick={first}>
           {t("itemFirst")}
         </Button>
       )}
@@ -180,7 +183,6 @@ export function PanelActions(props: { account: Account; name: string; actions: R
 export function RowActions(props: { account: Account; name: string; actions: RowActionSet }) {
   const { account: a, name, actions } = props;
   const off = !!a.disabled;
-  const items = itemsOf(a, actions);
   return (
     <span class="al-more" data-part="row-actions">
       {!off && (
@@ -199,7 +201,7 @@ export function RowActions(props: { account: Account; name: string; actions: Row
       )}
       <MenuButton
         label={t("more", { name })}
-        items={items}
+        items={() => itemsOf(a, actions)}
         note={!off && a.source === "login" && <LastShared accounts={[a]} all={actions.all} />}
       />
     </span>

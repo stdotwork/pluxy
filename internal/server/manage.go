@@ -665,17 +665,21 @@ func (m *Management) View(id string) (AccountView, bool) {
 
 func (m *Management) Views() []AccountView {
 	cfg := m.cfg()
-	views := []AccountView{}
-	for _, a := range cfg.Accounts() {
+	accounts := cfg.Accounts()
+	records := m.creds.Records()
+	views := make([]AccountView, 0, len(accounts)+len(records))
+	configIDs := make(map[string]bool, len(accounts))
+	for _, a := range accounts {
+		configIDs[a.ID] = true
 		views = append(views, m.configView(cfg, a))
 	}
-	for _, rec := range m.creds.Records() {
-		if _, shadowed := configured(cfg, rec.ID); !shadowed {
+	for _, rec := range records {
+		if !configIDs[rec.ID] {
 			views = append(views, m.view(rec))
 		}
 	}
 	for _, b := range m.creds.Broken() {
-		if _, shadowed := configured(cfg, b.ID); !shadowed {
+		if !configIDs[b.ID] {
 			views = append(views, m.brokenView(b))
 		}
 	}
