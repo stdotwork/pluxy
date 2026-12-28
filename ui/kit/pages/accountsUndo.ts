@@ -55,15 +55,16 @@ export interface Turned {
   off: boolean;
   accounts: readonly Account[];
   until?: Date;
+  revisions?: ReadonlyMap<string, string | undefined>;
 }
 
 export function turnedBy(before: Snapshot, done: Turned): Turned {
-  const changed = new Set(done.accounts.map((a) => a.id));
+  const revisions = new Map(done.accounts.map((a) => [a.id, a.pause_revision]));
   const accounts =
     before.kind === "read"
-      ? before.accounts.filter((a) => changed.has(a.id) && !!a.disabled !== done.off)
+      ? before.accounts.filter((a) => revisions.has(a.id) && !!a.disabled !== done.off)
       : [];
-  return { ...done, accounts };
+  return { ...done, accounts, revisions };
 }
 
 export type PutBack =
@@ -79,6 +80,7 @@ export async function putBack(from: Api, turned: Turned): Promise<PutBack> {
     now.accounts
       .filter(
         (a) =>
+          a.pause_revision === turned.revisions?.get(a.id) &&
           !!a.disabled === turned.off &&
           (a.disabled_until ? Date.parse(a.disabled_until) : undefined) === turned.until?.getTime(),
       )
@@ -96,8 +98,20 @@ export async function putBack(from: Api, turned: Turned): Promise<PutBack> {
     }
     let why: string | undefined;
     try {
-      const reply = await from.setDisabled(account.id, !turned.off, until);
+      const revision = turned.revisions?.get(account.id);
+      const reply = await from.setDisabled(account.id, !turned.off, until, revision);
       if (reply.status === 401) return { kind: "unauthorized" };
+      if (revision && reply.status === 409) {
+        const fresh = await readNow(from);
+        if (fresh.kind === "unauthorized") return fresh;
+        if (
+          fresh.kind === "read" &&
+          fresh.accounts.find((a) => a.id === account.id)?.pause_revision !== revision
+        ) {
+          since++;
+          continue;
+        }
+      }
       if (reply.status === 404) {
         since++;
         continue;

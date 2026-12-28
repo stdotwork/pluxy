@@ -118,6 +118,40 @@ test("an account someone else turned off before the action stays off after Undo"
   expect(await turnedOff()).toEqual(["claude-team", "work-max"]);
 });
 
+test("Undo skips a new indefinite pause, even when another client replaces it during Undo", async ({
+  page,
+}) => {
+  await picking(page);
+  for (const name of ["Work", "Home", "Main"]) await pick(page, name).check();
+  await action(page, "Turn off").click();
+  await expect(notice(page, "Turned off 3 accounts")).toBeVisible();
+
+  const replace = async (id: string) => {
+    expect((await setDisabled(id, false)).status).toBe(200);
+    expect((await setDisabled(id, true)).status).toBe(200);
+  };
+  await replace("work-max");
+  const path = "/accounts/codex-pro";
+  const priority = async () => (await core.mgmt<{ account: Account }>("GET", path)).body.account.priority;
+  const previous = await priority();
+  const next = (previous ?? 0) + 1;
+  expect((await core.mgmt("PATCH", path, { priority: next })).status).toBe(200);
+  await page.route("**/v0/management/accounts/home-max", async (route) => {
+    if (route.request().method() === "PATCH") await replace("home-max");
+    await route.continue();
+  });
+  const reply = page.waitForResponse(
+    (r) => r.url().endsWith("/accounts/home-max") && r.request().method() === "PATCH",
+  );
+  await undo(page).click();
+  expect((await reply).status()).toBe(409);
+  await expect(notices(page)).toContainText("Turned 1 account back on");
+  expect(await turnedOff()).toEqual(["claude-team", "home-max", "work-max"]);
+  await expect(notices(page)).toContainText("Skipped 2 accounts");
+  expect(await priority()).toBe(next);
+  expect((await core.mgmt("PATCH", path, { priority: previous ?? null })).status).toBe(200);
+});
+
 test("Undo after a partial failure covers what was turned off, and still works from another page", async ({
   page,
 }) => {

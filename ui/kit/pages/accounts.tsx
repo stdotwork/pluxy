@@ -672,14 +672,10 @@ function AccountList({ data }: { data: ReturnType<typeof useAccountPool> }) {
     const errors: string[] = [];
     const removed = new Set<string>();
     const turned: Account[] = [];
-    const paused =
-      action === "turnOff"
-        ? new Set(
-            (before?.kind === "read" ? before.accounts : chosen).filter((a) => a.disabled).map((a) => a.id),
-          )
-        : undefined;
+    const current = new Map((before?.kind === "read" ? before.accounts : chosen).map((a) => [a.id, a]));
     for (const a of targets) {
-      if (paused?.has(a.id)) continue;
+      const previous = current.get(a.id);
+      if (action === "turnOff" && previous?.disabled) continue;
       let why: string | undefined;
       try {
         const r =
@@ -689,18 +685,18 @@ function AccountList({ data }: { data: ReturnType<typeof useAccountPool> }) {
               ? await api.removeAccount(a.id)
               : action === "clearCooldown"
                 ? await api.resetCooldown(a.id)
-                : await api.setDisabled(a.id, action === "turnOff", until);
+                : await api.setDisabled(a.id, action === "turnOff", until, previous?.pause_revision);
         if (r.status === 401) {
           unauthorized();
           return;
         }
         why = problem(r);
+        if (turns && why === undefined) turned.push(r.body?.account ?? a);
       } catch (error) {
         why = String(error);
       }
       if (why !== undefined) errors.push(failure(why, a));
       else if (action === "remove") removed.add(a.id);
-      else if (turns) turned.push(a);
     }
     setChecked((old) => new Set([...old].filter((id) => !removed.has(id))));
     if (turns && !selecting && toasts && errors[0]) {
