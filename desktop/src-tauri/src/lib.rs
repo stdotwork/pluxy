@@ -218,6 +218,12 @@ fn show_status(app: &AppHandle, v: &View) {
     tray::show(app, v.clone());
 }
 
+fn connection_changed(app: &AppHandle, view: &View) {
+    show_status(app, view);
+    show_connection_notices(app);
+    let _ = app.emit_to(EventTarget::webview(MAIN), "pluxy-connection", ());
+}
+
 fn settle_after_window(app: &AppHandle) {
     let unsettled = app.state::<App>().conn.grab().unsettled();
     let app = app.clone();
@@ -247,9 +253,7 @@ fn settle(app: &AppHandle) -> bool {
     if let Some(pid) = st.conn.grab().core_pid() {
         eprintln!("pluxy-app: core started, pid {pid}");
     }
-    show_status(app, &v);
-    show_keyring_notices(app);
-    let _ = app.emit_to(EventTarget::webview(MAIN), "pluxy-connection", ());
+    connection_changed(app, &v);
     true
 }
 
@@ -259,21 +263,12 @@ fn apply_install_choices(app: &AppHandle) {
     };
     match applied {
         Ok(conn::InstallChoicesApplied::Nothing) => return,
-        Ok(conn::InstallChoicesApplied::KeptRunning) => {}
-        Ok(conn::InstallChoicesApplied::Waiting { config, tell }) => {
-            let text = background_waits(config.as_deref());
-            eprintln!("pluxy-app: {text}");
-            if tell {
-                #[cfg(any(target_os = "linux", windows, target_os = "macos"))]
-                confirmation::ui_notice(app, confirmation::escape_format_characters(&text));
-            }
-        }
+        Ok(_) => {}
         Err(e) => {
             eprintln!("pluxy-app: keeping pluxy running as the setup asked: {e}")
         }
     }
-    show_status(app, &v);
-    let _ = app.emit_to(EventTarget::webview(MAIN), "pluxy-connection", ());
+    connection_changed(app, &v);
 }
 
 fn follow_other_core(app: &AppHandle) {
@@ -285,15 +280,8 @@ fn follow_other_core(app: &AppHandle) {
     }
 }
 
-fn background_waits(config: Option<&str>) -> String {
-    let elsewhere = config.map_or(String::new(), |c| format!(", with the config {c}"));
-    format!(
-        "The setup asked to keep pluxy running in the background, but another pluxy already runs there{elsewhere}. Only one can. To put this pluxy in its place, open Settings › Where pluxy runs and press Remove it."
-    )
-}
-
-fn show_keyring_notices(app: &AppHandle) {
-    let notices = app.state::<App>().conn.grab().take_keyring_notices();
+fn show_connection_notices(app: &AppHandle) {
+    let notices = app.state::<App>().conn.grab().take_notices();
     if notices.is_empty() {
         return;
     }
@@ -801,7 +789,7 @@ async fn with_conn(
             v.error = Some(e);
         }
         show_status(&app, &v);
-        show_keyring_notices(&app);
+        show_connection_notices(&app);
         v
     })
     .await
@@ -840,28 +828,20 @@ async fn background_get(
 
 #[tauri::command]
 async fn background_set(webview: Webview, on: bool) -> Result<background::View, String> {
-    trusted(&webview)?;
-    let app = webview.app_handle().clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        let st = app.state::<App>();
-        if st.quitting.load(Ordering::SeqCst) {
-            return Err("the app is quitting".to_string());
-        }
-        let (r, v) = long_conn_viewed(&app, |c| c.set_background(on))?;
-        show_status(&app, &v);
-        let _ = app.emit_to(EventTarget::webview(MAIN), "pluxy-connection", ());
-        r?;
-        let query = st.conn.grab().background_query();
-        Ok(query.background_row())
-    })
-    .await
-    .map_err(|e| e.to_string())?
+    change_background(webview, move |c| c.set_background(on)).await
 }
 
 #[tauri::command]
 async fn background_remove_taken(
     webview: Webview,
     config: String,
+) -> Result<background::View, String> {
+    change_background(webview, move |c| c.remove_taken_background(config.as_ref())).await
+}
+
+async fn change_background(
+    webview: Webview,
+    change: impl FnOnce(&mut Connection) -> Result<(), String> + Send + 'static,
 ) -> Result<background::View, String> {
     trusted(&webview)?;
     let app = webview.app_handle().clone();
@@ -870,7 +850,8 @@ async fn background_remove_taken(
         if st.quitting.load(Ordering::SeqCst) {
             return Err("the app is quitting".to_string());
         }
-        let (r, _) = long_conn_viewed(&app, |c| c.remove_taken_background(config.as_ref()))?;
+        let (r, v) = long_conn_viewed(&app, change)?;
+        connection_changed(&app, &v);
         r?;
         let query = st.conn.grab().background_query();
         Ok(query.background_row())
@@ -1025,7 +1006,7 @@ async fn native_key_entry(
             }
         };
         show_status(&app, &connection);
-        show_keyring_notices(&app);
+        show_connection_notices(&app);
         KeyEntryResult { status, connection }
     })
     .await
@@ -1351,7 +1332,7 @@ fn rotate(app: &AppHandle) -> client::Reply {
             )
         });
     show_status(app, &view);
-    show_keyring_notices(app);
+    show_connection_notices(app);
     match result {
         Err(reply) => reply,
         Ok(rotation) => {
