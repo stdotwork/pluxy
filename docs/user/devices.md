@@ -149,15 +149,28 @@ A new group starts with none. If you have API keys, **Select subscriptions only*
 the current subscriptions. **All accounts** includes API keys and future additions.
 Saving replaces the choices on every selected computer.
 
+Open a group set to **All accounts**. Under **Available now**, check which accounts your home
+lends. Expand the count for a long list. Choose **Cancel** to leave membership and access unchanged.
+
 Under **Tool keys from home**, **All keys** includes new and guest keys. Pick **Choose keys** and
 tick only the ones you want accepted on these computers. Leave them all off to accept no client
 keys from home. Give each tool its own key in **Tools** if you want to choose them separately.
 Anyone with a key can use it from another app. Local keys and quota keys are unaffected.
 
 Before you choose **Save group**, check **Changes on save**. It shows which computers gain or
-lose accounts and tool keys, including computers hidden by your search. Expand a count to see
-all the names. Check **Future accounts** and **Future tool keys** if you changed whether new
-ones are included automatically.
+lose accounts and tool keys, including computers hidden by your search. Check **Future accounts**
+and **Future tool keys** if you changed whether new ones are included automatically.
+
+- If the preview fails to load, choose **Retry preview**. Your edits stay in place.
+- If a selected computer’s access changed, **Review changes** compares your edits with its latest
+  choices. Older homes may let a group save overwrite newer choices for that computer.
+- If the group itself changed, **Reload group** discards your edits and opens the latest choices.
+
+Retrying or reviewing does not save your edits. Check the preview, then choose **Save group**,
+even if you tried to save before.
+
+For a group called Touring, **Saved Touring at home** confirms your home recorded the change.
+An **Offline** computer may keep its previous access until it reconnects.
 
 When another computer asks to link, you can add it to an existing group before it connects.
 On **Overview** or **Devices**, check the match phrase and choose a **Computer group**.
@@ -170,9 +183,7 @@ choices. Choose **List** and search for the group name to see its members.
 
 Open the group to change its members or accounts. A computer belongs to at most one group. Uncheck
 it to take it out, or uncheck everyone to dissolve the group. Computers you remove here keep
-their last account and tool key choices. Offline computers catch up when they reconnect.
-If the group changed while you were editing, **Reload group** discards your edits so you can
-review the latest choices.
+their last account and tool key choices.
 
 On the home, give the complete member list and account list each time. For example,
 `pluxy device group work laptop,office work-claude,work-codex` puts two computers in **work**.
