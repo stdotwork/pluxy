@@ -1019,18 +1019,31 @@ func (s *Store) readDaySummary(day, rawPath string, ds *daySummaryFile, b *bound
 	if ds != nil && b == nil {
 		return ds
 	}
-	rawFile, err := os.Lstat(rawPath)
-	if err != nil || !rawFile.Mode().IsRegular() {
+	at, err := os.Lstat(rawPath)
+	if err != nil || !at.Mode().IsRegular() {
+		return ds
+	}
+	file, err := private.Open(rawPath)
+	if err != nil {
+		return ds
+	}
+	defer file.Close()
+	rawFile, err := file.Stat()
+	if err != nil || !os.SameFile(at, rawFile) {
 		return ds
 	}
 	rawBytes := rawFile.Size()
+	if ds != nil && ds.RawBytes != rawBytes {
+		ds = nil
+	}
 	if s.onReadRaw != nil {
 		s.rawReadMu.Lock()
 		s.onReadRaw(day)
 		s.rawReadMu.Unlock()
 	}
 	var hours hourRows
-	if err := readDayFile(rawPath, func(e Event) {
+	snapshot := &io.LimitedReader{R: file, N: rawBytes}
+	if err := readDayRecords(snapshot, nil, func(e Event) {
 		hour := e.Timestamp.UTC().Hour()
 		if ds == nil {
 			hours.add(&e, hour)
@@ -1038,13 +1051,11 @@ func (s *Store) readDaySummary(day, rawPath string, ds *daySummaryFile, b *bound
 		if b != nil {
 			b.add(&e, hour)
 		}
-	}); err != nil {
+	}); err != nil || snapshot.N != 0 {
 		return ds
 	}
 	if b != nil {
-		if info, err := os.Lstat(rawPath); err == nil && sameDayFile(info, rawFile) {
-			b.finish(rawFile)
-		}
+		b.finish(rawFile)
 	}
 	if ds != nil {
 		return ds

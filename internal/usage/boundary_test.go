@@ -155,6 +155,42 @@ func TestClosedBoundaryAfterLateRecordsAndPruning(t *testing.T) {
 	check(4)
 }
 
+func TestPartialHourDuringClosedDayAppend(t *testing.T) {
+	for _, cached := range []bool{false, true} {
+		dir := t.TempDir()
+		day := time.Date(2026, 12, 20, 0, 0, 0, 0, time.UTC)
+		appendEvents(t, filepath.Join(dir, day.Format(dayLayout)+daySuffix),
+			Event{Seq: 1, Timestamp: day.Add(5 * time.Minute), Model: "m"},
+			Event{Seq: 2, Timestamp: day.Add(45 * time.Minute), Model: "m"})
+		s, err := openStore(Options{Dir: dir}, func() time.Time { return day.AddDate(0, 0, 2) }, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer s.Close()
+		if cached && s.Summarize(Filter{}, time.Hour, 0).Requests != 2 {
+			t.Fatal("could not warm the hourly summary")
+		}
+		w := &dayWriter{dir: dir}
+		defer w.close()
+		reads := 0
+		s.onReadRaw = func(day string) {
+			reads++
+			if reads == 1 {
+				if err := w.append(day, []byte(`{"v":1,"seq":3,"timestamp":"2026-12-20T00:06:00Z","model":"m"}`+"\n")); err != nil {
+					t.Error(err)
+				}
+			}
+		}
+		f := Filter{Since: day.Add(30 * time.Minute)}
+		if got := s.Summarize(f, time.Hour, 0); got.Requests != 1 || reads != 1 {
+			t.Errorf("cached %t: during append got %d requests in %d reads, want only 00:45 in one read", cached, got.Requests, reads)
+		}
+		if got := s.Summarize(Filter{}, time.Hour, 0); got.Requests != 3 {
+			t.Errorf("cached %t: after append got %d requests, want 3", cached, got.Requests)
+		}
+	}
+}
+
 func TestPartialHourCrossesIntoToday(t *testing.T) {
 	start := time.Date(2026, 12, 20, 23, 30, 0, 0, time.UTC)
 	now := start.Add(3 * time.Hour)
