@@ -140,8 +140,8 @@ function world(
             },
           ],
           model: asked,
-          models,
-          model_groups: init.groups,
+          models: models.length ? models : null,
+          model_groups: init.groups ?? null,
         },
       };
     }

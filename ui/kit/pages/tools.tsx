@@ -383,11 +383,11 @@ function ToolsSkeleton() {
 
 export function modelOptions(
   models: readonly string[],
-  groups: readonly { extension: string; models: readonly string[] }[] = [],
+  groups?: readonly { extension: string; models: readonly string[] }[] | null,
   selected = "",
 ): SelectOption<string>[] {
   const listed =
-    groups.length > 1
+    groups && groups.length > 1
       ? groups.flatMap((g) => g.models.map((m) => ({ value: m, label: m, hint: providerName(g.extension) })))
       : models.map((m) => ({ value: m, label: m }));
   const known = !selected || listed.some((o) => o.value === selected);
