@@ -124,18 +124,25 @@ func configOnly(x *invocation) func(string) string {
 }
 
 func answers(ctx context.Context, t target) bool {
+	return probeHealth(ctx, t) == nil
+}
+
+func probeHealth(ctx context.Context, t target) error {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, t.url+"/healthz", nil)
 	if err != nil {
-		return false
+		return err
 	}
 	resp, err := t.http.Do(req)
 	if err != nil {
-		return false
+		return err
 	}
 	resp.Body.Close()
-	return resp.StatusCode == http.StatusOK
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("health check at %s returned HTTP %d", t.url, resp.StatusCode)
+	}
+	return nil
 }
 
 func waitAnswering(x *invocation, sd service.Manager) (serviceStatus, error) {

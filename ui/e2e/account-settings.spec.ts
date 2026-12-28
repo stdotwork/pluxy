@@ -8,6 +8,7 @@ const core = useCore();
 const secret = "sk-account-settings-panel";
 
 interface Listed {
+  settings_revision: string;
   id: string;
   prefix?: string;
   priority?: number;
@@ -96,6 +97,81 @@ test("Edit settings sets priority and an excluded model, and asks before discard
   await form.getByRole("button", { name: "Discard changes", exact: true }).click();
   await expect(form).toHaveCount(0);
   expect((await listed("settings-key"))?.priority).toBe(5);
+});
+
+test("an older draft can keep one saved value and a separate unsaved edit after review", async ({ page }) => {
+  const id = "settings-race";
+  await addAccount(id, "settings", { settings: '{"paid_balance":50}' });
+  expect((await core.mgmt("GET", `/accounts/${id}/quota`)).status).toBe(200);
+  await openPanel(page, core);
+  await signIn(page, core);
+  const detail = await openAccount(page, id);
+  await detail.getByRole("button", { name: "Edit settings" }).click();
+  const form = page.getByRole("dialog");
+  await form.getByLabel("Prefix (prefix)").fill("orchard");
+  await form.getByLabel("Priority (priority)").fill("5");
+  const paid = form.getByRole("switch", { name: /^Use paid extra usage/ });
+  await paid.press("Space");
+  await expect(paid).toBeChecked();
+
+  const url = `/accounts/${id}`;
+  let patches = 0;
+  await page.route(
+    `**/v0/management${url}`,
+    async (route) => {
+      if (route.request().method() === "GET") return route.abort();
+      expect((await core.mgmt("PATCH", url, { priority: 9, weight: 4 })).status).toBe(200);
+      await route.continue();
+    },
+    { times: 2 },
+  );
+  page.on("request", (r) => {
+    if (r.method() === "PATCH" && r.url().endsWith(url)) patches++;
+  });
+  const first = page.waitForResponse((r) => r.url().endsWith(url) && r.request().method() === "PATCH");
+  const save = form.getByRole("button", { name: "Save", exact: true });
+  await save.click();
+  expect((await first).status()).toBe(409);
+  await expect(form.getByRole("alert")).toContainText("Save again");
+  await expect(save).toBeInViewport();
+  await expect(form.getByLabel("Prefix (prefix)")).toHaveValue("orchard");
+  await save.click();
+  const review = form.getByRole("button", { name: "Review draft" });
+  await expect(review).toBeDisabled();
+  expect(patches).toBe(1);
+  expect((await listed(id))?.priority).toBe(9);
+  await form.getByRole("radio", { name: "Use saved 9" }).check();
+  await review.click();
+  await expect(form.getByLabel("Priority (priority)")).toHaveValue("9");
+  await expect(form.getByLabel("Scheduling weight (weight)")).toHaveValue("4");
+  await expect(form.getByLabel("Prefix (prefix)")).toHaveValue("orchard");
+  await expect(paid).not.toBeChecked();
+  expect((await listed(id))?.prefix).toBeUndefined();
+
+  expect((await core.mgmt("PATCH", url, { prefix: "second" })).status).toBe(200);
+  await save.click();
+  await expect(review).toBeDisabled();
+  await form.getByText("Show saved value").click();
+  await expect(form.getByText("second", { exact: true })).toBeVisible();
+  await form.getByRole("button", { name: "Back to draft" }).click();
+  await expect(form.getByLabel("Prefix (prefix)")).toHaveValue("orchard");
+  await save.click();
+  await form.getByRole("radio", { name: "Keep mine" }).check();
+  await review.click();
+  await expect(form.getByLabel("Prefix (prefix)")).toHaveValue("orchard");
+  const current = await listed(id);
+  expect(current?.prefix).toBe("second");
+  const retry = page.waitForRequest((r) => r.url().endsWith(url) && r.method() === "PATCH");
+  await save.click();
+  expect((await retry).postDataJSON()).toEqual({
+    settings_revision: current?.settings_revision,
+    prefix: "orchard",
+  });
+  await expect(form).toHaveCount(0);
+  const result = await listed(id);
+  expect(result).toMatchObject({ priority: 9, weight: 4, prefix: "orchard" });
+  expect(result?.spend_paid_usage).toBeFalsy();
+  expect((await core.mgmt("DELETE", url)).status).toBe(204);
 });
 
 test("the unsaved-changes question stays on while a save runs, and a failed save keeps the edit", async ({
@@ -329,7 +405,7 @@ test("Proxy URL shows without its password, and saving another field keeps the p
     (r) => r.method() === "PATCH" && r.url().endsWith("/accounts/settings-proxy"),
   );
   await form.getByRole("button", { name: "Save", exact: true }).click();
-  expect((await patch).postDataJSON()).toEqual({ priority: 3 });
+  expect((await patch).postDataJSON()).toEqual({ settings_revision: expect.any(String), priority: 3 });
   await expect(form).toHaveCount(0);
   expect(await shown()).toBe("socks5://redacted@proxy.example:1080");
   expect(await asked()).toBe(digest(full));
@@ -435,6 +511,7 @@ test("Custom Headers show secrets as placeholders, and saving another header kee
   );
   await save.click();
   expect((await patch).postDataJSON()).toEqual({
+    settings_revision: expect.any(String),
     headers: { Authorization: placeholder, "X-Title": "pluxy two" },
   });
   await expect(form).toHaveCount(0);
@@ -447,7 +524,7 @@ test("Custom Headers show secrets as placeholders, and saving another header kee
     (r) => r.method() === "PATCH" && r.url().endsWith("/accounts/settings-headers"),
   );
   await save.click();
-  expect((await other).postDataJSON()).toEqual({ priority: 3 });
+  expect((await other).postDataJSON()).toEqual({ settings_revision: expect.any(String), priority: 3 });
   await expect(form).toHaveCount(0);
   expect(await asked()).toBe(`Authorization=${digest(authorization)},X-Title=${digest("pluxy two")}`);
 

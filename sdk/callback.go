@@ -170,7 +170,14 @@ func CallbackPorts(input map[string]string, defaults ...int) ([]int, error) {
 func (l *CallbackListener) Port() int { return l.port }
 
 // Listening reports whether the listener holds its port.
-func (l *CallbackListener) Listening() bool { return l.srv != nil }
+func (l *CallbackListener) Listening() bool {
+	select {
+	case <-l.served:
+		return false
+	default:
+		return l.served != nil
+	}
+}
 
 // RedirectURI is the address the provider sends the browser back to:
 // http://Host:Port/Path.
@@ -303,8 +310,10 @@ func (l *CallbackListener) message(first string) string {
 		tail = "If the page you end on does not load, paste its address here."
 	case l.c.NoListen:
 		tail = "pluxy is set not to catch the browser's return for this account, so " + paste
-	default:
+	case l.failed != nil:
 		tail = "pluxy could not use " + portList(l.failed.Ports) + " on its computer (" + portProblem(l.failed) + "), so it cannot catch the browser's return: " + paste
+	default:
+		tail = "pluxy is no longer listening for the browser's return, so " + paste
 	}
 	return strings.TrimSpace(first + " " + tail)
 }

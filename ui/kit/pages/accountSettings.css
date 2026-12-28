@@ -10,7 +10,10 @@
     overflow-wrap: anywhere;
   }
   .account-edit {
-    min-width: min(640px, 80vw);
+    min-width: min(640px, 78vw);
+  }
+  .account-edit fieldset[hidden] {
+    display: none;
   }
   .account-edit fieldset {
     margin: 0;

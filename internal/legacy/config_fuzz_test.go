@@ -6,14 +6,14 @@ import (
 	"strings"
 	"testing"
 
-	"gopkg.in/yaml.v3"
-
 	"github.com/stdotwork/pluxy/internal/cred"
 )
 
 var translateSeeds = []string{
 	"",
 	"port: 8317\n",
+	"port: 8317\nserver: {}\n",
+	"oauth: {model-alias: {codex: [{name: sample, alias: fast, zzz: 1, aaa: 2}]}}",
 	"- 1\n",
 	"a: [\n",
 	"management: {allow-remote: maybe}\n",
@@ -102,43 +102,10 @@ func FuzzTranslate(f *testing.F) {
 				seen[strings.ToLower(id)] = true
 			}
 		}
-		if _, ierr := ImportConfig(data, dir); err == nil && ierr != nil && strings.HasPrefix(ierr.Error(), "the import report") && !emptySectionGap(data, ierr) {
+		if _, ierr := ImportConfig(data, dir); err == nil && ierr != nil && strings.HasPrefix(ierr.Error(), "the import report") {
 			t.Fatalf("%q: the import report leaves out or repeats a setting: %v", data, ierr)
 		}
 	})
-}
-
-var knownImportFailures = []string{
-	"port: 8317\nserver:\n",
-	"host: 0.0.0.0\nserver: {}\n",
-	"tls: {enable: true}\nserver: null\n",
-	"request-retry: 3\nrouting:\n",
-}
-
-func emptySectionGap(data []byte, err error) bool {
-	var root map[string]any
-	if yaml.Unmarshal(data, &root) != nil {
-		return false
-	}
-	for k, v := range root {
-		m, isMap := v.(map[string]any)
-		if (v == nil || (isMap && len(m) == 0)) && strings.Contains(err.Error(), "does not account for config.yaml: "+k+":") {
-			return true
-		}
-	}
-	return false
-}
-
-func TestKnownImportFailures(t *testing.T) {
-	for _, doc := range knownImportFailures {
-		if _, err := Translate([]byte(doc)); err != nil {
-			t.Fatalf("%q: Translate: %v", doc, err)
-		}
-		_, err := ImportConfig([]byte(doc), t.TempDir())
-		if err == nil || !emptySectionGap([]byte(doc), err) {
-			t.Errorf("%q: ImportConfig error = %v; an empty section next to its older keys now imports, so drop it from knownImportFailures and emptySectionGap", doc, err)
-		}
-	}
 }
 
 func FuzzAccountID(f *testing.F) {

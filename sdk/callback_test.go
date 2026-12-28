@@ -230,10 +230,29 @@ func TestCallbackStopsWhenCancelled(t *testing.T) {
 func TestCallbackCloseFreesThePortBeforeItReturns(t *testing.T) {
 	for range 100 {
 		port := sdktest.FreePort(t)
-		listen(t, sdk.Callback{Ports: []int{port}}).Close()
+		l := listen(t, sdk.Callback{Ports: []int{port}})
+		l.Close()
+		if l.Listening() {
+			t.Fatal("Listening still reports true after Close returned")
+		}
 		if !sdktest.PortFree(port) {
 			t.Fatal("the port is still held after Close returned")
 		}
+	}
+}
+
+func TestCallbackClosedBeforeAwaitRequiresPaste(t *testing.T) {
+	l := listen(t, sdk.Callback{})
+	l.Close()
+	l.Close()
+	s := sdktest.NewLoginSession()
+	done, p := await(t, t.Context(), l, s)
+	if len(p.Inputs) != 1 || p.Inputs[0].Optional || !strings.Contains(p.Message, "paste it here") {
+		t.Errorf("prompt %+v, want the address required after Close", p)
+	}
+	s.Send(t, map[string]string{"redirect_url": "the-code#" + signInState})
+	if a := result(t, done); a.err != nil || a.res.Code != "the-code" {
+		t.Errorf("pasted result after Close: %+v, err %v", a.res, a.err)
 	}
 }
 
@@ -370,7 +389,8 @@ func TestCallbackPageSaysHowTheSignInEnded(t *testing.T) {
 				t.Fatalf("the page was shown before core decided: %q", p.page)
 			case <-time.After(200 * time.Millisecond):
 			}
-			if sdktest.PortFree(port) {
+			l.Close()
+			if !l.Listening() || sdktest.PortFree(port) {
 				t.Fatal("the listener let go of its port before the login ended")
 			}
 			s.End(c.end)
@@ -394,7 +414,7 @@ func TestCallbackPageSaysHowTheSignInEnded(t *testing.T) {
 			for !sdktest.PortFree(port) && time.Now().Before(deadline) {
 				time.Sleep(20 * time.Millisecond)
 			}
-			if !sdktest.PortFree(port) {
+			if l.Listening() || !sdktest.PortFree(port) {
 				t.Error("the listener still holds its port after the login ended")
 			}
 		})

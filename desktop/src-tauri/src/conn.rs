@@ -1984,7 +1984,7 @@ impl Connection {
             .unwrap_or_default()
     }
 
-    pub fn remove_taken_background(&mut self) -> Result<(), String> {
+    pub fn remove_taken_background(&mut self, approved: &Path) -> Result<(), String> {
         self.ensure_idle()?;
         self.require_managed()?;
         if !background::SUPPORTED {
@@ -1996,10 +1996,14 @@ impl Connection {
         if !status.installed || status.runs(&ours) {
             return Ok(());
         }
+        if !approved.is_absolute()
+            || status.config.as_deref().map(Path::as_os_str) != Some(approved.as_os_str())
+        {
+            return Err("The background service changed. Check the config and try again.".into());
+        }
         let program = store.program(&id)?;
         let name = store.folder(&id).join(cores::PROGRAM);
-        let other = status.config.unwrap_or_default();
-        background::service_call(&self.service, &program, &name, Verb::Remove, &other)
+        background::service_call(&self.service, &program, &name, Verb::Remove, approved)
             .map_err(|f| f.message)?;
         self.apply_install_choices().map(|_| ())
     }

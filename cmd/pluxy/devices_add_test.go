@@ -84,3 +84,13 @@ func TestDeviceAddFallbackOnOlderHomes(t *testing.T) {
 		}
 	}
 }
+
+func TestHomeMoveGuidesReconnectionWithoutAssumingCodeCapacity(t *testing.T) {
+	const reply = `{"home":{"name":"attic"},"moved":true,"sign_ins_travel":true,"sign_ins":["work"],"unlinked":["desk","laptop"]}`
+	srv, _ := fakeConfigCore(t, map[string]string{"POST /home/move": reply})
+	out, errOut, code := runLogs(srv, false, "home", "move", "example-code")
+	if code != 0 || errOut != "" || strings.Contains(out, "same join code") || strings.Contains(out, "example-code") {
+		t.Fatalf("home move: %d %q %q", code, out, errOut)
+	}
+	mustContain(t, "home move", out, "attic", "desk, laptop", "pluxy device add", "pluxy link", "tool keys")
+}

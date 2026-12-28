@@ -1,7 +1,6 @@
 package core
 
 import (
-	"bytes"
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
@@ -139,14 +138,7 @@ func (c *Core) hashKeyInFile() {
 	if h == nil {
 		return
 	}
-	unchanged := func() bool {
-		now, err := private.ReadFile(path)
-		return err == nil && bytes.Equal(now, b)
-	}
-	if !unchanged() {
-		return
-	}
-	switch err := writeFileAtomicIf(path, next, unchanged); {
+	switch err := writeConfigIfUnchanged(path, b, next); {
 	case errors.Is(err, errFileChanged):
 		return
 	case err != nil:

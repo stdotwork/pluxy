@@ -67,9 +67,9 @@ func TestPatchConfigAccountFields(t *testing.T) {
 	m := NewManagement(func() *Config { return cfg }, nil, route.NewState())
 	m.Redactor = configdoc.NewRedactor()
 	m.ReadsOnlyQuota = func(ext string) bool { return ext == "pluxy/reader" }
-	m.EditConfigAccount = func(w http.ResponseWriter, read *Config, id string, fields map[string]json.RawMessage) bool {
+	m.EditConfigAccount = func(w http.ResponseWriter, read *Config, id string, fields map[string]json.RawMessage) *Config {
 		wrote = append(wrote, fields)
-		return true
+		return read
 	}
 	patch := func(body string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(http.MethodPatch, "/accounts/claude-api-key-1", strings.NewReader(body))
@@ -194,9 +194,9 @@ func TestPatchConfigAccountQuotaReader(t *testing.T) {
 	cfg := &Config{Extensions: map[string]ExtensionConfig{"pluxy/reader": {ID: "pluxy/reader", Accounts: []route.Account{{ID: "r"}}}}}
 	m := NewManagement(func() *Config { return cfg }, nil, route.NewState())
 	m.ReadsOnlyQuota = func(ext string) bool { return ext == "pluxy/reader" }
-	m.EditConfigAccount = func(http.ResponseWriter, *Config, string, map[string]json.RawMessage) bool {
+	m.EditConfigAccount = func(http.ResponseWriter, *Config, string, map[string]json.RawMessage) *Config {
 		t.Error("nothing is written")
-		return true
+		return nil
 	}
 	req := httptest.NewRequest(http.MethodPatch, "/accounts/r", strings.NewReader(`{"quota_only": false}`))
 	req.SetPathValue("id", "r")

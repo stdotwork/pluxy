@@ -594,10 +594,10 @@ func (c *Core) editConfig(who, why string, edit func([]byte) ([]byte, error)) er
 			if err := c.checkGlobalProxyMove(prev, next); err != nil {
 				return err
 			}
-			if now, err := private.ReadFile(c.opts.ConfigPath); err != nil || !bytes.Equal(now, before) {
+			switch err := writeConfigIfUnchanged(c.opts.ConfigPath, before, after); {
+			case errors.Is(err, errFileChanged):
 				return &editError{http.StatusConflict, "conflict", "the config file changed while the change was prepared; try again"}
-			}
-			if err := writeFileAtomic(c.opts.ConfigPath, after); err != nil {
+			case err != nil:
 				return fmt.Errorf("%w: %w", errWriteConfig, err)
 			}
 			return nil
@@ -1139,6 +1139,9 @@ func (c *Core) discard(next, prev *snapshot) {
 }
 
 func (c *Core) publish(next, prev *snapshot, hash, why string) {
+	if prev != nil {
+		next.Config.TrackAccountEdits(prev.Config, next.revision)
+	}
 	c.accounts.Lock()
 	defer c.accounts.Unlock()
 	next.routedAt = time.Now()

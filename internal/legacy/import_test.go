@@ -287,6 +287,45 @@ func TestImportReportCoversOlderSpellings(t *testing.T) {
 	}
 }
 
+func TestImportOlderKeysBesideEmptySections(t *testing.T) {
+	for _, tc := range []struct{ old, section, path string }{
+		{"port: 8317", "server:", "server"},
+		{"host: 0.0.0.0", "server: {}", "server"},
+		{"tls: {enable: true}", "server: null", "server"},
+		{"request-retry: 3", "routing:", "routing"},
+		{"request-retry: 3", "routing: {retry: {}}", "routing.retry"},
+		{"host: localhost\nport: 9100", "server: {}", "server"},
+		{"remote-management: {allow-remote: true}", "management: {}", "management"},
+		{"api-keys: [example]", "access: {}", "access"},
+		{"claude-api-key: []", "api-keys: {}", "api-keys"},
+	} {
+		t.Run(tc.section+" "+tc.old, func(t *testing.T) {
+			res := importYAML(t, tc.old+"\n"+tc.section)
+			if row, list := rowOf(t, res, tc.path); list != NotBrought || !strings.Contains(row.Why, "empty") {
+				t.Errorf("%s: %d %+v", tc.path, list, row)
+			}
+			if want := importYAML(t, tc.old).Config; !reflect.DeepEqual(res.Config, want) {
+				t.Errorf("with empty section: %v, without: %v", res.Config, want)
+			}
+		})
+	}
+}
+
+func TestImportAliasReportOrder(t *testing.T) {
+	doc := `oauth: {model-alias: {codex: [{name: sample, alias: fast, zzz: 1, aaa: 2}]}}`
+	res := importYAML(t, doc)
+	row, _ := rowOf(t, res, "oauth.model-alias.codex")
+	if !strings.HasPrefix(row.Why, "aaa not brought") || !strings.Contains(row.Why, "zzz not brought") {
+		t.Errorf("alias explanation: %s", row.Why)
+	}
+	want := string(summary(t, res))
+	for range 32 {
+		if got := string(summary(t, importYAML(t, doc))); got != want {
+			t.Fatalf("two alias imports differ:\n%s\n%s", want, got)
+		}
+	}
+}
+
 func TestImportBothSpellings(t *testing.T) {
 	res := importYAML(t, "port: 8000\nserver: {port: 8001}\n")
 	if row, list := rowOf(t, res, "port"); list != NotBrought || !strings.Contains(row.Why, "server.port") {

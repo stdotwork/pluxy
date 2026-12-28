@@ -260,10 +260,18 @@ const managedFixtures = [
   "pi",
 ] as const;
 
-type ManagedScenario =
-  | { core: CoreSource }
-  | { release: Release; fixture?: (typeof managedFixtures)[number] }
-  | { earlyExit: true };
+type ManagedFixture = (typeof managedFixtures)[number];
+type RegistryFixture = Exclude<ManagedFixture, "admission"> | "setup";
+type Adopted = { mode: "managed"; core_path: string };
+type External = { mode: "local" | "remote"; url: string; key: string; ca_file?: string };
+
+type Scenario =
+  | { kind: "core"; source: CoreSource }
+  | { kind: "managed"; release: Release; fixture?: ManagedFixture }
+  | { kind: "suite"; release: Release; suite: Suite }
+  | { kind: "early-exit"; connection: Adopted }
+  | { kind: "startup"; connection: Adopted | External; noTray?: boolean }
+  | { kind: "connect"; connection: External; rotation: Rotation };
 
 interface Rotation {
   coreConfig?: string;
@@ -271,46 +279,105 @@ interface Rotation {
   restart?: boolean;
 }
 
-async function runApp(
-  mode: Mode,
-  artifact: Artifact,
-  updaterKey: string,
-  connection: object,
-  base?: string,
-  startup = false,
-  noTray = false,
-  key?: string,
-  suite?: Suite,
-  rotation: Rotation = {},
-  scenario?: ManagedScenario,
-): Promise<string[]> {
+interface FixtureOptions {
+  canaries: string[];
+  bin: string | undefined;
+  env: Record<string, string>;
+}
+
+function buildFixture(
+  name: RegistryFixture,
+  dir: string,
+  { home, config }: { home: string; config: string },
+) {
+  const builders = {
+    program: () => buildProgramFixtures(dir, home, programFixture),
+    routing: () => buildRoutingFixtures(dir, home, programFixture),
+    vault: () => buildVaultFixtures(dir, home, programFixture),
+    spawn: () => buildSpawnFixtures(dir, home, programFixture),
+    sessions: () =>
+      buildSessionsFixtures(dir, home, appTools, sessionsReader, {
+        execution: executionProgram,
+        manifest: executionManifest,
+        opener: programFixture,
+      }),
+    transactions: () => buildTransactionsFixtures(dir, home, appTools, fixtureWriter),
+    usage: () => buildUsageFixtures(dir, home, appTools, join(appToolsTarget, "debug"), programFixture),
+    launcher: () => buildLauncherFixtures(dir, home, programFixture, executionProgram, executionManifest),
+    "claude-code": () =>
+      buildClaudeCodeFixtures(
+        dir,
+        home,
+        claudeCodeProgram,
+        claudeCodeManifest,
+        executionProgram,
+        executionManifest,
+      ),
+    open: () => buildOpenFixtures(dir, home, programFixture, executionProgram, executionManifest),
+    codex: () =>
+      buildCodexFixtures(
+        dir,
+        home,
+        repoDir,
+        codexProgram,
+        codexManifest,
+        executionProgram,
+        executionManifest,
+      ),
+    save: () => buildSaveFixtures(dir, home, programFixture),
+    "claude-desktop": () =>
+      buildClaudeDesktopFixtures(
+        dir,
+        home,
+        claudeDesktopProgram,
+        claudeDesktopManifest,
+        executionProgram,
+        executionManifest,
+      ),
+    opencode: () =>
+      buildOpenCodeFixtures(
+        dir,
+        home,
+        config,
+        opencodeProgram,
+        opencodeManifest,
+        executionProgram,
+        executionManifest,
+      ),
+    omp: () => buildOmpFixtures(dir, home, ompProgram, ompManifest, executionProgram, executionManifest),
+    grok: () => buildGrokFixtures(dir, home, grokProgram, grokManifest, executionProgram, executionManifest),
+    hermes: () =>
+      buildHermesFixtures(dir, home, hermesProgram, hermesManifest, executionProgram, executionManifest),
+    pi: () => buildPiFixtures(dir, home, piProgram, piManifest, executionProgram, executionManifest),
+    setup: () => buildFirstRunFixtures(dir, home),
+  };
+  const defaults: FixtureOptions = { canaries: [], bin: undefined, env: {} };
+  return { ...defaults, ...builders[name]() };
+}
+
+async function runApp(artifact: Artifact, updaterKey: string, scenario: Scenario): Promise<string[]> {
   if (currentSession === undefined)
     throw new Error(
       "runApp ran outside a session this run runs: name it in native/shards.ts and ask runsSession first",
     );
-  const core = scenario && "core" in scenario ? scenario.core : undefined;
-  const release = scenario && "release" in scenario ? scenario.release : undefined;
-  const earlyExit = scenario !== undefined && "earlyExit" in scenario;
-  const fixture = scenario && "fixture" in scenario ? scenario.fixture : undefined;
-  const admission = fixture === "admission";
-  const program = fixture === "program";
-  const routing = fixture === "routing";
-  const vault = fixture === "vault";
-  const spawnCheck = fixture === "spawn";
-  const reader = fixture === "sessions";
-  const transactions = fixture === "transactions";
-  const usage = fixture === "usage";
-  const launcherCheck = fixture === "launcher";
-  const claudeCode = fixture === "claude-code";
-  const openCheck = fixture === "open";
-  const codex = fixture === "codex";
-  const save = fixture === "save";
-  const claudeDesktop = fixture === "claude-desktop";
-  const opencode = fixture === "opencode";
-  const omp = fixture === "omp";
-  const grok = fixture === "grok";
-  const hermes = fixture === "hermes";
-  const pi = fixture === "pi";
+  const core = scenario.kind === "core" ? scenario.source : undefined;
+  const release = "release" in scenario ? scenario.release : undefined;
+  const earlyExit = scenario.kind === "early-exit";
+  const fixture = scenario.kind === "managed" ? scenario.fixture : undefined;
+  const suite = scenario.kind === "suite" ? scenario.suite : undefined;
+  const startup = scenario.kind === "startup";
+  const noTray = suite === "window-no-tray" || (startup && scenario.noTray === true);
+  const rotation: Rotation = scenario.kind === "connect" ? scenario.rotation : {};
+  const key = scenario.kind === "connect" && !rotation.restart ? scenario.connection.key : undefined;
+  const connection =
+    "connection" in scenario
+      ? scenario.connection
+      : {
+          mode: "managed",
+          core_source: (scenario.kind === "core" ? scenario.source : scenario.release.from).index,
+        };
+  const mode = connection.mode;
+  const base = "url" in connection ? connection.url : undefined;
   const { label, bin } = artifact;
   const root = rotation.root ?? mkdtempSync(join(tmpdir(), `pluxy-app-native-${mode}-`));
   const problems: string[] = [];
@@ -337,10 +404,9 @@ async function runApp(
       writeFileSync(join(dirs.config, artifact.identifier, "connection.json"), JSON.stringify(connection), {
         mode: 0o600,
       });
-    const corePath = (connection as { core_path?: string }).core_path;
-    if (mode === "managed" && !core && corePath)
-      run(probe, ["adopt-core", join(dirs.data, artifact.identifier, "cores"), corePath], app);
-    if (mode === "managed" && !core && release) {
+    if ("core_path" in connection && connection.core_path)
+      run(probe, ["adopt-core", join(dirs.data, artifact.identifier, "cores"), connection.core_path], app);
+    if (release) {
       const trustHome = join(root, "install-home");
       mkdirSync(trustHome, { mode: 0o700 });
       const nonce = /^nonce=([0-9a-f]{64})$/m.exec(run(probe, ["trust-marker", trustHome], app))?.[1] ?? "";
@@ -399,69 +465,16 @@ async function runApp(
         "[Settings]\ngtk-recent-files-enabled=false\n",
       );
     }
-    const curated = device || admission ? join(root, "curated") : undefined;
     let nonce = "";
     let roots: object[] = [];
-    const programDir = program ? join(root, "program") : undefined;
-    if (programDir) {
-      mkdirSync(programDir);
-      const f = buildProgramFixtures(programDir, dirs.home, programFixture);
-      nonce = f.nonce;
-      roots = JSON.parse(readFileSync(join(dirs.home, PROFILE_FILE), "utf8")).roots;
-      writeFileSync(
-        join(dirs.config, artifact.identifier, "device-registries.json"),
-        JSON.stringify({ version: 0, registries: f.registries }),
-      );
-    }
-    const routingDir = routing ? join(root, "routing") : undefined;
-    if (routingDir) {
-      mkdirSync(routingDir);
-      const f = buildRoutingFixtures(routingDir, dirs.home, programFixture);
-      nonce = f.nonce;
-      roots = JSON.parse(readFileSync(join(dirs.home, PROFILE_FILE), "utf8")).roots;
-      writeFileSync(
-        join(dirs.config, artifact.identifier, "device-registries.json"),
-        JSON.stringify({ version: 0, registries: f.registries }),
-      );
-    }
-    const vaultDir = vault ? join(root, "vault") : undefined;
     let canaries: string[] = [];
-    if (vaultDir) {
-      mkdirSync(vaultDir);
-      const f = buildVaultFixtures(vaultDir, dirs.home, programFixture);
-      nonce = f.nonce;
-      canaries = f.canaries;
-      roots = JSON.parse(readFileSync(join(dirs.home, PROFILE_FILE), "utf8")).roots;
-      writeFileSync(
-        join(dirs.config, artifact.identifier, "device-registries.json"),
-        JSON.stringify({ version: 0, registries: f.registries }),
-      );
-    }
-    const spawnDir = spawnCheck ? join(root, "spawn") : undefined;
-    let spawnEnv: Record<string, string> = {};
-    if (spawnDir) {
-      mkdirSync(spawnDir);
-      const f = buildSpawnFixtures(spawnDir, dirs.home, programFixture);
-      nonce = f.nonce;
-      canaries = f.canaries;
-      spawnEnv = f.env;
-      roots = JSON.parse(readFileSync(join(dirs.home, PROFILE_FILE), "utf8")).roots;
-      writeFileSync(
-        join(dirs.config, artifact.identifier, "device-registries.json"),
-        JSON.stringify({ version: 0, registries: f.registries }),
-      );
-    }
-    const launcherDir = launcherCheck ? join(root, "launcher") : undefined;
     let launcherBin: string | undefined;
-    if (launcherDir) {
-      mkdirSync(launcherDir);
-      const f = buildLauncherFixtures(
-        launcherDir,
-        dirs.home,
-        programFixture,
-        executionProgram,
-        executionManifest,
-      );
+    const fixtureEnv: Record<string, string> = {};
+    const name = suite === "setup" ? "setup" : fixture;
+    if (name && name !== "admission") {
+      const dir = join(root, name);
+      mkdirSync(dir);
+      const f = buildFixture(name, dir, dirs);
       nonce = f.nonce;
       canaries = f.canaries;
       launcherBin = f.bin;
@@ -470,261 +483,34 @@ async function runApp(
         join(dirs.config, artifact.identifier, "device-registries.json"),
         JSON.stringify({ version: 0, registries: f.registries }),
       );
-    }
-    const openDir = openCheck ? join(root, "open") : undefined;
-    if (openDir) {
-      mkdirSync(openDir);
-      const f = buildOpenFixtures(openDir, dirs.home, programFixture, executionProgram, executionManifest);
-      nonce = f.nonce;
-      roots = JSON.parse(readFileSync(join(dirs.home, PROFILE_FILE), "utf8")).roots;
-      writeFileSync(
-        join(dirs.config, artifact.identifier, "device-registries.json"),
-        JSON.stringify({ version: 0, registries: f.registries }),
-      );
-    }
-    const sessionsDir = reader ? join(root, "sessions") : undefined;
-    if (sessionsDir) {
-      mkdirSync(sessionsDir);
-      const f = buildSessionsFixtures(sessionsDir, dirs.home, appTools, sessionsReader, {
-        execution: executionProgram,
-        manifest: executionManifest,
-        opener: programFixture,
-      });
-      nonce = f.nonce;
-      canaries = f.canaries;
-      roots = JSON.parse(readFileSync(join(dirs.home, PROFILE_FILE), "utf8")).roots;
-      writeFileSync(
-        join(dirs.config, artifact.identifier, "device-registries.json"),
-        JSON.stringify({ version: 0, registries: f.registries }),
-      );
-    }
-    const usageDir = usage ? join(root, "usage") : undefined;
-    if (usageDir) {
-      mkdirSync(usageDir);
-      const f = buildUsageFixtures(
-        usageDir,
-        dirs.home,
-        appTools,
-        join(appToolsTarget, "debug"),
-        programFixture,
-      );
-      nonce = f.nonce;
-      canaries = f.canaries;
-      roots = JSON.parse(readFileSync(join(dirs.home, PROFILE_FILE), "utf8")).roots;
-      writeFileSync(
-        join(dirs.config, artifact.identifier, "device-registries.json"),
-        JSON.stringify({ version: 0, registries: f.registries }),
-      );
-    }
-    const transactionsDir = transactions ? join(root, "transactions") : undefined;
-    if (transactionsDir) {
-      mkdirSync(transactionsDir);
-      const f = buildTransactionsFixtures(transactionsDir, dirs.home, appTools, fixtureWriter);
-      nonce = f.nonce;
-      roots = JSON.parse(readFileSync(join(dirs.home, PROFILE_FILE), "utf8")).roots;
-      writeFileSync(
-        join(dirs.config, artifact.identifier, "device-registries.json"),
-        JSON.stringify({ version: 0, registries: f.registries }),
-      );
-    }
-    const saveDir = save ? join(root, "save") : undefined;
-    if (saveDir) {
-      mkdirSync(saveDir);
-      const f = buildSaveFixtures(saveDir, dirs.home, programFixture);
-      nonce = f.nonce;
-      canaries = f.canaries;
-      roots = JSON.parse(readFileSync(join(dirs.home, PROFILE_FILE), "utf8")).roots;
-      writeFileSync(
-        join(dirs.config, artifact.identifier, "device-registries.json"),
-        JSON.stringify({ version: 0, registries: f.registries }),
-      );
-    }
-    const claudeCodeDir = claudeCode ? join(root, "claude-code") : undefined;
-    if (claudeCodeDir) {
-      mkdirSync(claudeCodeDir);
-      const f = buildClaudeCodeFixtures(
-        claudeCodeDir,
-        dirs.home,
-        claudeCodeProgram,
-        claudeCodeManifest,
-        executionProgram,
-        executionManifest,
-      );
-      nonce = f.nonce;
-      canaries = f.canaries;
-      launcherBin = f.bin;
-      roots = JSON.parse(readFileSync(join(dirs.home, PROFILE_FILE), "utf8")).roots;
-      writeFileSync(
-        join(dirs.config, artifact.identifier, "device-registries.json"),
-        JSON.stringify({ version: 0, registries: f.registries }),
-      );
-    }
-    const setupDir = suite === "setup" ? join(root, "setup") : undefined;
-    if (setupDir) {
-      mkdirSync(setupDir);
-      const f = buildFirstRunFixtures(setupDir, dirs.home);
-      nonce = f.nonce;
-      launcherBin = f.bin;
-      roots = JSON.parse(readFileSync(join(dirs.home, PROFILE_FILE), "utf8")).roots;
-      writeFileSync(
-        join(dirs.config, artifact.identifier, "device-registries.json"),
-        JSON.stringify({ version: 0, registries: f.registries }),
-      );
-    }
-    const codexDir = codex ? join(root, "codex") : undefined;
-    if (codexDir) {
-      mkdirSync(codexDir);
-      const f = buildCodexFixtures(
-        codexDir,
-        dirs.home,
-        repoDir,
-        codexProgram,
-        codexManifest,
-        executionProgram,
-        executionManifest,
-      );
-      nonce = f.nonce;
-      canaries = f.canaries;
-      launcherBin = f.bin;
-      roots = JSON.parse(readFileSync(join(dirs.home, PROFILE_FILE), "utf8")).roots;
-      writeFileSync(
-        join(dirs.config, artifact.identifier, "device-registries.json"),
-        JSON.stringify({ version: 0, registries: f.registries }),
-      );
-    }
-    const claudeDesktopDir = claudeDesktop ? join(root, "claude-desktop") : undefined;
-    if (claudeDesktopDir) {
-      mkdirSync(claudeDesktopDir);
-      const f = buildClaudeDesktopFixtures(
-        claudeDesktopDir,
-        dirs.home,
-        claudeDesktopProgram,
-        claudeDesktopManifest,
-        executionProgram,
-        executionManifest,
-      );
-      nonce = f.nonce;
-      canaries = f.canaries;
-      launcherBin = f.bin;
-      roots = JSON.parse(readFileSync(join(dirs.home, PROFILE_FILE), "utf8")).roots;
-      writeFileSync(
-        join(dirs.config, artifact.identifier, "device-registries.json"),
-        JSON.stringify({ version: 0, registries: f.registries }),
-      );
-    }
-    const opencodeDir = opencode ? join(root, "opencode") : undefined;
-    if (opencodeDir) {
-      mkdirSync(opencodeDir);
-      const f = buildOpenCodeFixtures(
-        opencodeDir,
-        dirs.home,
-        dirs.config,
-        opencodeProgram,
-        opencodeManifest,
-        executionProgram,
-        executionManifest,
-      );
-      nonce = f.nonce;
-      canaries = f.canaries;
-      launcherBin = f.bin;
-      roots = JSON.parse(readFileSync(join(dirs.home, PROFILE_FILE), "utf8")).roots;
-      writeFileSync(
-        join(dirs.config, artifact.identifier, "device-registries.json"),
-        JSON.stringify({ version: 0, registries: f.registries }),
-      );
-    }
-    const ompDir = omp ? join(root, "omp") : undefined;
-    if (ompDir) {
-      mkdirSync(ompDir);
-      const f = buildOmpFixtures(
-        ompDir,
-        dirs.home,
-        ompProgram,
-        ompManifest,
-        executionProgram,
-        executionManifest,
-      );
-      nonce = f.nonce;
-      canaries = f.canaries;
-      launcherBin = f.bin;
-      roots = JSON.parse(readFileSync(join(dirs.home, PROFILE_FILE), "utf8")).roots;
-      writeFileSync(
-        join(dirs.config, artifact.identifier, "device-registries.json"),
-        JSON.stringify({ version: 0, registries: f.registries }),
-      );
-    }
-    const grokDir = grok ? join(root, "grok") : undefined;
-    if (grokDir) {
-      mkdirSync(grokDir);
-      const f = buildGrokFixtures(
-        grokDir,
-        dirs.home,
-        grokProgram,
-        grokManifest,
-        executionProgram,
-        executionManifest,
-      );
-      nonce = f.nonce;
-      canaries = f.canaries;
-      launcherBin = f.bin;
-      roots = JSON.parse(readFileSync(join(dirs.home, PROFILE_FILE), "utf8")).roots;
-      writeFileSync(
-        join(dirs.config, artifact.identifier, "device-registries.json"),
-        JSON.stringify({ version: 0, registries: f.registries }),
-      );
-    }
-    const hermesDir = hermes ? join(root, "hermes") : undefined;
-    if (hermesDir) {
-      mkdirSync(hermesDir);
-      const f = buildHermesFixtures(
-        hermesDir,
-        dirs.home,
-        hermesProgram,
-        hermesManifest,
-        executionProgram,
-        executionManifest,
-      );
-      nonce = f.nonce;
-      canaries = f.canaries;
-      launcherBin = f.bin;
-      roots = JSON.parse(readFileSync(join(dirs.home, PROFILE_FILE), "utf8")).roots;
-      writeFileSync(
-        join(dirs.config, artifact.identifier, "device-registries.json"),
-        JSON.stringify({ version: 0, registries: f.registries }),
-      );
-    }
-    const piDir = pi ? join(root, "pi") : undefined;
-    if (piDir) {
-      mkdirSync(piDir);
-      const f = buildPiFixtures(piDir, dirs.home, piProgram, piManifest, executionProgram, executionManifest);
-      nonce = f.nonce;
-      canaries = f.canaries;
-      launcherBin = f.bin;
-      roots = JSON.parse(readFileSync(join(dirs.home, PROFILE_FILE), "utf8")).roots;
-      writeFileSync(
-        join(dirs.config, artifact.identifier, "device-registries.json"),
-        JSON.stringify({ version: 0, registries: f.registries }),
-      );
-    }
-    if (curated) {
+      if (name !== "setup") fixtureEnv[`PLUXY_APP_TEST_${name.toUpperCase().replaceAll("-", "_")}`] = dir;
+      Object.assign(fixtureEnv, f.env);
+      if (name === "launcher") fixtureEnv.PLUXY_APP_TEST_PROBE = probe;
+      if (name === "open") fixtureEnv.PLUXY_APP_TEST_OPENERS = join(dir, "bin");
+      if (name === "sessions") fixtureEnv.PLUXY_APP_TEST_OPENERS = join(dir, "opener", "bin");
+    } else if (device || fixture === "admission") {
+      const curated = join(root, "curated");
       mkdirSync(curated);
       if (device) mkdirSync(device);
       const a = buildAdmissionFixtures(curated, dirs.home);
       nonce = a.nonce;
       roots = JSON.parse(readFileSync(join(dirs.home, PROFILE_FILE), "utf8")).roots;
-      const registries = admission
-        ? a.registries
-        : [
-            ...(buildDeviceFixtures(device as string) as { registries: object[] }).registries,
-            ...a.registries.filter((r) => r.name === "curated"),
-          ];
+      const registries = device
+        ? [...buildDeviceFixtures(device).registries, ...a.registries.filter((r) => r.name === "curated")]
+        : a.registries;
+      if (device) {
+        fixtureEnv.PLUXY_APP_TEST_DEVICE = device;
+        fixtureEnv.PLUXY_APP_TEST_CURATED = curated;
+      } else {
+        fixtureEnv.PLUXY_APP_TEST_ADMISSION = curated;
+      }
       writeFileSync(
         join(dirs.config, artifact.identifier, "device-registries.json"),
         JSON.stringify({ version: 0, registries }),
       );
     } else if (rotation.restart) {
       nonce = JSON.parse(readFileSync(join(dirs.home, MARKER_FILE), "utf8")).nonce;
-    } else if (!fixture && !setupDir) {
+    } else {
       try {
         nonce = /^nonce=([0-9a-f]{64})$/m.exec(run(probe, ["trust-marker", dirs.home], app))?.[1] ?? "";
         if (!nonce) throw new Error("it printed no nonce");
@@ -769,34 +555,14 @@ async function runApp(
       PLUXY_APP_TEST_BROWSER_LOG: browserLog,
       PLUXY_APP_TEST_STATE: join(root, "state.json"),
       PLUXY_APP_TEST_TRAY_HOLD: join(root, "tray-hold"),
-      ...(device ? { PLUXY_APP_TEST_DEVICE: device, PLUXY_APP_TEST_CURATED: curated as string } : {}),
       ...(access ? { PLUXY_APP_TEST_ACCESS: access, PLUXY_APP_TEST_ACCESS_HOLD: join(access, "hold") } : {}),
-      ...(admission ? { PLUXY_APP_TEST_ADMISSION: curated as string } : {}),
-      ...(programDir ? { PLUXY_APP_TEST_PROGRAM: programDir, PLUXY_TEST_PROGRAM_CANARY: randomUUID() } : {}),
-      ...(routingDir ? { PLUXY_APP_TEST_ROUTING: routingDir } : {}),
-      ...(vaultDir ? { PLUXY_APP_TEST_VAULT: vaultDir } : {}),
-      ...(spawnDir ? { PLUXY_APP_TEST_SPAWN: spawnDir, ...spawnEnv } : {}),
-      ...(launcherDir ? { PLUXY_APP_TEST_LAUNCHER: launcherDir, PLUXY_APP_TEST_PROBE: probe } : {}),
-      ...(openDir ? { PLUXY_APP_TEST_OPEN: openDir, PLUXY_APP_TEST_OPENERS: join(openDir, "bin") } : {}),
-      ...(sessionsDir
-        ? { PLUXY_APP_TEST_SESSIONS: sessionsDir, PLUXY_APP_TEST_OPENERS: join(sessionsDir, "opener", "bin") }
-        : {}),
-      ...(transactionsDir ? { PLUXY_APP_TEST_TRANSACTIONS: transactionsDir } : {}),
-      ...(claudeCodeDir ? { PLUXY_APP_TEST_CLAUDE_CODE: claudeCodeDir } : {}),
-      ...(codexDir ? { PLUXY_APP_TEST_CODEX: codexDir } : {}),
-      ...(claudeDesktopDir ? { PLUXY_APP_TEST_CLAUDE_DESKTOP: claudeDesktopDir } : {}),
-      ...(opencodeDir ? { PLUXY_APP_TEST_OPENCODE: opencodeDir } : {}),
-      ...(ompDir ? { PLUXY_APP_TEST_OMP: ompDir } : {}),
-      ...(grokDir ? { PLUXY_APP_TEST_GROK: grokDir } : {}),
-      ...(hermesDir ? { PLUXY_APP_TEST_HERMES: hermesDir } : {}),
-      ...(piDir ? { PLUXY_APP_TEST_PI: piDir } : {}),
-      ...(usageDir ? { PLUXY_APP_TEST_USAGE: usageDir } : {}),
-      ...(saveDir ? { PLUXY_APP_TEST_SAVE: saveDir } : {}),
+      ...fixtureEnv,
+      ...(fixture === "program" ? { PLUXY_TEST_PROGRAM_CANARY: randomUUID() } : {}),
       ...(startup ? { PLUXY_APP_TEST_STARTUP_SUITE: artifact.identifier } : {}),
       ...(noTray ? { PLUXY_APP_TEST_NO_TRAY: "1" } : {}),
       ...(key ? { PLUXY_APP_TEST_KEY_FILE: keyFile } : {}),
       ...shots,
-      ...(setupDir && shots[SHOT_FILE] ? { PLUXY_APP_TEST_SETUP_SHOT: shots[SHOT_FILE] } : {}),
+      ...(suite === "setup" && shots[SHOT_FILE] ? { PLUXY_APP_TEST_SETUP_SHOT: shots[SHOT_FILE] } : {}),
       PLUXY_APP_TEST_ROTATED_FILE: rotatedFile,
       ...(rotation.coreConfig ? { PLUXY_APP_TEST_CORE_CONFIG: rotation.coreConfig } : {}),
       ...(rotation.restart ? { PLUXY_APP_TEST_ROTATION_RESTART: "1" } : {}),
@@ -863,11 +629,11 @@ async function runApp(
       }
       if (canaries.some((canary) => line.includes(canary))) {
         problems.push(
-          reader
+          fixture === "sessions"
             ? "the session reader check's canary appeared on stdout/stderr"
-            : usage
+            : fixture === "usage"
               ? "the usage check's Codex, Claude Code, Oh My Pi, Pi or OpenCode canary appeared on stdout/stderr"
-              : save
+              : fixture === "save"
                 ? "the save-file check's content appeared on stdout/stderr"
                 : "the vault or spawn check's key or a canary appeared on stdout/stderr",
         );
@@ -932,7 +698,7 @@ async function runApp(
     for (const stream of [proc.stdout, proc.stderr]) createInterface({ input: stream }).on("line", onLine);
     let stopping: Promise<void> | undefined;
     const code = await new Promise<number | null>((resolve) => {
-      const limit = usage ? USAGE_TIMEOUT : TIMEOUT;
+      const limit = fixture === "usage" ? USAGE_TIMEOUT : TIMEOUT;
       const timer = setTimeout(() => {
         problems.push(`the app did not finish within ${limit / 1000}s`);
         stopping = stopSession(pid);
@@ -960,8 +726,8 @@ async function runApp(
       !output.some((line) => rotated.some((k) => line.includes(k))),
       "a management key from the rotation check appeared on stdout/stderr",
     );
-    const keysDir = vaultDir ?? spawnDir;
-    const clientKeysFile = keysDir ? join(keysDir, "client-keys") : undefined;
+    const clientKeysFile =
+      fixture === "vault" || fixture === "spawn" ? join(root, fixture, "client-keys") : undefined;
     const clientKeys =
       clientKeysFile && existsSync(clientKeysFile)
         ? readFileSync(clientKeysFile, "utf8")
@@ -1016,11 +782,11 @@ async function runApp(
       return problems;
     }
 
-    if (program) {
+    const failure = steps.get("failed")?.error ?? "no report";
+    if (fixture === "program") {
       const p = steps.get("program") as
         | { passed?: boolean; program?: string; quit_pids?: number[] }
         | undefined;
-      const failure = (steps.get("failed") as { error?: string } | undefined)?.error ?? "no report";
       check(p?.passed === true, `the program host check did not complete: ${failure}`);
       const w = steps.get("swap") as typeof p;
       check(w?.passed === true, `the swap check did not complete: ${failure}`);
@@ -1044,11 +810,10 @@ async function runApp(
       return problems;
     }
 
-    if (routing) {
-      const r = steps.get("routing") as { passed?: boolean } | undefined;
-      const failure = (steps.get("failed") as { error?: string } | undefined)?.error ?? "no report";
+    if (fixture === "routing") {
+      const r = steps.get("routing");
       check(r?.passed === true, `the routing check did not complete: ${failure}`);
-      const j = steps.get("jobs") as { passed?: boolean } | undefined;
+      const j = steps.get("jobs");
       check(j?.passed === true, `the jobs check did not complete: ${failure}`);
       if (problems.length > 0) console.log(`${mode}: the app's last lines:\n  ${log.join("\n  ")}`);
       console.log(`${mode} routing ${JSON.stringify(r ?? {})}`);
@@ -1057,14 +822,13 @@ async function runApp(
       return problems;
     }
 
-    if (spawnDir) {
-      const r = steps.get("spawn") as { passed?: boolean } | undefined;
-      const failure = (steps.get("failed") as { error?: string } | undefined)?.error ?? "no report";
+    if (fixture === "spawn") {
+      const r = steps.get("spawn");
       check(r?.passed === true, `the spawn check did not complete: ${failure}`);
-      const k = steps.get("spawn_keys") as { passed?: boolean } | undefined;
+      const k = steps.get("spawn_keys");
       check(k?.passed === true, `the launch client-key check did not complete: ${failure}`);
       await Bun.sleep(1000);
-      const known = readKnown(spawnDir);
+      const known = readKnown(join(root, fixture));
       if (r?.passed === true) {
         check(known.detached.length > 0, "the spawn check named no detached agent to watch");
         check(known.managed.length > 0, "the spawn check named no managed runtime to watch");
@@ -1080,12 +844,11 @@ async function runApp(
       return problems;
     }
 
-    if (launcherDir) {
-      const r = steps.get("launcher") as { passed?: boolean } | undefined;
-      const failure = (steps.get("failed") as { error?: string } | undefined)?.error ?? "no report";
+    if (fixture === "launcher") {
+      const r = steps.get("launcher");
       check(r?.passed === true, `the launcher check did not complete: ${failure}`);
       await Bun.sleep(1000);
-      const known = readKnown(launcherDir);
+      const known = readKnown(join(root, fixture));
       if (r?.passed === true) {
         check(known.detached.length > 0, "the launcher check named no launched agent to watch");
         for (const k of known.detached)
@@ -1097,39 +860,8 @@ async function runApp(
       return problems;
     }
 
-    if (openDir) {
-      const r = steps.get("open") as { passed?: boolean } | undefined;
-      const failure = (steps.get("failed") as { error?: string } | undefined)?.error ?? "no report";
-      check(r?.passed === true, `the open check did not complete: ${failure}`);
-      if (problems.length > 0) console.log(`${mode}: the app's last lines:\n  ${log.join("\n  ")}`);
-      console.log(`${mode} open ${JSON.stringify(r ?? {})}`);
-      console.log(`${mode}: open ${problems.length === 0 ? "ok" : "FAILED"}`);
-      return problems;
-    }
-
-    if (claudeCode) {
-      const r = steps.get("claude_code") as { passed?: boolean } | undefined;
-      const failure = (steps.get("failed") as { error?: string } | undefined)?.error ?? "no report";
-      check(r?.passed === true, `the Claude Code check did not complete: ${failure}`);
-      if (problems.length > 0) console.log(`${mode}: the app's last lines:\n  ${log.join("\n  ")}`);
-      console.log(`${mode} claude-code ${JSON.stringify(r ?? {})}`);
-      console.log(`${mode}: claude-code ${problems.length === 0 ? "ok" : "FAILED"}`);
-      return problems;
-    }
-
-    if (codex) {
-      const r = steps.get("codex") as { passed?: boolean } | undefined;
-      const failure = (steps.get("failed") as { error?: string } | undefined)?.error ?? "no report";
-      check(r?.passed === true, `the Codex check did not complete: ${failure}`);
-      if (problems.length > 0) console.log(`${mode}: the app's last lines:\n  ${log.join("\n  ")}`);
-      console.log(`${mode} codex ${JSON.stringify(r ?? {})}`);
-      console.log(`${mode}: codex ${problems.length === 0 ? "ok" : "FAILED"}`);
-      return problems;
-    }
-
-    if (claudeDesktop) {
-      const r = steps.get("claude_desktop") as { passed?: boolean } | undefined;
-      const failure = (steps.get("failed") as { error?: string } | undefined)?.error ?? "no report";
+    if (fixture === "claude-desktop") {
+      const r = steps.get("claude_desktop");
       check(r?.passed === true, `the Claude Desktop check did not complete: ${failure}`);
       const cfg = JSON.parse(
         readFileSync(join(dirs.data, artifact.identifier, "core", "config.json"), "utf8"),
@@ -1148,69 +880,8 @@ async function runApp(
       return problems;
     }
 
-    if (opencode) {
-      const r = steps.get("opencode") as { passed?: boolean } | undefined;
-      const failure = (steps.get("failed") as { error?: string } | undefined)?.error ?? "no report";
-      check(r?.passed === true, `the OpenCode check did not complete: ${failure}`);
-      if (problems.length > 0) console.log(`${mode}: the app's last lines:\n  ${log.join("\n  ")}`);
-      console.log(`${mode} opencode ${JSON.stringify(r ?? {})}`);
-      console.log(`${mode}: opencode ${problems.length === 0 ? "ok" : "FAILED"}`);
-      return problems;
-    }
-
-    if (omp) {
-      const r = steps.get("omp") as { passed?: boolean } | undefined;
-      const failure = (steps.get("failed") as { error?: string } | undefined)?.error ?? "no report";
-      check(r?.passed === true, `the Oh My Pi check did not complete: ${failure}`);
-      if (problems.length > 0) console.log(`${mode}: the app's last lines:\n  ${log.join("\n  ")}`);
-      console.log(`${mode} omp ${JSON.stringify(r ?? {})}`);
-      console.log(`${mode}: omp ${problems.length === 0 ? "ok" : "FAILED"}`);
-      return problems;
-    }
-
-    if (grok) {
-      const r = steps.get("grok") as { passed?: boolean } | undefined;
-      const failure = (steps.get("failed") as { error?: string } | undefined)?.error ?? "no report";
-      check(r?.passed === true, `the Grok Build check did not complete: ${failure}`);
-      if (problems.length > 0) console.log(`${mode}: the app's last lines:\n  ${log.join("\n  ")}`);
-      console.log(`${mode} grok ${JSON.stringify(r ?? {})}`);
-      console.log(`${mode}: grok ${problems.length === 0 ? "ok" : "FAILED"}`);
-      return problems;
-    }
-
-    if (hermes) {
-      const r = steps.get("hermes") as { passed?: boolean } | undefined;
-      const failure = (steps.get("failed") as { error?: string } | undefined)?.error ?? "no report";
-      check(r?.passed === true, `the Hermes Agent check did not complete: ${failure}`);
-      if (problems.length > 0) console.log(`${mode}: the app's last lines:\n  ${log.join("\n  ")}`);
-      console.log(`${mode} hermes ${JSON.stringify(r ?? {})}`);
-      console.log(`${mode}: hermes ${problems.length === 0 ? "ok" : "FAILED"}`);
-      return problems;
-    }
-
-    if (pi) {
-      const r = steps.get("pi") as { passed?: boolean } | undefined;
-      const failure = (steps.get("failed") as { error?: string } | undefined)?.error ?? "no report";
-      check(r?.passed === true, `the Pi check did not complete: ${failure}`);
-      if (problems.length > 0) console.log(`${mode}: the app's last lines:\n  ${log.join("\n  ")}`);
-      console.log(`${mode} pi ${JSON.stringify(r ?? {})}`);
-      console.log(`${mode}: pi ${problems.length === 0 ? "ok" : "FAILED"}`);
-      return problems;
-    }
-
-    if (transactions) {
-      const r = steps.get("transactions") as { passed?: boolean } | undefined;
-      const failure = (steps.get("failed") as { error?: string } | undefined)?.error ?? "no report";
-      check(r?.passed === true, `the transaction library check did not complete: ${failure}`);
-      if (problems.length > 0) console.log(`${mode}: the app's last lines:\n  ${log.join("\n  ")}`);
-      console.log(`${mode} transactions ${JSON.stringify(r ?? {})}`);
-      console.log(`${mode}: transactions ${problems.length === 0 ? "ok" : "FAILED"}`);
-      return problems;
-    }
-
-    if (save) {
-      const r = steps.get("save") as { passed?: boolean } | undefined;
-      const failure = (steps.get("failed") as { error?: string } | undefined)?.error ?? "no report";
+    if (fixture === "save") {
+      const r = steps.get("save");
       const passed = (steps.get("save_progress") as { passed?: string[] } | undefined)?.passed ?? [];
       check(
         r?.passed === true,
@@ -1222,37 +893,38 @@ async function runApp(
       return problems;
     }
 
-    if (usage) {
-      const r = steps.get("usage") as { passed?: boolean } | undefined;
-      const failure = (steps.get("failed") as { error?: string } | undefined)?.error ?? "no report";
-      check(r?.passed === true, `the usage hub check did not complete: ${failure}`);
-      if (problems.length > 0) console.log(`${mode}: the app's last lines:\n  ${log.join("\n  ")}`);
-      console.log(`${mode} usage ${JSON.stringify(r ?? {})}`);
-      console.log(`${mode}: usage ${problems.length === 0 ? "ok" : "FAILED"}`);
-      return problems;
-    }
-
-    if (reader) {
-      const r = steps.get("sessions") as { passed?: boolean } | undefined;
-      const failure = (steps.get("failed") as { error?: string } | undefined)?.error ?? "no report";
-      check(r?.passed === true, `the session reader check did not complete: ${failure}`);
-      if (problems.length > 0) console.log(`${mode}: the app's last lines:\n  ${log.join("\n  ")}`);
-      console.log(`${mode} sessions ${JSON.stringify(r ?? {})}`);
-      console.log(`${mode}: sessions ${problems.length === 0 ? "ok" : "FAILED"}`);
-      return problems;
-    }
-
-    if (vault) {
-      const r = steps.get("vault") as { passed?: boolean } | undefined;
-      const failure = (steps.get("failed") as { error?: string } | undefined)?.error ?? "no report";
+    if (fixture === "vault") {
+      const r = steps.get("vault");
       check(r?.passed === true, `the vault check did not complete: ${failure}`);
-      const c = steps.get("client_keys") as { passed?: boolean } | undefined;
+      const c = steps.get("client_keys");
       check(c?.passed === true, `the client-key check did not complete: ${failure}`);
       check(clientKeys.length === 2, `the client-key check noted ${clientKeys.length} keys, not 2`);
       if (problems.length > 0) console.log(`${mode}: the app's last lines:\n  ${log.join("\n  ")}`);
       console.log(`${mode} vault ${JSON.stringify(r ?? {})}`);
       console.log(`${mode} client keys ${JSON.stringify(c ?? {})}`);
       console.log(`${mode}: vault ${problems.length === 0 ? "ok" : "FAILED"}`);
+      return problems;
+    }
+
+    if (fixture && fixture !== "admission") {
+      const checks: Record<typeof fixture, string> = {
+        sessions: "session reader",
+        transactions: "transaction library",
+        usage: "usage hub",
+        "claude-code": "Claude Code",
+        open: "open",
+        codex: "Codex",
+        opencode: "OpenCode",
+        omp: "Oh My Pi",
+        grok: "Grok Build",
+        hermes: "Hermes Agent",
+        pi: "Pi",
+      };
+      const report = steps.get(fixture.replaceAll("-", "_"));
+      check(report?.passed === true, `the ${checks[fixture]} check did not complete: ${failure}`);
+      if (problems.length > 0) console.log(`${mode}: the app's last lines:\n  ${log.join("\n  ")}`);
+      console.log(`${mode} ${fixture} ${JSON.stringify(report ?? {})}`);
+      console.log(`${mode}: ${fixture} ${problems.length === 0 ? "ok" : "FAILED"}`);
       return problems;
     }
 
@@ -1281,7 +953,7 @@ async function runApp(
       }
     };
 
-    if (admission) {
+    if (fixture === "admission") {
       checkGate();
       const a = steps.get("admission");
       check(a?.passed === true, "the native admission check did not complete");
@@ -1483,7 +1155,6 @@ async function runApp(
       const d = steps.get("device") as
         | { passed?: boolean; v2_label?: string; digests?: Record<string, string>; normal_build?: string }
         | undefined;
-      const failure = (steps.get("failed") as { error?: string } | undefined)?.error ?? "no report";
       check(d?.passed === true, `the device catalog check did not complete: ${failure}`);
       check(
         d?.normal_build === "unverified",
@@ -1533,8 +1204,7 @@ async function runApp(
     clearInterval(offlineWatch);
     clearInterval(localKeyWatch);
     feed?.stop();
-    if (spawnCheck) cleanKnown(join(root, "spawn"));
-    if (launcherCheck) cleanKnown(join(root, "launcher"));
+    if (fixture === "spawn" || fixture === "launcher") cleanKnown(join(root, fixture));
     if (!rotation.root)
       await removeRun(root).catch((e) => problems.push(`the run folder ${root} was not removed: ${e}`));
   }
@@ -2016,100 +1686,39 @@ async function main(): Promise<number> {
       if (runsSession("core steps")) {
         const sentinel = await startSentinel(join(prepared, "sentinel"), join(releases, "core-1.0.0"));
         try {
-          const c = await runApp(
-            "managed",
-            trusted,
-            updaterKey,
-            { mode: "managed", core_source: source.index },
-            undefined,
-            false,
-            false,
-            undefined,
-            undefined,
-            {},
-            { core: source },
-          );
+          const c = await runApp(trusted, updaterKey, { kind: "core", source });
           c.push(...(await sentinelProblems(sentinel, console.log)));
           problems.push(...c.map((x) => `managed, core steps: ${x}`));
         } finally {
           await stopSentinel(sentinel);
         }
       }
-      const adopted = { mode: "managed", core_path: core };
-      const managed = { mode: "managed", core_source: source.index };
+      const adopted: Adopted = { mode: "managed", core_path: core };
       const release: Release = { from: source, version: "2.0.0" };
       const p: string[] = [];
       if (runsSession("managed"))
-        p.push(
-          ...(await runApp(
-            "managed",
-            dev("managed"),
-            updaterKey,
-            managed,
-            undefined,
-            false,
-            false,
-            undefined,
-            undefined,
-            {},
-            { release },
-          )),
-        );
+        p.push(...(await runApp(dev("managed"), updaterKey, { kind: "managed", release })));
       if (runsSession("startup")) {
-        p.push(...(await runApp("managed", dev("managed"), updaterKey, adopted, undefined, true)));
-        p.push(...(await runApp("managed", dev("managed"), updaterKey, adopted, undefined, true, true)));
+        for (const noTray of [false, true])
+          p.push(
+            ...(await runApp(dev("managed"), updaterKey, { kind: "startup", connection: adopted, noTray })),
+          );
       }
       for (const fixture of managedFixtures) {
         if (!runsSession(fixture)) continue;
-        p.push(
-          ...(await runApp(
-            "managed",
-            trusted,
-            updaterKey,
-            managed,
-            undefined,
-            false,
-            false,
-            undefined,
-            undefined,
-            {},
-            { fixture, release },
-          )),
-        );
+        p.push(...(await runApp(trusted, updaterKey, { kind: "managed", release, fixture })));
       }
       for (const suite of ["window", "window-no-tray", "privacy", "access"] as const)
         if (runsSession(suite))
-          p.push(
-            ...(await runApp(
-              "managed",
-              dev("managed"),
-              updaterKey,
-              managed,
-              undefined,
-              false,
-              suite === "window-no-tray",
-              undefined,
-              suite,
-              {},
-              { release },
-            )),
-          );
+          p.push(...(await runApp(dev("managed"), updaterKey, { kind: "suite", release, suite })));
       if (runsSession("setup")) {
         const firstRun = firstRunSource(join(prepared, "first-run"), join(prepared, "testext"));
         p.push(
-          ...(await runApp(
-            "managed",
-            trusted,
-            updaterKey,
-            { mode: "managed", core_source: firstRun.index },
-            undefined,
-            false,
-            false,
-            undefined,
-            "setup",
-            {},
-            { release: { from: firstRun, version: "2.0.0" } },
-          )),
+          ...(await runApp(trusted, updaterKey, {
+            kind: "suite",
+            suite: "setup",
+            release: { from: firstRun, version: "2.0.0" },
+          })),
         );
       }
       problems.push(...p.map((x) => `managed: ${x}`));
@@ -2174,19 +1783,10 @@ func main() {
           `#!/bin/sh\nif [ "$1" != init ] && [ "$1" != service ] && [ ! -e '${early}.ran' ]; then\n  : > '${early}.ran'\n  exec '${standIn}' "$@"\nfi\nexec '${core}' "$@"\n`,
           { mode: 0o755 },
         );
-        const e = await runApp(
-          "managed",
-          dev("managed"),
-          updaterKey,
-          { mode: "managed", core_path: early },
-          undefined,
-          false,
-          false,
-          undefined,
-          undefined,
-          {},
-          { earlyExit: true },
-        );
+        const e = await runApp(dev("managed"), updaterKey, {
+          kind: "early-exit",
+          connection: { mode: "managed", core_path: early },
+        });
         problems.push(...e.map((x) => `managed, early exit: ${x}`));
       }
 
@@ -2255,27 +1855,17 @@ func main() {
       try {
         const conn = { mode, url: c.base, key: c.key, ...(c.ca ? { ca_file: c.ca } : {}) };
         const rotation = { coreConfig: c.config, root: kept };
-        const p = await runApp(
-          mode,
-          dev(mode),
-          updaterKey,
-          conn,
-          c.base,
-          false,
-          false,
-          c.key,
-          undefined,
-          rotation,
-        );
+        const p = await runApp(dev(mode), updaterKey, { kind: "connect", connection: conn, rotation });
         if (mode === "local")
           p.push(
-            ...(await runApp(mode, dev(mode), updaterKey, conn, c.base, false, false, undefined, undefined, {
-              ...rotation,
-              restart: true,
+            ...(await runApp(dev(mode), updaterKey, {
+              kind: "connect",
+              connection: conn,
+              rotation: { ...rotation, restart: true },
             })),
           );
         const current = { ...conn, key: lastRotatedKey(kept) };
-        p.push(...(await runApp(mode, dev(mode), updaterKey, current, c.base, true)));
+        p.push(...(await runApp(dev(mode), updaterKey, { kind: "startup", connection: current })));
         if ((await managementStatus(c.base, current.key, c.ca)) !== 200)
           p.push("the core stopped when the app quit");
         problems.push(...p.map((x) => `${mode}: ${x}`));
@@ -2334,21 +1924,11 @@ func main() {
         };
         const c = await startCore(false);
         try {
-          const conn = { mode: "local", url: c.base, key: c.key };
-          const p = await runApp(
-            "local",
-            packaged,
-            updaterKey,
-            conn,
-            c.base,
-            false,
-            false,
-            c.key,
-            undefined,
-            {
-              coreConfig: c.config,
-            },
-          );
+          const p = await runApp(packaged, updaterKey, {
+            kind: "connect",
+            connection: { mode: "local", url: c.base, key: c.key },
+            rotation: { coreConfig: c.config },
+          });
           if ((await managementStatus(c.base, "")) !== 401) p.push("the core stopped when the app quit");
           problems.push(...p.map((x) => `packaged: ${x}`));
         } finally {

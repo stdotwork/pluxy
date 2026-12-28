@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io/fs"
 	"maps"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -1723,7 +1724,7 @@ func TestSetupPools(t *testing.T) {
 	key := &protocol.Credential{Kind: protocol.CredentialAPIKey}
 	accounts := []route.Account{
 		{ID: "claude-key", Extension: "pluxy/claude", Credential: key},
-		{ID: "codex-b", Extension: "pluxy/codex", Kind: "oauth", Priority: 0},
+		{ID: "codex-b", Extension: "pluxy/codex", Kind: "oauth", Priority: math.MinInt},
 		{ID: "claude-a", Extension: "pluxy/claude", Kind: "oauth", Priority: 1},
 		{ID: "codex-a", Extension: "pluxy/codex", Kind: "oauth", Priority: 5},
 		{ID: "claude-b", Extension: "pluxy/claude", Credential: oauth},

@@ -71,6 +71,9 @@ func TestParseRefuses(t *testing.T) {
 		"null default":        `{"type": "object", "properties": {"a": {"type": "string", "default": null}}}`,
 		"default off enum":    `{"type": "object", "properties": {"a": {"type": "string", "enum": ["x"], "default": "y"}}}`,
 		"min above max":       `{"type": "object", "properties": {"a": {"type": "number", "minimum": 3, "maximum": 1}}}`,
+		"decimal bounds":      `{"type":"object","properties":{"a":{"type":"number","minimum":0.100000000000000001,"maximum":0.1}}}`,
+		"overflowing bound":   `{"type":"object","properties":{"a":{"type":"number","minimum":1e400}}}`,
+		"excessive exponent":  `{"type":"object","properties":{"a":{"type":"number","maximum":1e-9999999999999999999999}}}`,
 		"duplicate enum":      `{"type": "object", "properties": {"a": {"type": "string", "enum": ["x", "x"]}}}`,
 	} {
 		if _, err := Parse(json.RawMessage(text)); err == nil {
@@ -486,6 +489,42 @@ func TestNumbersAreCheckedWithoutRounding(t *testing.T) {
 			t.Errorf("%s refused: %v", change, err)
 		}
 	}
+}
+
+func TestDecimalBoundsAreInclusive(t *testing.T) {
+	s := mustParse(t, `{"type":"object","properties":{"n":{"type":"number","minimum":0.1,"maximum":0.3}}}`)
+	for _, change := range []string{`{"n":0.1}`, `{"n":0.3}`} {
+		if _, err := s.Merge(Stored{}, values(t, change)); err != nil {
+			t.Errorf("%s refused: %v", change, err)
+		}
+	}
+	for _, change := range []string{`{"n":0.099999999999999999}`, `{"n":0.300000000000000001}`} {
+		if _, err := s.Merge(Stored{}, values(t, change)); err == nil {
+			t.Errorf("%s accepted", change)
+		}
+	}
+	precise := mustParse(t, `{"type":"object","properties":{"n":{"type":"number","maximum":0.300000000000000001}}}`)
+	if _, err := precise.Merge(Stored{}, values(t, `{"n":0.31}`)); err == nil || !strings.Contains(err.Error(), "0.300000000000000001") {
+		t.Errorf("error %v, want the declared maximum", err)
+	}
+	mustParse(t, `{"type":"object","properties":{"n":{"type":"number","minimum":0.1,"default":0.1}}}`)
+}
+
+func TestLongDecimalBoundsKeepTheSettingsLimits(t *testing.T) {
+	minimum := "0.1" + strings.Repeat("0", 98)
+	maximum := "3" + strings.Repeat("0", 4096) + "e-4097"
+	s := mustParse(t, fmt.Sprintf(`{"type":"object","properties":{"n":{"type":"number","minimum":%s,"maximum":%s,"default":0.2}}}`, minimum, maximum))
+	for _, n := range []string{"0.1", "0.3"} {
+		if _, err := s.Merge(Stored{}, Values{"n": json.RawMessage(n)}); err != nil {
+			t.Errorf("%s refused: %v", n, err)
+		}
+	}
+	for _, n := range []string{minimum, "0.099999999999999999", "0.300000000000000001"} {
+		if _, err := s.Merge(Stored{}, Values{"n": json.RawMessage(n)}); err == nil {
+			t.Errorf("%s accepted", n)
+		}
+	}
+	mustParse(t, fmt.Sprintf(`{"type":"object","properties":{"n":{"type":"number","minimum":-3.1%sE+1,"maximum":-0.1,"default":-31}}}`, strings.Repeat("0", 100)))
 }
 
 func TestProgramGetsSecretsAndDefaults(t *testing.T) {

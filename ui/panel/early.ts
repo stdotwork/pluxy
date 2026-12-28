@@ -28,20 +28,30 @@ function heldKey(): string | null {
   }
 }
 
-export function readEarly(hash: string, key: string | null, now: number, ask: typeof fetch): EarlyReplies {
-  const replies = new Map<string, Promise<Response>>();
+export function readEarly(
+  hash: string,
+  key: string | null,
+  now: number,
+  ask: (url: string, options: RequestInit) => Promise<Response>,
+): EarlyReplies {
+  const replies: EarlyReplies["replies"] = new Map();
   if (!key) return { key: "", at: now, replies };
   for (const path of HOME.test(hash) ? homeReads(now) : everyPageReads) {
+    const drop = () => replies.delete(path);
     const reply = ask(API + path, {
       headers: { Authorization: `Bearer ${key}`, "X-Pluxy-Client": "panel" },
       credentials: "omit",
       cache: "no-store",
       redirect: "error",
       referrerPolicy: "no-referrer",
+    }).then((response) => {
+      if (!response.ok) drop();
+      const text = response.text();
+      text.catch(drop);
+      return { ok: response.ok, status: response.status, headers: response.headers, text: () => text };
     });
     replies.set(path, reply);
-    const drop = () => replies.delete(path);
-    reply.then((r) => r.ok || drop(), drop);
+    reply.catch(drop);
   }
   return { key, at: now, replies };
 }

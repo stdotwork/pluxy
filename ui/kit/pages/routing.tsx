@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { problem, runningExtensions } from "../api";
+import { type Account, problem, runningExtensions } from "../api";
 import type { Reply } from "../host";
 import { splitHash } from "../nav";
 import {
@@ -195,7 +195,7 @@ export function RoutingPage() {
   const failed = (title: string, why: string) =>
     toasts?.show({ kind: "note", tone: "bad", title, body: p.text(why, identities) });
   const queue = useRef<Promise<unknown>>(Promise.resolve());
-  const saved = (work: () => Promise<boolean>): Promise<boolean> => {
+  const saved = <T,>(work: () => Promise<T>): Promise<T> => {
     setSaving((n) => n + 1);
     const done = queue.current.then(work).finally(() => {
       setSaving((n) => n - 1);
@@ -248,22 +248,26 @@ export function RoutingPage() {
       if (why !== undefined) failed(t("notMoved"), why);
       return why === undefined;
     });
-  const setRule = (id: string, rule: UseRule) =>
+  const setRule = (account: Account, rule: UseRule) =>
     saved(async () => {
-      const reply = await api.setAccount(id, changeOf(rule));
+      const reply = await api.setAccount(account.id, {
+        ...changeOf(rule),
+        settings_revision: account.settings_revision,
+      });
       if (reply.status === 401) {
         unauthorized();
-        return false;
+        return undefined;
       }
       const why = problem(reply);
       if (why !== undefined) failed(t("notRuled"), why);
-      return why === undefined;
+      return why === undefined ? (reply.body?.account ?? account) : undefined;
     });
   const rule = async (id: string, next: UseRule) => {
     const account = list.find((a) => a.id === id);
     if (!account) return;
     const before = livingRule(account);
-    if (!(await setRule(id, next))) return;
+    const updated = await setRule(account, next);
+    if (!updated) return;
     toasts?.show({
       kind: "undo",
       about: "order",
@@ -273,7 +277,7 @@ export function RoutingPage() {
         who: ruleSentence(next, callers, p.id) ?? t("everyTool"),
       }),
       undo: () =>
-        void setRule(id, before).then(
+        void setRule(updated, before).then(
           (done) => done && toasts.show({ kind: "note", tone: "good", title: t("unruled") }),
         ),
     });

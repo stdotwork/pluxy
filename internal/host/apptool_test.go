@@ -133,6 +133,7 @@ func main() {
 	dataDir := os.Getenv("PLUXY_TOOL_DATA_DIR")
 	mode := modeOf(dataDir)
 
+	versions := []any{0}
 	switch mode {
 	case "hello-not-hello":
 		_ = writeFrame(map[string]any{"type": "result", "id": "c-1"})
@@ -146,6 +147,8 @@ func main() {
 		_ = writeFrame(map[string]any{"type": "hello", "contract": "app", "versions": []int{1}, "id": id, "sha256": sha})
 		time.Sleep(time.Second)
 		return
+	case "hello-null-version":
+		versions = []any{nil}
 	case "hello-bad-id":
 		_ = writeFrame(map[string]any{"type": "hello", "contract": "app", "versions": []int{0}, "id": "other/id", "sha256": sha})
 		time.Sleep(time.Second)
@@ -162,7 +165,7 @@ func main() {
 	_ = writeFrame(map[string]any{
 		"type":     "hello",
 		"contract": "app",
-		"versions": []int{0},
+		"versions": versions,
 		"id":       id,
 		"sha256":   sha,
 	})
@@ -596,6 +599,15 @@ func requireAppErrCode(t *testing.T, err error, wantCode string) *AppToolError {
 	return ae
 }
 
+func TestAppToolFrameLimits(t *testing.T) {
+	if _, err := readAppFrame(strings.NewReader("\x00\x10\x00\x01"), appToolMaxFrame); err == nil || !strings.Contains(err.Error(), "1 MiB") {
+		t.Errorf("oversized reply: %v, want the 1 MiB limit", err)
+	}
+	if err := (&appSession{}).writeFrame(strings.Repeat("x", 64<<20)); err == nil || !strings.Contains(err.Error(), "64 MiB") {
+		t.Errorf("oversized send: %v, want the 64 MiB limit", err)
+	}
+}
+
 func TestAppTool(t *testing.T) {
 	binPath := buildFakeAppTool(t, t.TempDir())
 
@@ -747,6 +759,7 @@ func TestAppTool(t *testing.T) {
 			{"hello-not-hello", "extension_crashed", 0},
 			{"hello-bad-contract", "incompatible", 0},
 			{"hello-bad-version", "incompatible", 0},
+			{"hello-null-version", "incompatible", 0},
 			{"hello-bad-id", "incompatible", 0},
 			{"hello-bad-sha", "incompatible", 0},
 			{"hello-timeout", "extension_unavailable", 200 * time.Millisecond},

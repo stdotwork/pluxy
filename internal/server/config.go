@@ -68,6 +68,7 @@ type Config struct {
 	facts                 KeyFacts
 	keyHash               func([]byte) [sha256.Size]byte
 	managementDigest      *[sha256.Size]byte
+	accountEdits          map[string]accountEdit
 	Usage                 UsageConfig `json:"usage"`
 	Logs                  LogsConfig  `json:"logs"`
 	Pprof                 PprofConfig `json:"pprof"`
@@ -383,6 +384,28 @@ func (p *ExtensionPagesConfig) prepare(listen string) error {
 	}
 	p.URL = u.Scheme + "://" + strings.ToLower(u.Host)
 	return nil
+}
+
+type accountEdit struct {
+	settings, identity uint64
+}
+
+func (c *Config) TrackAccountEdits(prev *Config, revision uint64) {
+	before := make(map[string]Account)
+	for _, a := range prev.Accounts() {
+		before[a.ID] = a
+	}
+	c.accountEdits = make(map[string]accountEdit)
+	for _, a := range c.Accounts() {
+		edit := accountEdit{settings: revision, identity: revision}
+		if old, ok := before[a.ID]; ok && old.Extension == a.Extension && reflect.DeepEqual(old.Credential, a.Credential) {
+			edit.identity = prev.accountEdits[a.ID].identity
+			if reflect.DeepEqual(old, a) {
+				edit.settings = prev.accountEdits[a.ID].settings
+			}
+		}
+		c.accountEdits[a.ID] = edit
+	}
 }
 
 func (c *Config) Accounts() []Account {

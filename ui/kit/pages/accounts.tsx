@@ -1203,13 +1203,17 @@ function AccountList({ data }: { data: ReturnType<typeof useAccountPool> }) {
           account={renaming}
           name={naming.of(renaming)}
           close={() => setRenaming(undefined)}
-          saved={(label) => {
+          saved={(label, before, saved) => {
             void again();
             toasts?.show({
               kind: "undo",
               about: `name:${renaming.id}`,
               title: t("renamed", { name: p.id(label) }),
-              undo: () => void change(renaming, { label: renaming.label ?? null }),
+              undo: () =>
+                void change(saved, {
+                  label: before.label ?? null,
+                  settings_revision: saved.settings_revision,
+                }),
             });
           }}
         />

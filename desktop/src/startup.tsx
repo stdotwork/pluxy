@@ -29,10 +29,11 @@ export const STARTUP = {
     "Runs pluxy as a background service of your user, so your coding tools keep working with the app closed. It starts when the computer starts and comes back if it stops.",
   keepRunningLogs: "Its log: {logs}",
   keepRunningTaken:
-    "Another pluxy already runs in the background on this computer{config}. Only one can, so it has to go before this one can.",
+    "Another pluxy already runs in the background on this computer, with the config {config}. Only one can, so it has to go before this one can.",
   keepRunningTakenAsked:
-    "The setup asked to keep pluxy running in the background, but another pluxy already runs there{config}. Only one can: remove it, and this pluxy takes its place.",
-  keepRunningTakenConfig: ", with the config {config}",
+    "The setup asked to keep pluxy running in the background, but another pluxy already runs there, with the config {config}. Only one can: remove it, and this pluxy takes its place.",
+  keepRunningUnknown:
+    "The app could not identify the other service's config. It will leave the service alone.",
   keepRunningRemoveTaken: "Remove it",
   reading: "Reading…",
   notRead: "The app could not read this setting. {error}",
@@ -67,7 +68,7 @@ export interface KeepRunningStore {
   subscribe(listener: () => void): () => void;
   load(): void;
   save(on: boolean): void;
-  removeTaken(): void;
+  removeTaken(config: string): void;
   now(): number;
 }
 
@@ -125,11 +126,11 @@ export function createKeepRunningStore(clock: () => number = Date.now): KeepRunn
       set({ saving: on, saveError: undefined, touchedAt: clock() });
       if (idle) void send();
     },
-    removeTaken() {
+    removeTaken(config) {
       if (state.saving !== undefined) return;
       ++version;
       set({ saving: false, saveError: undefined, touchedAt: clock() });
-      backgroundRemoveTaken().then(
+      backgroundRemoveTaken(config).then(
         (view) => set({ view, saving: undefined, touchedAt: clock(), endedAt: clock() }),
         (e) => {
           set({
@@ -176,16 +177,19 @@ export function KeepRunningRow() {
   }, [since, loaded]);
   if (view?.state === "hidden") return null;
   const on = view?.state === "on";
+  const other = view?.state === "taken" && view.config?.trim() ? view.config : undefined;
   return (
     <SettingRow
       name={STARTUP.keepRunning}
       description={STARTUP.keepRunningAbout}
       note={
         view?.state === "taken"
-          ? (view.asked ? STARTUP.keepRunningTakenAsked : STARTUP.keepRunningTaken).replace(
-              "{config}",
-              view.config ? STARTUP.keepRunningTakenConfig.replace("{config}", view.config) : "",
-            )
+          ? other
+            ? (view.asked ? STARTUP.keepRunningTakenAsked : STARTUP.keepRunningTaken).replace(
+                "{config}",
+                () => other,
+              )
+            : STARTUP.keepRunningUnknown
           : on
             ? STARTUP.keepRunningLogs.replace("{logs}", view.logs)
             : undefined
@@ -202,9 +206,13 @@ export function KeepRunningRow() {
     >
       <span ref={control}>
         {view?.state === "taken" ? (
-          <Button disabled={snap.saving !== undefined} onClick={() => store.removeTaken()}>
-            {STARTUP.keepRunningRemoveTaken}
-          </Button>
+          other ? (
+            <Button disabled={snap.saving !== undefined} onClick={() => store.removeTaken(other)}>
+              {STARTUP.keepRunningRemoveTaken}
+            </Button>
+          ) : (
+            <Button onClick={store.load}>{STARTUP.tryAgain}</Button>
+          )
         ) : view ? (
           <Switch label={STARTUP.keepRunning} checked={snap.saving ?? on} onChange={(v) => store.save(v)} />
         ) : (

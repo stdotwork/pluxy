@@ -2,7 +2,7 @@ import { type CoreEvent, isCoreEvent } from "../kit/events";
 import type { CallOptions, Feature, Host, Method, Reply, ReplyError, StreamEnd } from "../kit/host";
 import { isLoopbackHost } from "../kit/loopback";
 import { ndjsonParser } from "./ndjson";
-import { API, CATCH_UP_AFTER_MS, forgetEarly, hasEarly, KEY, takeEarly } from "./places";
+import { API, CATCH_UP_AFTER_MS, forgetEarly, hasEarly, KEY, type PanelResponse, takeEarly } from "./places";
 import { sseParser } from "./sse";
 
 const ROTATE = "/management-key/rotate";
@@ -146,7 +146,7 @@ export function browserHost(options?: {
     else if (body !== undefined) headers["Content-Type"] = "application/json";
     if (method !== "GET") forgetEarly();
     const early = method === "GET" && ifMatch === undefined && !signal ? takeEarly(path, withKey) : undefined;
-    let resp: Response;
+    let resp: PanelResponse;
     try {
       resp = await (early ??
         fetch(API + path, {

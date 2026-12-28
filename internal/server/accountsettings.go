@@ -19,6 +19,54 @@ import (
 	"github.com/stdotwork/pluxy/sdk/protocol"
 )
 
+var errSettingsChanged = errors.New("this account or its settings changed. Review the account again before saving")
+
+func (m *Management) settingsRevision(fields ...any) string {
+	if m.Redactor == nil {
+		return ""
+	}
+	b, err := json.Marshal(fields)
+	if err != nil {
+		return ""
+	}
+	return m.Redactor.ID("account settings\x00" + string(b))
+}
+
+func (m *Management) storedRevision(r cred.Record) string {
+	return m.settingsRevision("stored", r.SettingsVersion, r.ID, r.Extension, r.SignInID(), r.Credential.Kind,
+		r.Home, r.HomeID, r.ToHome, r.ToHomeChosen, r.Moving, r.Label, r.Named, r.Account)
+}
+
+func (m *Management) configRevision(cfg *Config, a route.Account) string {
+	return m.settingsRevision("config", cfg.accountEdits[a.ID].settings, a.Extension, a)
+}
+
+func (m *Management) configIdentity(cfg *Config, a route.Account, shown json.RawMessage) string {
+	var secrets []string
+	if len(shown) > 0 {
+		placeholders(m.Redactor.IsPlaceholder, shown, func(s string) { secrets = append(secrets, s) })
+		slices.Sort(secrets)
+	}
+	return m.settingsRevision("config identity", cfg.accountEdits[a.ID].identity, a.ID, a.Extension, a.Credential, upheader.Secrets(a.Headers), secrets)
+}
+
+func (m *Management) editStoredAccount(id, revision string, change func(*route.Account, cred.Record) error, turn *cred.Switch, label *string) (cred.Record, cred.Record, error) {
+	var check func(cred.Record) error
+	if revision != "" {
+		if m.ConfigLock != nil {
+			m.ConfigLock.Lock()
+			defer m.ConfigLock.Unlock()
+		}
+		check = func(current cred.Record) error {
+			if m.creds.ConfigTaken(id) || revision != m.storedRevision(current) {
+				return errSettingsChanged
+			}
+			return nil
+		}
+	}
+	return m.creds.UpdateAccount(id, check, change, turn, label)
+}
+
 type AccountSettings struct {
 	Account        string             `json:"account"`
 	Extension      string             `json:"extension"`

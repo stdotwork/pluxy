@@ -1380,7 +1380,7 @@ test("Keep pluxy running names another pluxy's background service and offers a b
   expect(keep().node.textContent).not.toContain("pluxy service remove");
   expect(all(keep().node, "input")).toEqual([]);
   await m.click("Remove it");
-  expect(m.commands("background_remove_taken").length).toBe(1);
+  expect(m.commands("background_remove_taken")).toEqual([{ config: "/home/a/.pluxy/config.json" }]);
   expect(keep().node.textContent).not.toContain("Another pluxy already runs in the background");
   expect(keep().node.textContent).toContain("Runs pluxy as a background service of your user");
   expect(all(keep().node, "input").length).toBe(1);
@@ -1412,7 +1412,7 @@ test("Keep pluxy running shows why removing another pluxy's background service f
   const m = await mount(
     page(running),
     settings({
-      background_get: { state: "taken", config: null, asked: false },
+      background_get: { state: "taken", config: "/home/a/.pluxy/config.json", asked: false },
       background_remove_taken: () => Promise.reject("the service manager refused"),
     }),
   );
@@ -1420,6 +1420,42 @@ test("Keep pluxy running shows why removing another pluxy's background service f
   expect(row(m, "Keep pluxy running when the app is closed").node.textContent).toContain(
     "the service manager refused",
   );
+});
+
+test("Keep pluxy running offers no removal when the other config is unknown", async () => {
+  for (const config of [null, "", "   "]) {
+    const m = await mount(
+      page(running),
+      settings({ background_get: { state: "taken", config, asked: true } }),
+    );
+    const keep = row(m, "Keep pluxy running when the app is closed").node;
+    expect(keep.textContent).toContain("The app could not identify the other service's config.");
+    expect(keep.textContent).not.toContain("Remove it");
+    expect(m.commands("background_remove_taken")).toEqual([]);
+  }
+});
+
+test("Keep pluxy running refreshes a changed service before another removal", async () => {
+  const first = String.raw`C:\Users\A $& B\config.json`;
+  const second = String.raw`C:\Users\C\config.json`;
+  let config = first;
+  const m = await mount(
+    page(running),
+    settings({
+      background_get: () => ({ state: "taken", config, asked: false }),
+      background_remove_taken: () => {
+        config = second;
+        return Promise.reject("The background service changed. Check the config and try again.");
+      },
+    }),
+  );
+  const keep = () => row(m, "Keep pluxy running when the app is closed").node.textContent;
+  expect(keep()).toContain(first);
+  await m.click("Remove it");
+  expect(m.commands("background_remove_taken")).toEqual([{ config: first }]);
+  expect(keep()).toContain("The background service changed.");
+  expect(keep()).toContain(second);
+  expect(keep()).not.toContain(first);
 });
 
 function watchScrolls() {
@@ -1430,11 +1466,6 @@ function watchScrolls() {
   };
   return { shown, [Symbol.dispose]: () => delete proto.scrollIntoView };
 }
-
-const within = (node: FakeNode | undefined, outer: FakeNode) => {
-  for (let n: FakeNode | null = node ?? null; n; n = n.parentNode) if (n === outer) return true;
-  return false;
-};
 
 test("when Keep pluxy running restarts pluxy and the page is drawn again, the row is back in view with pluxy's answer", async () => {
   using scrolls = watchScrolls();
@@ -1465,7 +1496,7 @@ test("when Keep pluxy running restarts pluxy and the page is drawn again, the ro
   now += 2_000;
   await m.show(drawn());
   expect(scrolls.shown.length).toBe(1);
-  expect(within(scrolls.shown[0], keep())).toBe(true);
+  expect(keep().contains(scrolls.shown[0] ?? null)).toBe(true);
   expect(keep().textContent).toContain("systemd did not load pluxy.service");
   await m.show(null);
   now += 60_000;
@@ -1497,7 +1528,7 @@ test("a page drawn again while Keep pluxy running is still being saved shows the
   await m.show(null);
   await m.show(drawn());
   expect(scrolls.shown.length).toBe(1);
-  expect(within(scrolls.shown[0], keep())).toBe(true);
+  expect(keep().contains(scrolls.shown[0] ?? null)).toBe(true);
   expect((all(keep(), "input")[0] as FakeNode).checked).toBe(true);
   expect(m.commands("background_get").length).toBe(1);
   await act(async () => answer({ state: "on", logs: "journalctl --user -u pluxy.service" }));

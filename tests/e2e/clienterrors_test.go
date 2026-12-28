@@ -181,7 +181,13 @@ func TestClientErrorsOfRemovedAndDisabledDoNotNameTheAccount(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			srv := oauthtest.New(t)
-			srv.AccessTTL = expiring
+			const firstTTL = 2 * time.Second
+			srv.AccessTTL = func(n int) time.Duration {
+				if n == 1 {
+					return firstTTL
+				}
+				return time.Hour
+			}
 			base := startLeakCore(t, srv)
 			deviceLogin(t, base, srv, loginLabelID)
 			release := srv.BlockRefresh()
@@ -194,11 +200,11 @@ func TestClientErrorsOfRemovedAndDisabledDoNotNameTheAccount(t *testing.T) {
 			case <-time.After(10 * time.Second):
 				t.Fatal("reading the model lists started no renewal of the short-lived token")
 			}
-			time.Sleep(1200 * time.Millisecond)
+			time.Sleep(firstTTL)
 
 			done := make(chan leakReply, 1)
 			go func() { done <- leakChat(t, base) }()
-			time.Sleep(500 * time.Millisecond)
+			waitUntil(t, "the request reaching the first account", 10*time.Second, func() bool { return len(srv.ChatTokens()) > 0 })
 			select {
 			case r := <-done:
 				t.Fatalf("the request ended before the renewal it should wait for: status %d, message %q", r.status, r.message)

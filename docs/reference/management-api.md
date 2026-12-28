@@ -92,6 +92,7 @@ the extension's [error](protocol.md#errors), such as `retryable` and `retry_afte
 | 404 | `not_found` | No such route or thing |
 | 405 | `method_not_allowed` | The route takes other methods; `Allow` lists them |
 | 409 | `conflict` | The thing changed since it was read, or the change is not possible now; `message` says why |
+| 409 | `settings_changed` | Another edit changed this account. Fetch the latest settings and review your changes before saving again. |
 | 409 | `changed` | An install whose files are no longer those the person agreed to |
 | 409 | `busy` | The account is already spending a reset, or pluxy is already updating itself |
 | 409 | `restored`, `disabled` | An update the home asked for: this version was rolled back here, or permission to update was withdrawn |
@@ -165,6 +166,23 @@ with `"only_here"` in `POST /accounts`, an import, `POST /setup/sign-ins/{from}/
 `PATCH /accounts/{id}`. The patch is a 409 for an account your home has or may have. To send only the
 very sign-in a person chose, add `"only_if": {"sign_in", "home"}`, with the account's `sign_in` and the
 home's core ID.
+
+### Protect an account edit
+
+When editing a label, API key, routing rule or provider setting, send the account's
+`settings_revision` from `GET /accounts` or `GET /accounts/{id}` alongside the changes in
+`PATCH /accounts/{id}`. If the account, its sign-in or its settings have changed, core returns
+409 `settings_changed` and writes nothing. A config change during the write can also return
+409 `conflict`. Read the account again and review the changes before saving.
+
+Changing a setting back to its previous value still invalidates an earlier revision. Read a new
+revision after core restarts. For accounts in the config file, compare `settings_identity` before
+carrying a draft over to a newer revision. If the identity changed, start a fresh edit. Core gives
+the account a new identity when its credential changes or it sees the account removed and added again.
+
+Quota and health updates leave the revision alone. Send tags, `disabled`, `disabled_until` and
+`only_here` separately, without a revision. Omitting `settings_revision` makes a settings edit
+unconditional. Older cores omit the field and accept only unconditional settings edits.
 
 ### Account tags
 

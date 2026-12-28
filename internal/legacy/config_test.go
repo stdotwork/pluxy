@@ -250,12 +250,14 @@ func TestCodexKeyWithoutBaseURLIsDropped(t *testing.T) {
 	r := translate(t, `
 codex-api-key:
   - api-key: no-url
+    models: [{name: shared}]
   - api-key: blank-url
     base-url: "   "
   - api-key: has-url
     base-url: https://codex.example.com
 claude-api-key:
   - api-key: claude-key
+    models: [{name: shared}]
 `)
 	equalJSON(t, r.Config, `{
 		"listen": ":8317", "routing": {"request_retry": 0, "session_affinity": {"enabled": false}},
@@ -263,7 +265,7 @@ claude-api-key:
 			"pluxy/codex": {"accounts": [
 				{"id": "codex-api-key-3", "settings": {"base_url": "https://codex.example.com"}, "credential": {"kind": "api_key", "api_key": "has-url"}}
 			]},
-			"pluxy/claude": {"accounts": [{"id": "claude-api-key-1", "credential": {"kind": "api_key", "api_key": "claude-key"}}]}
+			"pluxy/claude": {"accounts": [{"id": "claude-api-key-1", "models": ["shared"], "credential": {"kind": "api_key", "api_key": "claude-key"}}]}
 		}
 	}`)
 	for _, id := range []string{"codex-api-key-1", "codex-api-key-2"} {

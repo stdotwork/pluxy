@@ -33,6 +33,8 @@ import {
 } from "../package";
 
 const windows = process.platform === "win32";
+const coreProgram = windows ? "pluxy.exe" : "pluxy";
+const bundleTool = windows ? "bundle-core.exe" : "bundle-core";
 const onLinux = test.skipIf(process.platform !== "linux");
 const onWindows = test.skipIf(process.platform !== "win32");
 const asUser = test.skipIf(process.platform !== "linux" || process.getuid?.() === 0);
@@ -769,13 +771,13 @@ try {
 });
 
 function manifestOf(core: string) {
-  const files = ["pluxy", "bundled/index.json"].map((path) => {
+  const files = [coreProgram, "bundled/index.json"].map((path) => {
     const bytes = readFileSync(join(core, ...path.split("/")));
     return {
       path,
       size: bytes.length,
       sha256: createHash("sha256").update(bytes).digest("hex"),
-      executable: path === "pluxy",
+      executable: path === coreProgram,
     };
   });
   return { format: 1, version: "0.1.0+local.0123456789ab", descriptor_sha256: "0".repeat(64), files };
@@ -793,7 +795,7 @@ describe("checkBundledCore", () => {
         descriptor_sha256: "0".repeat(64),
         files: [
           {
-            path: "pluxy",
+            path: coreProgram,
             size: 12,
             sha256: "ed053a9bdfd570e9448070c137aeb3e4bc94d0b8ba9e90820252a1342812e9d9",
             executable: true,
@@ -828,7 +830,7 @@ describe("checkBundledCore", () => {
     const { manifest, place } = recorded();
     appendFileSync(place.core, " signed again");
     expect(() => checkBundledCore(manifest, place, "the app bundle")).toThrow(
-      "the app bundle holds a core other than the one recorded in the app (pluxy is 25 bytes, not 12)",
+      `the app bundle holds a core other than the one recorded in the app (${coreProgram} is 25 bytes, not 12)`,
     );
   });
 
@@ -836,7 +838,7 @@ describe("checkBundledCore", () => {
     const { manifest, place } = recorded();
     writeFileSync(place.core, "core PROGRAM");
     expect(() => checkBundledCore(manifest, place, "the disk image")).toThrow(
-      "the disk image holds a core other than the one recorded in the app (pluxy differs from what the app lists)",
+      `the disk image holds a core other than the one recorded in the app (${coreProgram} differs from what the app lists)`,
     );
   });
 
@@ -849,9 +851,10 @@ describe("checkBundledCore", () => {
     const linked = recorded();
     const real = `${linked.place.core}-real`;
     renameSync(linked.place.core, real);
-    symlinkSync(real, linked.place.core);
+    symlinkSync(real, linked.place.core, windows ? "junction" : "file");
+    expect(readlinkSync(linked.place.core)).toBe(real);
     expect(() => checkBundledCore(linked.manifest, linked.place, "the app bundle")).toThrow(
-      "(pluxy is not a regular file)",
+      `(${coreProgram} is not a regular file)`,
     );
   });
 });
@@ -884,6 +887,17 @@ describe("buildStage", () => {
     mkdirSync(stage);
     const outDir = join(root, "local-build");
     const images = new Map<string, string>();
+    const copyImage = (source: string, dest: string) => {
+      cpSync(source, dest, {
+        recursive: true,
+        verbatimSymlinks: true,
+        filter: (from, to) => {
+          if (!windows || !lstatSync(from).isSymbolicLink()) return true;
+          symlinkSync(readlinkSync(from), to, "junction");
+          return false;
+        },
+      });
+    };
     const after = (args: string[], flag: string) => args[args.indexOf(flag) + 1] as string;
     const version = "0.1.0+local.0123456789ab";
     const run = async (cmd: string, args: string[], _cwd: string, env?: Record<string, string>) => {
@@ -921,14 +935,13 @@ describe("buildStage", () => {
       } else if (cmd === "cargo" && args.includes("--release")) {
         mkdirSync(join(target, "release"), { recursive: true });
         for (const name of args.filter((_, i) => args[i - 1] === "--bin")) {
-          writeFileSync(join(target, "release", windows ? `${name}.exe` : name), `program ${name}`);
+          writeFileSync(join(target, "release", windows && !macos ? `${name}.exe` : name), `program ${name}`);
         }
       } else if (cmd === "cargo" && args.includes("bundle-core")) {
-      } else if (basename(cmd) === (windows ? "bundle-core.exe" : "bundle-core")) {
+      } else if (basename(cmd) === bundleTool) {
         const out = args[4] as string;
-        const program = windows ? "pluxy.exe" : "pluxy";
         mkdirSync(join(out, "core", "bundled"), { recursive: true });
-        cpSync(join(args[0] as string, "..", `core-${args[1]}`, program), join(out, "core", program));
+        cpSync(join(args[0] as string, "..", `core-${args[1]}`, coreProgram), join(out, "core", coreProgram));
         writeFileSync(join(out, "core", "bundled", "index.json"), '{"packages":{"pluxy/openai":{}}}');
         writeFileSync(join(out, "bundled-core.json"), JSON.stringify(manifestOf(join(out, "core"))));
       } else if (basename(cmd) === "tauri" || args.some((a) => a.endsWith("tauri.js"))) {
@@ -962,7 +975,7 @@ describe("buildStage", () => {
         }
       } else if (cmd === "ditto") {
         cpSync(args[3] as string, args[4] as string, { recursive: true });
-      } else if (cmd === "codesign" && basename(args.at(-1) as string) === "pluxy") {
+      } else if (cmd === "codesign" && basename(args.at(-1) as string) === coreProgram) {
         appendFileSync(args.at(-1) as string, " signed");
       } else if (cmd === "codesign") {
         const contents = join(args.at(-1) as string, "Contents");
@@ -977,15 +990,12 @@ describe("buildStage", () => {
       } else if (cmd === "hdiutil" && args[0] === "create") {
         const dmg = args.at(-1) as string;
         const image = join(root, "images", basename(dmg));
-        cpSync(after(args, "-srcfolder"), image, { recursive: true, verbatimSymlinks: true });
+        copyImage(after(args, "-srcfolder"), image);
         images.set(dmg, image);
         writeFileSync(dmg, "disk image");
       } else if (cmd === "hdiutil" && args[0] === "attach") {
         const mount = after(args, "-mountpoint");
-        cpSync(images.get(args.at(-1) as string) as string, mount, {
-          recursive: true,
-          verbatimSymlinks: true,
-        });
+        copyImage(images.get(args.at(-1) as string) as string, mount);
         if (altered === "disk image") {
           appendFileSync(join(mount, "pluxy.app", "Contents", "MacOS", "pluxy"), " changed");
         }
@@ -1015,6 +1025,11 @@ describe("buildStage", () => {
         {
           prepareNsis: async () => {},
           triple: () => (macos ? macTriple : "x86_64-pc-windows-msvc"),
+          symlink: (to, path) => {
+            if (!windows) return symlinkSync(to, path);
+            expect(to).toBe("/Applications");
+            symlinkSync(join(root, "Applications"), path, "junction");
+          },
           ...(on ? { target: on } : {}),
         },
       );
@@ -1228,7 +1243,7 @@ describe("buildStage", () => {
       expect(tauri[0]?.env?.PLUXY_BUNDLED_CORE).toBe(built.manifest);
       const signing = calls.filter((c) => c.cmd === "codesign");
       const goBuild = calls.find((c) => c.cmd === "go" && c.args[0] === "build") as Call;
-      const recording = calls.find((c) => basename(c.cmd) === "bundle-core") as Call;
+      const recording = calls.find((c) => basename(c.cmd) === bundleTool) as Call;
       expect(signing.map((c) => c.args)).toEqual([
         ["--force", "--sign", "-", goBuild.args[goBuild.args.indexOf("-o") + 1]],
         ["--force", "--sign", "-", join(stage, "pluxy.app")],
@@ -1263,7 +1278,9 @@ describe("buildStage", () => {
       expect(calls.indexOf(create as Call)).toBeGreaterThan(calls.findLastIndex((c) => c.cmd === "codesign"));
       const image = images.get(dmg) as string;
       expect(readdirSync(image).sort()).toEqual(["Applications", "pluxy.app"]);
-      expect(readlinkSync(join(image, "Applications"))).toBe("/Applications");
+      expect(readlinkSync(join(image, "Applications"))).toBe(
+        windows ? join(stage, "..", "Applications") : "/Applications",
+      );
       expect(readFileSync(join(image, "pluxy.app", "Contents", "MacOS", "pluxy-app"), "utf8")).toBe(
         "app program sealed",
       );
@@ -1288,7 +1305,7 @@ describe("buildStage", () => {
       test(`refuses to finish when the core in the ${altered} is not the one the app records`, async () => {
         const calls: Call[] = [];
         await expect(plannedOnMac(undefined, altered, calls)).rejects.toThrow(
-          `the ${altered === "bundle" ? "app bundle" : "disk image"} holds a core other than the one recorded in the app (pluxy is 27 bytes, not 19)`,
+          `the ${altered === "bundle" ? "app bundle" : "disk image"} holds a core other than the one recorded in the app (${coreProgram} is 27 bytes, not 19)`,
         );
         const hdiutil = calls.filter((c) => c.cmd === "hdiutil").map((c) => c.args[0]);
         expect(hdiutil).toEqual(altered === "bundle" ? [] : ["create", "attach", "detach"]);

@@ -32,8 +32,6 @@ type fakeProvider struct {
 	fail    *llm.Error
 	ttl     time.Duration
 	noKey   bool
-	onInfo  func(n int)
-	infos   int
 	lends   bool
 	noStart []bool
 	stopped bool
@@ -42,10 +40,6 @@ type fakeProvider struct {
 }
 
 func (p *fakeProvider) Info() protocol.Info {
-	if p.onInfo != nil {
-		p.infos++
-		p.onInfo(p.infos)
-	}
 	info := protocol.Info{ID: provID, Operations: []string{protocol.OpGenerate, protocol.OpLogin, protocol.OpRefresh},
 		LoginMethods: []protocol.LoginMethod{{Method: "device", Kind: protocol.LoginDevice}}}
 	if p.lends {
@@ -478,34 +472,40 @@ func TestKeylessCredentialWithoutRefreshIsHandedOut(t *testing.T) {
 	}
 }
 
-func TestKeylessCredentialIsNotHandedOutWhenARenewalFailsMeanwhile(t *testing.T) {
-	for landsAt := 1; landsAt <= 2; landsAt++ {
-		t.Run(fmt.Sprintf("at Info call %d", landsAt), func(t *testing.T) {
-			p := &fakeProvider{}
-			m, store := newManager(t, p, time.Hour)
-			makeKeyless(t, store, func(c *protocol.Credential) { c.AccessToken, c.ExpiresAt = "", 0 })
-			fired := false
-			p.onInfo = func(n int) {
-				if n != landsAt || fired {
-					return
+func TestCredentialWaitsWhenAnotherRenewalFailsMeanwhile(t *testing.T) {
+	for _, kind := range []string{"keyless", "expired"} {
+		for _, landsAt := range []int{2, 3} {
+			t.Run(fmt.Sprintf("%s at clock read %d", kind, landsAt), func(t *testing.T) {
+				p := &fakeProvider{fail: &llm.Error{Code: llm.CodeUnavailable, Retryable: true, Scope: llm.ScopeEndpoint, Message: "mint failed"}}
+				m, store := newManager(t, p, -time.Minute)
+				now := time.Now()
+				if kind == "keyless" {
+					makeKeyless(t, store, func(c *protocol.Credential) {
+						c.AccessToken, c.ExpiresAt = "", now.Add(time.Hour).Unix()
+					})
 				}
-				fired = true
-				p.mu.Lock()
-				p.fail = &llm.Error{Code: llm.CodeUnavailable, Retryable: true, Scope: llm.ScopeEndpoint, Message: "mint failed"}
-				p.mu.Unlock()
-				p.onInfo = nil
-				if _, err := m.Refresh(context.Background(), "acct"); err == nil {
-					t.Error("the other request's renewal worked, want it to fail")
+				reads := 0
+				m.now = func() time.Time {
+					reads++
+					if reads == landsAt {
+						if _, err := m.Refresh(context.Background(), "acct"); err == nil {
+							t.Error("the other request's renewal worked, want it to fail")
+						}
+					}
+					return now
 				}
-			}
-			c, _, e := m.Credential(context.Background(), provID, "acct")
-			if !fired {
-				t.Fatalf("the request asked for Info only %d times; the other renewal never landed", p.infos)
-			}
-			if c != nil || e == nil {
-				t.Errorf("Credential = %+v, %+v; want no credential", c, e)
-			}
-		})
+				c, _, e := m.Credential(context.Background(), provID, "acct")
+				if reads < landsAt {
+					t.Fatal("the other renewal never landed")
+				}
+				if c != nil || e == nil || e.Code != llm.CodeUnavailable || !e.Retryable || e.Scope != llm.ScopeCredential || e.RetryAfterMS <= 0 {
+					t.Errorf("Credential = %+v, %+v; want no credential and a retryable credential-scoped wait", c, e)
+				}
+				if n := p.refreshCalls(); n != 1 {
+					t.Errorf("refresh calls = %d, want 1", n)
+				}
+			})
+		}
 	}
 }
 

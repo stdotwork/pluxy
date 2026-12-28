@@ -13,6 +13,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/stdotwork/pluxy/internal/private"
@@ -75,11 +76,10 @@ func commandRunner(env []string) Runner {
 		var stdout, stderr bytes.Buffer
 		cmd.Stdout, cmd.Stderr = &stdout, &stderr
 		if err := cmd.Run(); err != nil {
-			msg := strings.TrimSpace(stderr.String())
-			if msg == "" {
-				msg = err.Error()
+			if msg := strings.TrimSpace(stderr.String()); msg != "" {
+				err = errors.New(msg)
 			}
-			return stdout.Bytes(), fmt.Errorf("%s %s: %s", name, strings.Join(args, " "), msg)
+			return stdout.Bytes(), fmt.Errorf("%s %s: %w", name, strings.Join(args, " "), err)
 		}
 		return stdout.Bytes(), nil
 	}
@@ -263,6 +263,13 @@ type Installed struct {
 	LingerErr    error
 }
 
+func (s *Systemd) checkFragment(st State) error {
+	if !samePath(st.Fragment, s.UnitPath()) {
+		return fmt.Errorf("systemd did not load %s (it reads %q for %s): is XDG_CONFIG_HOME set differently for your user manager?", s.UnitPath(), st.Fragment, Name)
+	}
+	return nil
+}
+
 func (s *Systemd) enable(ctx context.Context, want Unit) (Installed, State, error) {
 	have, found, err := s.ReadUnit()
 	if err != nil {
@@ -295,8 +302,8 @@ func (s *Systemd) enable(ctx context.Context, want Unit) (Installed, State, erro
 	if err != nil {
 		return res, State{}, err
 	}
-	if !samePath(st.Fragment, s.UnitPath()) {
-		return res, st, fmt.Errorf("systemd did not load %s (it reads %q for %s): is XDG_CONFIG_HOME set differently for your user manager?", s.UnitPath(), st.Fragment, Name)
+	if err := s.checkFragment(st); err != nil {
+		return res, st, err
 	}
 	_, err = s.ctl(ctx, "enable", Name)
 	return res, st, err
@@ -324,15 +331,7 @@ func (s *Systemd) SetStarts(ctx context.Context, want Unit, on bool) error {
 		_, _, err := s.enable(ctx, want)
 		return err
 	}
-	st, err := s.State(ctx)
-	if err != nil {
-		return err
-	}
-	if !st.Running() {
-		_, err := s.Remove(ctx, want.Config)
-		return err
-	}
-	_, err = s.ctl(ctx, "disable", Name)
+	_, err := s.disable(ctx, want.Config, false)
 	return err
 }
 
@@ -344,12 +343,24 @@ type Removed struct {
 }
 
 func (s *Systemd) Remove(ctx context.Context, config string) (Removed, error) {
+	return s.disable(ctx, config, true)
+}
+
+func (s *Systemd) disable(ctx context.Context, config string, stop bool) (Removed, error) {
 	have, found, err := s.ReadUnit()
 	if err != nil {
 		return Removed{}, err
 	}
 	if found && config != "" && have.Config != config {
 		return Removed{}, &OtherConfigError{Config: have.Config}
+	}
+	var dir *os.Root
+	if found {
+		dir, err = os.OpenRoot(s.UnitDir)
+		if err != nil {
+			return Removed{}, err
+		}
+		defer dir.Close()
 	}
 	st, err := s.State(ctx)
 	if err != nil {
@@ -362,12 +373,19 @@ func (s *Systemd) Remove(ctx context.Context, config string) (Removed, error) {
 		}
 		return res, nil
 	}
-	if st.Loaded() {
+	if st.Loaded() || st.Running() {
+		if err := s.checkFragment(st); err != nil {
+			return res, err
+		}
+		if !stop && st.Running() {
+			_, err := s.ctl(ctx, "disable", Name)
+			return res, err
+		}
 		if _, err := s.ctl(ctx, "disable", "--now", Name); err != nil {
 			return res, err
 		}
 	}
-	if err := os.Remove(s.UnitPath()); err != nil && !errors.Is(err, fs.ErrNotExist) {
+	if err := dir.Remove(Name); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return res, err
 	}
 	s.removeEmptyUnitDirs()
@@ -386,11 +404,11 @@ func (s *Systemd) Remove(ctx context.Context, config string) (Removed, error) {
 }
 
 func (s *Systemd) removeEmptyUnitDirs() {
-	if os.Remove(s.UnitDir) != nil {
+	if syscall.Rmdir(s.UnitDir) != nil {
 		return
 	}
 	if parent := filepath.Dir(s.UnitDir); filepath.Base(parent) == "systemd" {
-		_ = os.Remove(parent)
+		_ = syscall.Rmdir(parent)
 	}
 }
 
@@ -400,10 +418,17 @@ func (s *Systemd) Control(ctx context.Context, verb string) error {
 	} else if !found {
 		return ErrNotInstalled
 	}
+	st, err := s.State(ctx)
+	if err != nil {
+		return err
+	}
+	if err := s.checkFragment(st); err != nil {
+		return err
+	}
 	if verb == "start" || verb == "restart" {
 		_, _ = s.ctl(ctx, "reset-failed", Name)
 	}
-	_, err := s.ctl(ctx, verb, Name)
+	_, err = s.ctl(ctx, verb, Name)
 	return err
 }
 

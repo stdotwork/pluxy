@@ -161,7 +161,7 @@ const t = strings("deviceLink", {
   endedUnlinkedByHome:
     "{home} unlinked this pluxy {time}. To use a home again, paste a join code from it below.",
   endedMoved:
-    "Your home moved from {home} to {to} {time}. Paste the join code that {to} shows below, and your tools here work again.",
+    "Your home moved from {home} to {to} {time}. On {to}, choose Devices, then Add a computer. Paste the code here. In Tools, replace any keys from your old home. Keys made here still work.",
   endedUnlinked: "This pluxy was unlinked from {home} {time}.",
   endedWithdrawn: "The link request to {home} was withdrawn {time}.",
   endedDeclined: "{home} declined the link request {time}.",
@@ -556,7 +556,7 @@ export function LinkToHome(props: {
   const cancelled = useRef(false);
   useLayoutEffect(() => {
     if (open) {
-      field.current?.form?.scrollIntoView?.({ block: "nearest" });
+      if (!props.link.ended?.moved_to) field.current?.form?.scrollIntoView?.({ block: "nearest" });
       field.current?.focus();
     } else if (cancelled.current) opener.current?.focus();
   }, [open]);

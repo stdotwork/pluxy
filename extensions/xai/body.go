@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -436,16 +437,9 @@ func lookupLocalDef(root map[string]any, ref string) (map[string]any, bool) {
 			if !ok {
 				return nil, false
 			}
-			if target, ok := d[name].(map[string]any); ok {
-				return target, true
-			}
-			if strings.Contains(name, "~") {
-				unescaped := strings.NewReplacer("~1", "/", "~0", "~").Replace(name)
-				if target, ok := d[unescaped].(map[string]any); ok {
-					return target, true
-				}
-			}
-			return nil, false
+			name = strings.ReplaceAll(strings.ReplaceAll(name, "~1", "/"), "~0", "~")
+			target, ok := d[name].(map[string]any)
+			return target, ok
 		}
 	}
 	return nil, false
@@ -455,8 +449,11 @@ func decodeObject(b []byte) (map[string]any, error) {
 	dec := json.NewDecoder(bytes.NewReader(b))
 	dec.UseNumber()
 	var m map[string]any
-	if err := dec.Decode(&m); err != nil || m == nil {
+	if err := dec.Decode(&m); err != nil {
 		return nil, err
+	}
+	if m == nil {
+		return nil, errors.New("expected a JSON object")
 	}
 	return m, nil
 }

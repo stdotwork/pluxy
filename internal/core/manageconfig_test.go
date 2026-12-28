@@ -45,6 +45,10 @@ func dirNames(t *testing.T, dir string) []string {
 	return names
 }
 
+func writeFileAtomic(path string, b []byte) error {
+	return writeFileAtomicIf(path, b, nil)
+}
+
 func TestWriteFileAtomicKeepsPermissions(t *testing.T) {
 	for _, mode := range []os.FileMode{0o600, 0o640} {
 		t.Run(mode.String(), func(t *testing.T) {

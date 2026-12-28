@@ -64,23 +64,18 @@ func CompareVersions(a, b string) (int, bool) {
 }
 
 func comparePreRelease(a, b string) int {
-	m, aNum := numericIdentifier(a)
-	n, bNum := numericIdentifier(b)
+	aNum := strings.TrimLeft(a, "0123456789") == ""
+	bNum := strings.TrimLeft(b, "0123456789") == ""
 	switch {
 	case aNum && bNum:
-		return cmp.Compare(m, n)
+		a, b = strings.TrimLeft(a, "0"), strings.TrimLeft(b, "0")
+		if c := cmp.Compare(len(a), len(b)); c != 0 {
+			return c
+		}
 	case aNum:
 		return -1
 	case bNum:
 		return 1
 	}
 	return strings.Compare(a, b)
-}
-
-func numericIdentifier(s string) (uint64, bool) {
-	if strings.TrimLeft(s, "0123456789") != "" {
-		return 0, false
-	}
-	n, err := strconv.ParseUint(s, 10, 64)
-	return n, err == nil
 }

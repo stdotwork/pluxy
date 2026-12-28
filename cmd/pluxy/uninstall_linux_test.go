@@ -62,6 +62,14 @@ func TestUninstallRemovesTheServiceAndItsFolders(t *testing.T) {
 	}
 }
 
+func TestUninstallStopsTemporaryCoreWithAnInactiveService(t *testing.T) {
+	svc := servicetest.New(t.TempDir())
+	uninstallStartsCoreToPutToolsBack(t, svc.Systemd())
+	if exists0(svc.UnitDir) {
+		t.Error("the unit folder is still there")
+	}
+}
+
 func TestUninstallLeavesAServiceOfAnotherConfig(t *testing.T) {
 	_, svc, _ := serviceRunningCore(t)
 	_, other := installedHome(t, fmt.Sprintf("127.0.0.1:%d", freePort(t)), "")

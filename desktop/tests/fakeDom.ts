@@ -1,14 +1,14 @@
 import { type ComponentChildren, render } from "preact";
 import { act } from "preact/test-utils";
 
-export class FakeNode {
+export class DomNode<Doc> {
   nodeType = 1;
   nodeName: string;
   localName: string;
   namespaceURI: string;
-  ownerDocument: FakeDocument;
-  parentNode: FakeNode | null = null;
-  childNodes: FakeNode[] = [];
+  ownerDocument: Doc;
+  parentNode: this | null = null;
+  childNodes: this[] = [];
   attributes: { name: string; value: string }[] = [];
   style: Record<string, string> = {};
   checked = false;
@@ -16,29 +16,41 @@ export class FakeNode {
   value = "";
   private listeners = new Map<string, ((event: Event) => void)[]>();
   private ownText = "";
+  declare private data: string;
 
-  constructor(document: FakeDocument, tag: string, namespaceURI = "http://www.w3.org/1999/xhtml") {
+  constructor(document: Doc, tag: string, namespaceURI = "http://www.w3.org/1999/xhtml") {
     this.ownerDocument = document;
     this.nodeName = tag.toUpperCase();
     this.localName = tag;
     this.namespaceURI = namespaceURI;
   }
 
-  get firstChild(): FakeNode | null {
+  get firstChild(): this | null {
     return this.childNodes[0] ?? null;
   }
 
-  get nextSibling(): FakeNode | null {
+  get nextSibling(): this | null {
     if (!this.parentNode) return null;
     const at = this.parentNode.childNodes.indexOf(this);
     return this.parentNode.childNodes[at + 1] ?? null;
   }
 
+  protected initText(data: string) {
+    this.nodeType = 3;
+    this.nodeName = "#text";
+    this.data = String(data);
+  }
+
   get textContent(): string {
+    if (this.nodeType === 3) return this.data;
     return this.ownText + this.childNodes.map((child) => child.textContent).join("");
   }
 
   set textContent(value: string) {
+    if (this.nodeType === 3) {
+      this.data = value;
+      return;
+    }
     this.ownText = value;
     this.childNodes = [];
   }
@@ -47,11 +59,11 @@ export class FakeNode {
     this.textContent = value;
   }
 
-  appendChild(node: FakeNode) {
+  appendChild(node: this) {
     return this.insertBefore(node, null);
   }
 
-  insertBefore(node: FakeNode, before: FakeNode | null) {
+  insertBefore(node: this, before: this | null) {
     if (node.parentNode) node.parentNode.removeChild(node);
     const at = before ? this.childNodes.indexOf(before) : -1;
     if (at === -1) this.childNodes.push(node);
@@ -60,7 +72,7 @@ export class FakeNode {
     return node;
   }
 
-  removeChild(node: FakeNode) {
+  removeChild(node: this) {
     const at = this.childNodes.indexOf(node);
     if (at === -1) throw new Error("node is not a child");
     this.childNodes.splice(at, 1);
@@ -95,11 +107,7 @@ export class FakeNode {
     );
   }
 
-  focus() {
-    this.ownerDocument.activeElement = this;
-  }
-
-  contains(node: FakeNode | null): boolean {
+  contains(node: this | null): boolean {
     for (let at = node; at; at = at.parentNode) if (at === this) return true;
     return false;
   }
@@ -116,31 +124,46 @@ export class FakeNode {
   }
 }
 
-export class FakeText extends FakeNode {
-  private data: string;
-
-  constructor(document: FakeDocument, data: string) {
-    super(document, "#text", "http://www.w3.org/1999/xhtml");
-    this.nodeType = 3;
-    this.nodeName = "#text";
-    this.data = String(data);
-  }
-
-  override get textContent() {
-    return this.data;
-  }
-
-  override set textContent(value: string) {
-    this.data = value;
+export class FakeNode extends DomNode<FakeDocument> {
+  focus() {
+    this.ownerDocument.activeElement = this;
   }
 }
 
-export class FakeDocument {
+export class FakeText extends FakeNode {
+  constructor(document: FakeDocument, data: string) {
+    super(document, "#text");
+    this.initText(data);
+  }
+}
+
+class FakeEventTarget {
+  private listeners = new Map<string, Set<() => void>>();
+
+  addEventListener(name: string, listener: () => void) {
+    const set = this.listeners.get(name) ?? new Set();
+    set.add(listener);
+    this.listeners.set(name, set);
+  }
+
+  removeEventListener(name: string, listener: () => void) {
+    this.listeners.get(name)?.delete(listener);
+  }
+
+  count(name: string) {
+    return this.listeners.get(name)?.size ?? 0;
+  }
+
+  dispatch(name: string) {
+    for (const listener of [...(this.listeners.get(name) ?? [])]) listener();
+  }
+}
+
+export class FakeDocument extends FakeEventTarget {
   nodeType = 9;
   visibilityState: DocumentVisibilityState = "visible";
   body = new FakeNode(this, "body");
   activeElement: FakeNode = this.body;
-  private listeners = new Map<string, Set<() => void>>();
 
   get hidden() {
     return this.visibilityState !== "visible";
@@ -157,47 +180,9 @@ export class FakeDocument {
   createTextNode(data: string) {
     return new FakeText(this, data);
   }
-
-  addEventListener(name: string, listener: () => void) {
-    const set = this.listeners.get(name) ?? new Set();
-    set.add(listener);
-    this.listeners.set(name, set);
-  }
-
-  removeEventListener(name: string, listener: () => void) {
-    this.listeners.get(name)?.delete(listener);
-  }
-
-  count(name: string) {
-    return this.listeners.get(name)?.size ?? 0;
-  }
-
-  dispatch(name: string) {
-    for (const listener of [...(this.listeners.get(name) ?? [])]) listener();
-  }
 }
 
-export class FakeWindow {
-  private listeners = new Map<string, Set<() => void>>();
-
-  addEventListener(name: string, listener: () => void) {
-    const set = this.listeners.get(name) ?? new Set();
-    set.add(listener);
-    this.listeners.set(name, set);
-  }
-
-  removeEventListener(name: string, listener: () => void) {
-    this.listeners.get(name)?.delete(listener);
-  }
-
-  count(name: string) {
-    return this.listeners.get(name)?.size ?? 0;
-  }
-
-  dispatch(name: string) {
-    for (const listener of [...(this.listeners.get(name) ?? [])]) listener();
-  }
-}
+export class FakeWindow extends FakeEventTarget {}
 
 const originalDocument = Object.getOwnPropertyDescriptor(globalThis, "document");
 const originalWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
@@ -221,14 +206,17 @@ export function installDocument() {
 
 export const fakeWindow = () => (globalThis as unknown as { window: FakeWindow }).window;
 
-export async function settle() {
-  await act(async () => {
-    for (let i = 0; i < 20; i++) await Promise.resolve();
-  });
+export async function settle(rounds = 1) {
+  for (let round = 0; round < rounds; round++) {
+    await act(async () => {
+      for (let i = 0; i < 20; i++) await Promise.resolve();
+    });
+  }
 }
 
-export function all(root: FakeNode, tag: string): FakeNode[] {
-  return [...(root.localName === tag ? [root] : []), ...root.childNodes.flatMap((child) => all(child, tag))];
+export function all<N extends DomNode<unknown>>(root: N, tag?: string): N[] {
+  const match = tag === undefined || root.localName === tag;
+  return [...(match ? [root] : []), ...root.childNodes.flatMap((child) => all(child, tag))];
 }
 
 export function button(root: FakeNode, label: string) {

@@ -859,7 +859,10 @@ async fn background_set(webview: Webview, on: bool) -> Result<background::View, 
 }
 
 #[tauri::command]
-async fn background_remove_taken(webview: Webview) -> Result<background::View, String> {
+async fn background_remove_taken(
+    webview: Webview,
+    config: String,
+) -> Result<background::View, String> {
     trusted(&webview)?;
     let app = webview.app_handle().clone();
     tauri::async_runtime::spawn_blocking(move || {
@@ -867,7 +870,7 @@ async fn background_remove_taken(webview: Webview) -> Result<background::View, S
         if st.quitting.load(Ordering::SeqCst) {
             return Err("the app is quitting".to_string());
         }
-        let (r, _) = long_conn_viewed(&app, |c| c.remove_taken_background())?;
+        let (r, _) = long_conn_viewed(&app, |c| c.remove_taken_background(config.as_ref()))?;
         r?;
         let query = st.conn.grab().background_query();
         Ok(query.background_row())

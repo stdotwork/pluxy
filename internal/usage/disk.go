@@ -775,7 +775,11 @@ func (s *Store) prune() {
 		}
 		s.loadDaySummaries([]string{stem})
 		if rawPath := filepath.Join(s.dir, name); readSummaryFile(filepath.Join(s.dir, summarySubdir, stem+summarySuffix), stem, rawPath) != nil {
-			_ = os.Remove(rawPath)
+			s.sumMu.Lock()
+			if os.Remove(rawPath) == nil {
+				s.forgetBoundaries(stem)
+			}
+			s.sumMu.Unlock()
 		}
 	}
 }
@@ -857,6 +861,7 @@ func (s *Store) invalidateClosedSummary(day string) {
 	defer s.sumMu.Unlock()
 	if s.summaries != nil {
 		delete(s.summaries, day)
+		s.forgetBoundaries(day)
 	}
 	_ = os.Remove(filepath.Join(s.dir, summarySubdir, day+summarySuffix))
 }
@@ -946,7 +951,7 @@ func (s *Store) summaryDays(f Filter, todayDay string, incompleteToday bool) []*
 	if len(days) == 0 {
 		return nil
 	}
-	return s.loadDaySummaries(days)
+	return s.loadSummaries(days, f.boundaries())
 }
 
 func (s *Store) needsClosedFlush(days []string) bool {
@@ -967,6 +972,10 @@ func (s *Store) needsClosedFlush(days []string) bool {
 }
 
 func (s *Store) loadDaySummaries(days []string) []*daySummaryFile {
+	return s.loadSummaries(days, nil)
+}
+
+func (s *Store) loadSummaries(days []string, boundaries map[string]*boundaryDay) []*daySummaryFile {
 	s.sumMu.Lock()
 	defer s.sumMu.Unlock()
 	found := make([]*daySummaryFile, len(days))
@@ -974,50 +983,86 @@ func (s *Store) loadDaySummaries(days []string) []*daySummaryFile {
 	turns := make(chan struct{}, min(8, runtime.GOMAXPROCS(0)))
 	for i, day := range days {
 		rawPath := filepath.Join(s.dir, day+daySuffix)
-		if found[i] = s.summaries[day]; found[i] != nil && summaryFitsDayFile(found[i], rawPath) {
-			continue
+		b := boundaries[day]
+		var cached *daySummaryFile
+		if ds := s.summaries[day]; ds != nil && summaryFitsDayFile(ds, rawPath) {
+			if b == nil || b.reuse(s.boundaries, rawPath) {
+				found[i] = ds
+				continue
+			}
+			cached = ds
 		}
 		wg.Go(func() {
 			turns <- struct{}{}
 			defer func() { <-turns }()
-			found[i] = s.readDaySummary(day, rawPath)
+			found[i] = s.readDaySummary(day, rawPath, cached, b)
 		})
 	}
 	wg.Wait()
-	out := make([]*daySummaryFile, 0, len(days))
+	out := make([]*daySummaryFile, 0, len(days)+len(boundaries))
 	for i, ds := range found {
 		if ds == nil {
 			delete(s.summaries, days[i])
 			continue
 		}
 		s.summaries[days[i]] = ds
-		out = append(out, ds)
+		out = s.appendDay(out, ds, boundaries[days[i]])
 	}
 	return out
 }
 
-func (s *Store) readDaySummary(day, rawPath string) *daySummaryFile {
+func (s *Store) readDaySummary(day, rawPath string, ds *daySummaryFile, b *boundaryDay) *daySummaryFile {
 	sumPath := filepath.Join(s.dir, summarySubdir, day+summarySuffix)
-	if ds := readSummaryFile(sumPath, day, rawPath); ds != nil {
+	if ds == nil {
+		ds = readSummaryFile(sumPath, day, rawPath)
+	}
+	if ds != nil && b == nil {
 		return ds
 	}
-	rawFile, err := os.Lstat(rawPath)
+	at, err := os.Lstat(rawPath)
+	if err != nil || !at.Mode().IsRegular() {
+		return ds
+	}
+	file, err := private.Open(rawPath)
 	if err != nil {
-		return nil
+		return ds
+	}
+	defer file.Close()
+	rawFile, err := file.Stat()
+	if err != nil || !os.SameFile(at, rawFile) {
+		return ds
 	}
 	rawBytes := rawFile.Size()
+	if ds != nil && ds.RawBytes != rawBytes {
+		ds = nil
+	}
 	if s.onReadRaw != nil {
 		s.rawReadMu.Lock()
 		s.onReadRaw(day)
 		s.rawReadMu.Unlock()
 	}
 	var hours hourRows
-	if err := readDayFile(rawPath, func(e Event) { hours.add(&e, e.Timestamp.UTC().Hour()) }); err != nil {
-		return nil
+	snapshot := &io.LimitedReader{R: file, N: rawBytes}
+	if err := readDayRecords(snapshot, nil, func(e Event) {
+		hour := e.Timestamp.UTC().Hour()
+		if ds == nil {
+			hours.add(&e, hour)
+		}
+		if b != nil {
+			b.add(&e, hour)
+		}
+	}); err != nil || snapshot.N != 0 {
+		return ds
+	}
+	if b != nil {
+		b.finish(rawFile)
+	}
+	if ds != nil {
+		return ds
 	}
 	rows := append([]summaryRow{}, hours.rows...)
 	slices.SortFunc(rows, compareRows)
-	ds := &daySummaryFile{V: summaryVersion, Day: day, RawBytes: rawBytes, Oldest: hours.oldest, Rows: rows}
+	ds = &daySummaryFile{V: summaryVersion, Day: day, RawBytes: rawBytes, Oldest: hours.oldest, Rows: rows}
 	if err := writeSummaryFileAtomic(filepath.Join(s.dir, summarySubdir), sumPath, ds); err != nil {
 		log.Printf("error: usage: writing the summary of %s failed: %v", day, err)
 	}

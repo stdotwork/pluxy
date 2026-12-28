@@ -170,12 +170,16 @@ func (a *schemaAdapter) resolvePointer(ref string) any {
 	var cur any = a.root
 	for _, seg := range parts {
 		seg = strings.ReplaceAll(strings.ReplaceAll(seg, "~1", "/"), "~0", "~")
-		m, ok := cur.(map[string]any)
-		if !ok {
-			return nil
-		}
-		cur, ok = m[seg]
-		if !ok {
+		switch node := cur.(type) {
+		case map[string]any:
+			cur = node[seg]
+		case []any:
+			index, err := strconv.ParseUint(seg, 10, 64)
+			if err != nil || index >= uint64(len(node)) || len(seg) > 1 && seg[0] == '0' {
+				return nil
+			}
+			cur = node[index]
+		default:
 			return nil
 		}
 	}

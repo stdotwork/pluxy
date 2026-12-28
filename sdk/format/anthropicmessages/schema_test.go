@@ -224,6 +224,8 @@ func TestEncodeStructuredOutputSchemaAdaptation(t *testing.T) {
 		{"allOf with ref across two branches", `{"$defs":{"A":{"type":"object","properties":{"x":{"type":"string"}},"additionalProperties":false}},"allOf":[{"$ref":"#/$defs/A"},{"type":"object","properties":{"y":{"type":"string"}},"additionalProperties":false}]}`},
 		{"complex enum", `{"type":"object","properties":{"a":{"enum":[{"k":"v"}]}},"additionalProperties":false}`},
 		{"external ref", `{"$ref":"https://example.com/schema.json"}`},
+		{"recursive union branch", `{"anyOf":[{"$ref":"#/anyOf/0"}]}`},
+		{"recursive union pair", `{"anyOf":[{"$ref":"#/anyOf/1"},{"$ref":"#/anyOf/0"}]}`},
 		{"recursive ref", `{"$defs":{"Node":{"type":"object","properties":{"next":{"$ref":"#/$defs/Node"}},"additionalProperties":false}},"$ref":"#/$defs/Node"}`},
 	}
 	for _, tc := range unrepresentable {
@@ -286,6 +288,24 @@ func TestEncodeStructuredOutputLeavesOtherUpstreamsAlone(t *testing.T) {
 		}
 		if len(losses) != 0 {
 			t.Errorf("%s: losses = %+v", model, losses)
+		}
+	}
+}
+
+func TestStructuredSchemaArrayReferences(t *testing.T) {
+	cycle := json.RawMessage(`{"$defs":{"a/b~":{"oneOf":[{"$ref":"#/$defs/a~1b~0/oneOf/0"}]}},"$ref":"#/$defs/a~1b~0"}`)
+	if _, losses, ok := adaptStructuredSchema(cycle); ok || len(losses) != 1 || !strings.Contains(losses[0].Detail, "recursive") {
+		t.Errorf("expected a recursion loss for escaped reference, got %+v", losses)
+	}
+	raw := json.RawMessage(`{"$defs":{"a/b~":{"anyOf":[{"type":"string"},{"$ref":"#/$defs/a~1b~0/anyOf/0"}]}},"$ref":"#/$defs/a~1b~0/anyOf/1"}`)
+	if out, losses, ok := adaptStructuredSchema(raw); !ok || len(losses) != 0 || !bytes.Equal(out, raw) {
+		t.Errorf("acyclic schema changed: %s, losses = %+v", out, losses)
+	}
+
+	a := schemaAdapter{root: map[string]any{"anyOf": []any{"first", "second"}}}
+	for _, index := range []string{"", "-", "-1", "+1", "01", "2", "18446744073709551616"} {
+		if got := a.resolvePointer("#/anyOf/" + index); got != nil {
+			t.Errorf("invalid index %q resolved to %v", index, got)
 		}
 	}
 }

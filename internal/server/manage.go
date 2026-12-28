@@ -105,7 +105,8 @@ type Management struct {
 	TurnedOff         func(id string) (off bool, until *time.Time)
 	TurnOff           func(id string, off bool, until *time.Time) error
 	ConfigFileOnly    func() string
-	EditConfigAccount func(w http.ResponseWriter, read *Config, id string, fields map[string]json.RawMessage) bool
+	ConfigLock        sync.Locker
+	EditConfigAccount func(w http.ResponseWriter, read *Config, id string, fields map[string]json.RawMessage) *Config
 	QuotaPace         func(string, time.Time) map[string]int64
 	ReadsOnlyQuota    func(extension string) bool
 	CheckCallerNames  func(names []string) error
@@ -125,6 +126,7 @@ type Management struct {
 }
 
 type AccountRedactor interface {
+	ID(secret string) string
 	Headers(h map[string]string) map[string]string
 	RestoreHeaders(sent, cur map[string]string) (map[string]string, error)
 	RedactSettings(settings []byte) ([]byte, error)
@@ -462,6 +464,7 @@ func (m *Management) view(r cred.Record) AccountView {
 	v := AccountView{ID: r.ID, Name: r.Name(), Source: source, Extension: r.Extension, Kind: r.Credential.Kind, State: r.State,
 		Disabled: r.Disabled, DisabledUntil: r.OffUntil, Reason: r.Reason, Label: r.Label, Version: r.Version, SignIn: r.SignInID(), ExpiresAt: r.Credential.ExpiresAt,
 		Refreshable: m.creds.Refreshable(r), RenewalError: m.creds.LastRenewalError(r)}
+	v.SettingsRevision = m.storedRevision(r)
 	if m.AccountTags != nil {
 		v.Tags = m.AccountTags(r.ID, r.Registration)
 	}
@@ -590,8 +593,8 @@ func (m *Management) check(id string) *AccountCheck {
 	return m.Check(id)
 }
 
-func (m *Management) configView(a route.Account) AccountView {
-	v := AccountView{ID: a.ID, Name: a.ID, Source: "config", Extension: a.Extension, State: cred.StateActive}
+func (m *Management) configView(cfg *Config, a route.Account) AccountView {
+	v := AccountView{ID: a.ID, Name: a.ID, Source: "config", Extension: a.Extension, State: cred.StateActive, SettingsRevision: m.configRevision(cfg, a)}
 	if a.Credential != nil {
 		v.Kind = a.Credential.Kind
 		if m.Shape != nil {
@@ -613,6 +616,7 @@ func (m *Management) configView(a route.Account) AccountView {
 	if m.AccountTags != nil {
 		v.Tags = m.AccountTags(a.ID, "config:"+a.Extension)
 	}
+	v.SettingsIdentity = m.configIdentity(cfg, a, v.Settings)
 	v.EditInFile = m.configFileOnly()
 	v.Check = m.check(a.ID)
 	return v
@@ -631,8 +635,9 @@ func (m *Management) shownSettings(a route.Account) (json.RawMessage, bool) {
 }
 
 func (m *Management) View(id string) (AccountView, bool) {
-	if a, ok := m.configured(id); ok {
-		return m.configView(a), true
+	cfg := m.cfg()
+	if a, ok := configured(cfg, id); ok {
+		return m.configView(cfg, a), true
 	}
 	for _, rec := range m.creds.Records() {
 		if rec.ID == id {
@@ -651,7 +656,7 @@ func (m *Management) Views() []AccountView {
 	cfg := m.cfg()
 	views := []AccountView{}
 	for _, a := range cfg.Accounts() {
-		views = append(views, m.configView(a))
+		views = append(views, m.configView(cfg, a))
 	}
 	for _, rec := range m.creds.Records() {
 		if _, shadowed := configured(cfg, rec.ID); !shadowed {
@@ -1052,8 +1057,20 @@ func (m *Management) patch(w http.ResponseWriter, r *http.Request) {
 		m.patchTag(w, r, req)
 		return
 	}
+	var revision string
+	if raw, sent := req["settings_revision"]; sent {
+		if json.Unmarshal(raw, &revision) != nil || revision == "" || req["disabled"] != nil || req["disabled_until"] != nil || req["only_here"] != nil {
+			respond.Error(w, http.StatusBadRequest, "invalid_request", "send a settings_revision from /accounts with account settings only")
+			return
+		}
+		delete(req, "settings_revision")
+	}
 	cfg := m.cfg()
 	if cfgAcct, ok := configured(cfg, id); ok {
+		if revision != "" && revision != m.configRevision(cfg, cfgAcct) {
+			writeCredError(w, errSettingsChanged)
+			return
+		}
 		m.patchConfigured(w, cfg, id, cfgAcct, req)
 		return
 	}
@@ -1153,21 +1170,21 @@ func (m *Management) patch(w http.ResponseWriter, r *http.Request) {
 		m.setOnlyHere(w, id, *onlyHere, onlyIf)
 		return
 	}
-	var probe route.Account
-	recs := m.creds.Records()
-	i := slices.IndexFunc(recs, func(r cred.Record) bool { return r.ID == id })
-	if i >= 0 {
-		probe = recs[i].Account
+	current, found := m.creds.Record(id)
+	if revision != "" && found && revision != m.storedRevision(current) {
+		writeCredError(w, errSettingsChanged)
+		return
 	}
+	probe := current.Account
 	for _, c := range changes {
 		if err := c(&probe); err != nil {
 			respond.Error(w, http.StatusBadRequest, "invalid_request", err.Error())
 			return
 		}
 	}
-	if _, sent := req["quota_only"]; sent && !probe.QuotaOnly && i >= 0 && m.readsOnlyQuota(recs[i].Extension) {
+	if _, sent := req["quota_only"]; sent && !probe.QuotaOnly && found && m.readsOnlyQuota(current.Extension) {
 		respond.Error(w, http.StatusBadRequest, "invalid_request", fmt.Sprintf(
-			"quota_only: account %q belongs to %s, which only reads quota, so it can only show its quota", id, recs[i].Extension))
+			"quota_only: account %q belongs to %s, which only reads quota, so it can only show its quota", id, current.Extension))
 		return
 	}
 	var change func(*route.Account, cred.Record) error
@@ -1199,7 +1216,7 @@ func (m *Management) patch(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	replaced, rec, err := m.creds.UpdateAccount(id, nil, change, turn, label)
+	replaced, rec, err := m.editStoredAccount(id, revision, change, turn, label)
 	if err != nil {
 		writeCredError(w, err)
 		return
@@ -1281,13 +1298,18 @@ func (m *Management) patchConfigured(w http.ResponseWriter, cfg *Config, id stri
 		return
 	}
 	if len(fields) > 0 {
+		cfg = m.patchConfigFields(w, cfg, id, a, fields)
+		if cfg == nil {
+			return
+		}
 		var ok bool
-		if a, ok = m.patchConfigFields(w, cfg, id, a, fields); !ok {
+		if a, ok = configured(cfg, id); !ok {
+			respond.Error(w, http.StatusInternalServerError, "internal", "the saved config does not contain the edited account")
 			return
 		}
 	}
 	if turn == nil {
-		respond.JSON(w, http.StatusOK, management.AccountReply{Account: m.configView(a)})
+		respond.JSON(w, http.StatusOK, management.AccountReply{Account: m.configView(cfg, a)})
 		return
 	}
 	if m.TurnOff != nil {
@@ -1299,38 +1321,38 @@ func (m *Management) patchConfigured(w http.ResponseWriter, cfg *Config, id stri
 	if !turn.Off && m.state != nil {
 		m.state.Unban(id)
 	}
-	respond.JSON(w, http.StatusOK, management.AccountReply{Account: m.configView(a)})
+	respond.JSON(w, http.StatusOK, management.AccountReply{Account: m.configView(cfg, a)})
 }
 
-func (m *Management) patchConfigFields(w http.ResponseWriter, cfg *Config, id string, a route.Account, req map[string]json.RawMessage) (route.Account, bool) {
+func (m *Management) patchConfigFields(w http.ResponseWriter, cfg *Config, id string, a route.Account, req map[string]json.RawMessage) *Config {
 	if why := m.configFileOnly(); why != "" {
 		respond.Error(w, http.StatusConflict, "in_config", fmt.Sprintf("account %q is set in core's config; %s", id, why))
-		return a, false
+		return nil
 	}
 	if _, sent := req["label"]; sent {
 		respond.Error(w, http.StatusConflict, "conflict", fmt.Sprintf("account %q comes from the config file, where its ID is its name; it takes no label", id))
-		return a, false
+		return nil
 	}
 	probe := a
 	for _, name := range slices.Sorted(maps.Keys(req)) {
 		raw := req[name]
 		if name == "api_key" {
 			respond.Error(w, http.StatusBadRequest, "invalid_request", fmt.Sprintf("api_key cannot be changed here: account %q is set in the config, so its key changes only in the file", id))
-			return a, false
+			return nil
 		}
 		if name == "settings" {
 			if m.Redactor == nil {
 				respond.Error(w, http.StatusInternalServerError, "internal", "settings cannot be changed: core set no redactor for them")
-				return a, false
+				return nil
 			}
 			var obj map[string]json.RawMessage
 			if string(raw) != "null" && (json.Unmarshal(raw, &obj) != nil || obj == nil) {
 				respond.Error(w, http.StatusBadRequest, "invalid_request", "settings must be an object, or null for none")
-				return a, false
+				return nil
 			}
 			if err := m.restoreSettings(&probe, raw); err != nil {
 				writeCredError(w, err)
-				return a, false
+				return nil
 			}
 			continue
 		}
@@ -1344,35 +1366,35 @@ func (m *Management) patchConfigFields(w http.ResponseWriter, cfg *Config, id st
 		if !ok {
 			respond.Error(w, http.StatusBadRequest, "invalid_request", fmt.Sprintf("%q cannot be changed here: send disabled, settings or any of %s",
 				name, strings.Join(slices.Sorted(maps.Keys(patchFields)), ", ")))
-			return a, false
+			return nil
 		}
 		if err := set(&probe, raw); err != nil {
 			respond.Error(w, http.StatusBadRequest, "invalid_request", fmt.Sprintf("%s: %v", name, err))
-			return a, false
+			return nil
 		}
 	}
 	if _, sent := req["quota_only"]; sent && !probe.QuotaOnly && m.readsOnlyQuota(a.Extension) {
 		respond.Error(w, http.StatusBadRequest, "invalid_request", fmt.Sprintf(
 			"quota_only: account %q belongs to %s, which only reads quota, so it can only show its quota", id, a.Extension))
-		return a, false
+		return nil
 	}
 	if err := probe.Check(); err != nil {
 		respond.Error(w, http.StatusBadRequest, "invalid_request", err.Error())
-		return a, false
+		return nil
 	}
 	if err := m.movedSecrets(a, probe, a.Credential, configAccount, req); err != nil {
 		writeCredError(w, err)
-		return a, false
+		return nil
 	}
 	before, err := accountFields(a)
 	if err != nil {
 		respond.Error(w, http.StatusInternalServerError, "internal", err.Error())
-		return a, false
+		return nil
 	}
 	now, err := accountFields(probe)
 	if err != nil {
 		respond.Error(w, http.StatusInternalServerError, "internal", err.Error())
-		return a, false
+		return nil
 	}
 	fields := map[string]json.RawMessage{}
 	for name := range req {
@@ -1381,19 +1403,13 @@ func (m *Management) patchConfigFields(w http.ResponseWriter, cfg *Config, id st
 		}
 	}
 	if len(fields) == 0 {
-		return a, true
+		return cfg
 	}
 	if m.EditConfigAccount == nil {
 		m.stored(w, id)
-		return a, false
+		return nil
 	}
-	if !m.EditConfigAccount(w, cfg, id, fields) {
-		return a, false
-	}
-	if cur, ok := m.configured(id); ok {
-		return cur, true
-	}
-	return probe, true
+	return m.EditConfigAccount(w, cfg, id, fields)
 }
 
 func accountFields(a route.Account) (map[string]json.RawMessage, error) {
@@ -1457,6 +1473,10 @@ func (m *Management) refresh(w http.ResponseWriter, r *http.Request) {
 }
 
 func writeCredError(w http.ResponseWriter, err error) {
+	if errors.Is(err, errSettingsChanged) {
+		respond.Error(w, http.StatusConflict, "settings_changed", err.Error())
+		return
+	}
 	e := credImportError(err)
 	respond.JSON(w, e.Status, e.Body)
 }

@@ -117,6 +117,9 @@ func TestInstallRefusesAnotherConfig(t *testing.T) {
 	if _, err := sd.Remove(ctx, "/b/config.json"); !errors.As(err, &other) {
 		t.Fatalf("Remove for another config: err = %v", err)
 	}
+	if err := sd.SetStarts(ctx, service.Unit{Config: "/b/config.json"}, false); !errors.As(err, &other) || !f.Enabled() {
+		t.Errorf("disable for another config: err = %v, enabled = %v", err, f.Enabled())
+	}
 	if _, err := os.Stat(sd.UnitPath()); err != nil {
 		t.Error("the refused remove took the unit file out")
 	}
@@ -218,6 +221,51 @@ func TestInstallSaysWhenSystemdReadsAnotherFile(t *testing.T) {
 	}
 }
 
+func TestControlRefusesAnotherLoadedUnit(t *testing.T) {
+	ctx := t.Context()
+	f := servicetest.New(t.TempDir())
+	sd := f.Systemd()
+	if _, err := sd.Install(ctx, service.Unit{Program: "/p", Config: "/c.json"}); err != nil {
+		t.Fatal(err)
+	}
+	f.Fragment = "/etc/systemd/user/pluxy.service"
+	if err := sd.Control(ctx, "stop"); err == nil || !strings.Contains(err.Error(), f.Fragment) || f.Active() != "active" {
+		t.Errorf("stop: %v, active: %q", err, f.Active())
+	}
+}
+
+func TestDisableRefusesAnotherLoadedUnit(t *testing.T) {
+	ctx := context.Background()
+	f := servicetest.New(t.TempDir())
+	sd := f.Systemd()
+	want := service.Unit{Program: "/p", Config: "/c.json"}
+	if _, err := sd.Install(ctx, want); err != nil {
+		t.Fatal(err)
+	}
+	f.Fragment = "/etc/systemd/user/pluxy.service"
+	if err := sd.SetStarts(ctx, want, false); err == nil || !strings.Contains(err.Error(), f.Fragment) {
+		t.Errorf("disable: %v", err)
+	}
+	if _, err := sd.Remove(ctx, want.Config); err == nil || !strings.Contains(err.Error(), f.Fragment) {
+		t.Errorf("remove: %v", err)
+	}
+	if f.Active() != "active" || !f.Enabled() || !lingerOn(f) {
+		t.Errorf("changed another unit: %v", f.Calls())
+	}
+}
+
+func TestCheckWithoutSystemctl(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	t.Setenv("HOME", t.TempDir())
+	sd, err := service.NewSystemd(os.Getenv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := sd.Check(context.Background()); !errors.Is(err, service.ErrUnsupported) {
+		t.Errorf("Check = %v", err)
+	}
+}
+
 func TestCheckWithoutUserManager(t *testing.T) {
 	f := servicetest.New(t.TempDir())
 	f.NoManager = true
@@ -250,5 +298,51 @@ func TestRemoveKeepsAUnitFolderThatHoldsOtherFiles(t *testing.T) {
 	}
 	if _, err := os.Stat(other); err != nil {
 		t.Errorf("remove took a file that is not pluxy's: %v", err)
+	}
+}
+
+func TestRemoveKeepsLinkedUnitFolders(t *testing.T) {
+	for _, level := range []string{"user", "systemd", "moved"} {
+		t.Run(level, func(t *testing.T) {
+			f := servicetest.New(t.TempDir())
+			link, dir := f.UnitDir, t.TempDir()
+			if level == "systemd" {
+				link = filepath.Dir(link)
+			}
+			if err := os.MkdirAll(filepath.Dir(link), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(dir, link); err != nil {
+				t.Fatal(err)
+			}
+			sd := f.Systemd()
+			if _, err := sd.Install(t.Context(), service.Unit{Program: "/p", Config: "/c.json"}); err != nil {
+				t.Fatal(err)
+			}
+			other := "other.service"
+			if level == "moved" {
+				other, dir = service.Name, t.TempDir()
+				sd.Run = func(ctx context.Context, name string, args ...string) ([]byte, error) {
+					if name == "systemctl" && args[1] == "disable" {
+						if err := os.Remove(link); err != nil {
+							t.Fatal(err)
+						}
+						if err := os.Symlink(dir, link); err != nil {
+							t.Fatal(err)
+						}
+					}
+					return f.Run(ctx, name, args...)
+				}
+			}
+			if err := os.WriteFile(filepath.Join(dir, other), []byte("other"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := sd.Remove(t.Context(), "/c.json"); err != nil {
+				t.Fatal(err)
+			}
+			if b, err := os.ReadFile(filepath.Join(link, other)); err != nil || string(b) != "other" {
+				t.Fatalf("other unit via link: %q, %v", b, err)
+			}
+		})
 	}
 }

@@ -22,6 +22,21 @@ func compactJSON(t *testing.T, s string) string {
 	return b.String()
 }
 
+func TestParseEscapedMessageText(t *testing.T) {
+	const body = `{"model":"m","messages":[{"role":"user","content":"a\"b\\c\nd\te\rf\bg\fh\u2028\u2029\u003cscript\u003e\u0026\u003c/script\u003e\u0001\ufffd"}],"stream":false}`
+	const want = "a\"b\\c\nd\te\rf\bg\fh\u2028\u2029<script>&</script>\x01\ufffd"
+	req, err := ParseRequest([]byte(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(req.Items) != 1 || len(req.Items[0].Content) != 1 {
+		t.Fatalf("got %+v, want one message with one part", req.Items)
+	}
+	if part := req.Items[0].Content[0]; part.Type != llm.PartText || part.Text != want {
+		t.Errorf("got %s %q, want text %q", part.Type, part.Text, want)
+	}
+}
+
 func TestParseThenEncodeRequest(t *testing.T) {
 	in := `{"model":"m","stream":true,"max_tokens":50,"temperature":0.5,"stop":"END",
 	"tools":[{"type":"function","function":{"name":"get_weather","description":"Weather","parameters":{"type":"object"}}}],

@@ -95,7 +95,7 @@ type AccountPool struct {
 
 func AccountPools(accounts []Account) []AccountPool {
 	byPriority := slices.Clone(accounts)
-	slices.SortStableFunc(byPriority, func(a, b Account) int { return b.Priority - a.Priority })
+	slices.SortStableFunc(byPriority, func(a, b Account) int { return cmp.Compare(b.Priority, a.Priority) })
 	var pools []AccountPool
 	for i := range byPriority {
 		a := &byPriority[i]

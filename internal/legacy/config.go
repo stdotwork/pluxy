@@ -686,8 +686,8 @@ type translator struct {
 }
 
 type served struct {
-	ext, account, item string
-	names              []string
+	ext, item string
+	names     []string
 }
 
 func (x *translator) fileKey(path string) string {
@@ -736,6 +736,7 @@ func (x *translator) move(from, to string) {
 			x.mark(NotBrought, p, Row{Why: "the file sets " + display(to+rest) + " too, and CLIProxyAPI reads that one"})
 			return
 		}
+		x.markEmptyParent(to + rest)
 		x.origin[to+rest] = x.fileKey(p)
 	})
 	if has {
@@ -744,6 +745,25 @@ func (x *translator) move(from, to string) {
 		set(x.t, to, v)
 	}
 	del(x.t, from)
+}
+
+func (x *translator) markEmptyParent(path string) {
+	for i, c := range path {
+		if c != '.' {
+			continue
+		}
+		parent := path[:i]
+		v, ok := get(x.t, parent)
+		if !ok {
+			return
+		}
+		if m, isMap := v.(tree); v == nil || isMap && len(m) == 0 {
+			if !x.res.Ledger.Has(ConfigItem(x.fileKey(parent))) {
+				x.mark(NotBrought, parent, Row{Why: "empty"})
+			}
+			return
+		}
+	}
 }
 
 func occupied(cur any, rest string) bool {
@@ -790,14 +810,11 @@ func (x *translator) run() error {
 	var providers tree
 	switch v := x.t["api-keys"].(type) {
 	case []any:
-		if _, ok := get(x.t, "access.api-keys"); !ok {
-			set(x.t, "access.api-keys", v)
-			x.origin["access.api-keys"] = "api-keys"
-		} else {
-			x.mark(NotBrought, "api-keys", Row{Why: "the file sets access.api-keys too, and CLIProxyAPI reads that one"})
-		}
-		delete(x.t, "api-keys")
+		x.move("api-keys", "access.api-keys")
 	case tree:
+		if len(v) == 0 {
+			x.mark(NotBrought, "api-keys", Row{Why: "empty"})
+		}
 		providers = v
 		delete(x.t, "api-keys")
 	case nil:
@@ -1375,7 +1392,7 @@ func (x *translator) providers(v8 tree) error {
 				if err != nil {
 					return err
 				}
-				if st, _ := a["settings"].(map[string]any); f.v8 == "codex" && st["base_url"] == nil {
+				if a == nil {
 					x.note(fmt.Sprintf("config.yaml: %s key %s has no base-url: dropped, as CLIProxyAPI drops a Codex API key without one", display(path), id),
 						fmt.Sprintf("keys[%d] has no base-url: CLIProxyAPI drops a Codex API key without one too", ki))
 					continue
@@ -1531,6 +1548,7 @@ func (x *translator) account(f family, g, k tree, id, path string) (map[string]a
 		a["weight"] = n
 	}
 	maxCompletion, modelCount := 0, 0
+	var names []string
 	if mv := field(g, k, "models"); mv != nil {
 		list, ok := mv.([]any)
 		if !ok {
@@ -1654,11 +1672,7 @@ func (x *translator) account(f family, g, k tree, id, path string) (map[string]a
 				models = append(models, entry)
 			}
 		}
-		var names []string
-		for pub := range public {
-			names = append(names, pub)
-		}
-		slices.Sort(names)
+		names = slices.Sorted(maps.Keys(public))
 		for _, pub := range pooled {
 			x.notes = append(x.notes, fmt.Sprintf("config.yaml: %s key %s: models: the alias %q lists %d upstream models, which CLIProxyAPI rotates over as a pool; pluxy brings them as a model pool on the account, taking turns and failing over in the same way",
 				display(path), id, pub, len(public[pub])))
@@ -1670,7 +1684,6 @@ func (x *translator) account(f family, g, k tree, id, path string) (map[string]a
 		if len(models) > 0 {
 			a["models"] = models
 		}
-		x.served = append(x.served, served{ext: f.extension, account: id, item: x.item, names: names})
 	}
 	if p, err := scalar(field(g, k, "prefix"), path+".prefix"); err != nil {
 		return nil, err
@@ -1762,6 +1775,9 @@ func (x *translator) account(f family, g, k tree, id, path string) (map[string]a
 		if x.res.Import.CodexModelLevelCooling {
 			settings["model_level_cooling"] = true
 		}
+		if u == "" {
+			return nil, nil
+		}
 	case "claude":
 		rebuild, err := boolean_(field(g, k, "rebuild-mid-system-message"), path+".rebuild-mid-system-message")
 		if err != nil {
@@ -1791,6 +1807,9 @@ func (x *translator) account(f family, g, k tree, id, path string) (map[string]a
 	}
 	if len(settings) > 0 {
 		a["settings"] = settings
+	}
+	if len(names) > 0 {
+		x.served = append(x.served, served{ext: f.extension, item: x.item, names: names})
 	}
 	return a, nil
 }
@@ -1893,11 +1912,11 @@ func (x *translator) oauthModels() error {
 			if err != nil {
 				return err
 			}
-			for k, v := range e {
+			for _, k := range slices.Sorted(maps.Keys(e)) {
 				switch k {
 				case "name", "alias", "display-name", "fork", "force-mapping":
 				case "openapi":
-					if !isZero(v) {
+					if !isZero(e[k]) {
 						x.laterKeys = append(x.laterKeys, "oauth.model-alias."+k+" ("+openAPILater+")")
 						why = append(why, k+" not brought (not supported yet: "+openAPILater+")")
 					}

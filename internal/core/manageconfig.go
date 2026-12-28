@@ -1,6 +1,7 @@
 package core
 
 import (
+	"bytes"
 	"cmp"
 	"crypto/rand"
 	"crypto/sha256"
@@ -50,9 +51,7 @@ func (c *Core) writeConfigFor(r *http.Request, why string, edit func(cur []byte)
 }
 
 func (c *Core) writeConfig(who string, check versionCheck, why string, edit func(cur []byte) ([]byte, error)) error {
-	c.reloading.Lock()
-	defer c.reloading.Unlock()
-	return c.editConfig(who, why, func(cur []byte) ([]byte, error) {
+	_, err := c.writeConfigSnapshot(who, why, func(cur []byte) ([]byte, error) {
 		if check != nil {
 			if err := check(cur); err != nil {
 				return nil, err
@@ -60,10 +59,27 @@ func (c *Core) writeConfig(who string, check versionCheck, why string, edit func
 		}
 		return edit(cur)
 	})
+	return err
 }
 
-func writeFileAtomic(path string, b []byte) error {
-	return writeFileAtomicIf(path, b, nil)
+func (c *Core) writeConfigSnapshot(who, why string, edit func(cur []byte) ([]byte, error)) (*server.Config, error) {
+	c.reloading.Lock()
+	defer c.reloading.Unlock()
+	if err := c.editConfig(who, why, edit); err != nil {
+		return nil, err
+	}
+	return c.Config(), nil
+}
+
+func writeConfigIfUnchanged(path string, before, after []byte) error {
+	unchanged := func() bool {
+		now, err := private.ReadFile(path)
+		return err == nil && bytes.Equal(now, before)
+	}
+	if !unchanged() {
+		return errFileChanged
+	}
+	return writeFileAtomicIf(path, after, unchanged)
 }
 
 var beforeConfigRename = func() {}

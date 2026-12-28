@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"io"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -900,50 +901,32 @@ func TestNonStrictToolsAreNotClosed(t *testing.T) {
 }
 
 func acceptsNull(s map[string]any) bool {
-	seen := false
-	if v, ok := s["type"]; ok {
-		seen = true
-		found := v == "null"
-		if l, ok := v.([]any); ok {
-			for _, x := range l {
-				found = found || x == "null"
-			}
-		}
-		if !found {
+	if v, ok := s["type"]; ok && v != "null" {
+		types, _ := v.([]any)
+		if !slices.Contains(types, "null") {
 			return false
 		}
 	}
-	if v, ok := s["enum"].([]any); ok {
-		seen = true
-		found := false
-		for _, x := range v {
-			found = found || x == nil
-		}
-		if !found {
-			return false
-		}
+	if values, ok := s["enum"].([]any); ok && !slices.Contains(values, nil) {
+		return false
 	}
-	if v, ok := s["const"]; ok {
-		seen = true
-		if v != nil {
-			return false
-		}
+	if s["const"] != nil {
+		return false
 	}
 	for _, k := range []string{"anyOf", "oneOf"} {
-		if l, ok := s[k].([]any); ok {
-			seen = true
-			found := false
-			for _, b := range l {
-				if bm, ok := b.(map[string]any); ok && acceptsNull(bm) {
-					found = true
+		if branches, ok := s[k].([]any); ok {
+			matches := 0
+			for _, b := range branches {
+				if acceptsNull(b.(map[string]any)) {
+					matches++
 				}
 			}
-			if !found {
+			if matches == 0 || k == "oneOf" && matches != 1 {
 				return false
 			}
 		}
 	}
-	return seen
+	return true
 }
 
 func TestStrictOptionalPropertyAcceptsNull(t *testing.T) {
@@ -951,7 +934,13 @@ func TestStrictOptionalPropertyAcceptsNull(t *testing.T) {
 		"plainType":       `{"type":"string"}`,
 		"typeList":        `{"type":["string","integer"]}`,
 		"plainAnyOf":      `{"anyOf":[{"type":"string"},{"type":"number"}]}`,
+		"multipleAnyOf":   `{"anyOf":[{"type":["string","null"]},{"type":["integer","null"]}]}`,
 		"plainOneOf":      `{"oneOf":[{"type":"string"},{"type":"number"}]}`,
+		"singleNull":      `{"oneOf":[{"type":"string"},{"type":"null"}]}`,
+		"overlapping":     `{"oneOf":[{"type":["string","null"]},{"type":["integer","null"]}]}`,
+		"overlapEnum":     `{"oneOf":[{"type":"null"},{"enum":[null,"x"]}]}`,
+		"implicitNull":    `{"oneOf":[{"minLength":1},{"type":"integer"}]}`,
+		"nestedOverlap":   `{"anyOf":[{"oneOf":[{"type":"null"},{"const":null}]},{"type":"string"}]}`,
 		"plainEnum":       `{"enum":["x","y"]}`,
 		"typeEnum":        `{"type":"string","enum":["a","b"],"description":"d","title":"T"}`,
 		"typeAnyOf":       `{"type":"string","anyOf":[{"minLength":1},{"maxLength":0}],"description":"d"}`,
@@ -969,6 +958,9 @@ func TestStrictOptionalPropertyAcceptsNull(t *testing.T) {
 	params := `{"type":"object","properties":{` + strings.Join(parts, ",") + `}}`
 	tools, _ := strictTools(t, `[{"type":"function","name":"f","strict":true,"parameters":`+params+`}]`)
 	out := mustJSON(t, tools[0]["parameters"]).(map[string]any)
+	if !strictFlag(t, tools[0]) || len(out["required"].([]any)) != len(props) {
+		t.Fatalf("expected strict tool with all properties required, got %s", mustMarshal(t, tools[0]))
+	}
 	got := out["properties"].(map[string]any)
 	for name := range props {
 		pm, ok := got[name].(map[string]any)
@@ -979,7 +971,10 @@ func TestStrictOptionalPropertyAcceptsNull(t *testing.T) {
 	sameJSON(t, got["plainType"], `{"type":["string","null"]}`)
 	sameJSON(t, got["typeList"], `{"type":["string","integer","null"]}`)
 	sameJSON(t, got["plainAnyOf"], `{"anyOf":[{"type":"string"},{"type":"number"},{"type":"null"}]}`)
+	sameJSON(t, got["multipleAnyOf"], props["multipleAnyOf"])
 	sameJSON(t, got["plainOneOf"], `{"oneOf":[{"type":"string"},{"type":"number"},{"type":"null"}]}`)
+	sameJSON(t, got["singleNull"], props["singleNull"])
+	sameJSON(t, got["overlapping"], `{"anyOf":[`+props["overlapping"]+`,{"type":"null"}]}`)
 	sameJSON(t, got["plainEnum"], `{"enum":["x","y",null]}`)
 	sameJSON(t, got["typeEnum"], `{"description":"d","title":"T","anyOf":[{"type":"string","enum":["a","b"]},{"type":"null"}]}`)
 	sameJSON(t, got["typeAnyOf"], `{"description":"d","anyOf":[{"type":"string","anyOf":[{"minLength":1},{"maxLength":0}]},{"type":"null"}]}`)

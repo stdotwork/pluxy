@@ -1,22 +1,27 @@
 import { useEffect, useId, useRef, useState } from "preact/hooks";
-import type { Account } from "../api";
+import { type Account, type AccountChange, problem } from "../api";
 import { accountIdentities, usePrivacy } from "../privacy";
 import { guardLeave } from "../shell";
 import { strings } from "../strings";
-import { Button, Choices, Facts, Notice, Switch, useAction, useKit, useLoad } from "../ui";
+import { Button, Choices, Facts, Notice, Switch, useKit, useLoad } from "../ui";
 import {
   accountChange,
   addressMoved,
   asksForKeyAgain,
   codexWebSocketsOn,
+  type Decisions,
+  displayedInteger,
   draftChanged,
   draftOf,
   exactNumbers,
   type InvalidField,
   type ModelDraft,
   modelRow,
+  type ReviewField,
+  reviewDraft,
   type ServedName,
   type SettingsDraft,
+  sameEditableAccount,
   servedNames,
   settingsObject,
 } from "./accountSettings.helpers";
@@ -33,6 +38,8 @@ const t = strings("accountSettings", {
   proxyUrlPlaceholder: "socks5://username:password@proxy_ip:port/",
   proxyUrlHint:
     "Leave empty to use the global proxy, or enter direct or none. Redacted credentials stay unchanged unless you enter a new URL.",
+  approximate:
+    "Values marked ≈ are too large to display exactly. Leave them unchanged to keep the exact saved numbers.",
   priority: "Priority (priority)",
   priorityPlaceholder: "e.g. 10 or -1",
   priorityHint: "Integers only. Larger value means higher priority.",
@@ -108,6 +115,21 @@ const t = strings("accountSettings", {
   discardMessage: "You have unsaved edits in this form. Closing will discard them.",
   discard: "Discard changes",
   keepEditing: "Keep editing",
+  changed: "This account changed elsewhere. Nothing was saved.",
+  readFailed: "Couldn’t refresh settings. Your draft is intact. Select Save to try again.",
+  replaced:
+    "This account or its sign-in changed. Copy any edits you need. Close and reopen settings to start a new draft.",
+  updated: "Your draft will use the latest {fields}.",
+  choose: "Choose which values to keep, then review the draft before saving.",
+  keep: "Keep mine",
+  useSaved: "Use saved",
+  showSaved: "Show saved value",
+  empty: "Empty",
+  review: "Review draft",
+  back: "Back to draft",
+  paidOn: "Paid usage is on. To turn it off, change it again in the draft.",
+  paidOff: "Paid usage is off. To allow it, turn it on again in the draft.",
+  keyReset: "If you change the address, enter the key again.",
   invalid_conflict:
     "This account or a setting you edited changed elsewhere. Nothing was saved. Close and reopen settings to review the changes.",
   invalid_priority: "Priority must be an integer.",
@@ -210,12 +232,12 @@ export function AccountSettings(props: { account: Account }) {
               </pre>
             ),
           ],
-          [t("priority"), a.priority ?? 0],
-          [t("weight"), a.weight],
+          [t("priority"), displayedInteger(a.priority ?? 0)],
+          [t("weight"), a.weight === undefined ? undefined : displayedInteger(a.weight)],
           [t("disableCooling"), flag(a.disable_cooling)],
           [t("spendPaidUsage"), offersPaidUsage(a) ? flag(a.spend_paid_usage ?? false) : undefined],
-          [t("retry"), a.request_retry ?? t("inherit")],
-          [t("maxConcurrency"), a.max_concurrency || t("noLimit")],
+          [t("retry"), a.request_retry === undefined ? t("inherit") : displayedInteger(a.request_retry)],
+          [t("maxConcurrency"), a.max_concurrency ? displayedInteger(a.max_concurrency) : t("noLimit")],
           [t("models"), p.text(modelText(a.models), ids)],
           [t("excluded"), p.text(excludedText(a.excluded_models), ids)],
           [t("aliases"), p.text(aliasText(a.model_alias), ids)],
@@ -260,8 +282,8 @@ export function AccountEdit(props: {
   disabled?: boolean;
 }) {
   const [alias, setAlias] = useState(aliasInAddress);
-  const inFileOnly = !!props.account.edit_in_file;
-  const [open, setOpen] = useState(alias !== undefined && !inFileOnly);
+  const readOnly = !!props.account.edit_in_file || !!props.account.moving;
+  const [open, setOpen] = useState(alias !== undefined && !readOnly);
   const close = () => {
     setOpen(false);
     if (alias !== undefined) {
@@ -271,7 +293,7 @@ export function AccountEdit(props: {
   };
   return (
     <>
-      <Button disabled={props.disabled || inFileOnly} onClick={() => setOpen(true)}>
+      <Button disabled={props.disabled || readOnly} onClick={() => setOpen(true)}>
         {t("edit")}
       </Button>
       {open && (
@@ -305,6 +327,91 @@ function forgetAlias() {
   history.replaceState(null, "", `${location.hash.slice(0, at)}${rest ? `?${rest}` : ""}`);
 }
 
+function ReviewChanges(props: {
+  latest: Account;
+  change: AccountChange;
+  opened: Account;
+  draft: SettingsDraft;
+  accept: (next: SettingsDraft) => void;
+  back: () => void;
+}) {
+  const { latest, change } = props;
+  const privacy = usePrivacy();
+  const [decisions, setDecisions] = useState<Decisions>({});
+  const { next, both, changed } = reviewDraft(props.opened, latest, props.draft, change, decisions);
+  const saved = draftOf(latest);
+  const heading = useRef<HTMLDivElement>(null);
+  useEffect(() => heading.current?.focus(), []);
+  const value = (key: ReviewField, d: SettingsDraft) => {
+    switch (key) {
+      case "priority":
+      case "weight":
+      case "maxConcurrency":
+        return d[key] || "—";
+      case "retry":
+        return d.retry === "custom" ? d.retryCount : t("inherit");
+      case "disableCooling":
+        return t(d.disableCooling ? "on" : "off");
+    }
+  };
+  return (
+    <div class="stack" data-part="account-review">
+      <div ref={heading} tabIndex={-1}>
+        <Notice tone="warn">{t("changed")}</Notice>
+      </div>
+      {changed.length > 0 && <span>{t("updated", { fields: changed.map((key) => t(key)).join(", ") })}</span>}
+      {both.length > 0 && <span>{t("choose")}</span>}
+      {both.map((key) => {
+        const entry = saved[key];
+        const inexact = key === "settings" && latest.settings_inexact;
+        return (
+          <div key={key}>
+            <Choices
+              label={t(key)}
+              value={decisions[key]}
+              choices={[
+                { value: "saved", label: t("useSaved"), note: value(key, saved) },
+                ...(inexact
+                  ? []
+                  : [{ value: "mine" as const, label: t("keep"), note: value(key, props.draft) }]),
+              ]}
+              onChange={(v) => setDecisions({ ...decisions, [key]: v })}
+            />
+            {inexact ? (
+              <small>{t("invalid_settingsNumber")}</small>
+            ) : (
+              !privacy.on &&
+              !value(key, saved) && (
+                <details>
+                  <summary>{t("showSaved")}</summary>
+                  <pre class="mono account-settings-json">
+                    {typeof entry === "string" ? entry || t("empty") : JSON.stringify(entry, null, 2)}
+                  </pre>
+                </details>
+              )
+            )}
+          </div>
+        );
+      })}
+      {(change.spend_paid_usage !== undefined ||
+        !!latest.spend_paid_usage !== !!props.opened.spend_paid_usage) && (
+        <span>{t(latest.spend_paid_usage ? "paidOn" : "paidOff")}</span>
+      )}
+      {change.api_key && <span>{t("keyReset")}</span>}
+      <div class="actions">
+        <Button onClick={props.back}>{t("back")}</Button>
+        <Button
+          variant="primary"
+          disabled={both.some((key) => !decisions[key])}
+          onClick={() => props.accept(next)}
+        >
+          {t("review")}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 function EditForm(props: {
   account: Account;
   name: string;
@@ -312,10 +419,15 @@ function EditForm(props: {
   close: () => void;
   saved: () => void;
 }) {
-  const { api } = useKit();
+  const { api, unauthorized } = useKit();
   const p = usePrivacy();
-  const [a] = useState(props.account);
-  const paidChanged = !!a.spend_paid_usage !== !!props.account.spend_paid_usage;
+  const [a, setAccount] = useState(props.account);
+  const [read, setRead] = useState({ latest: props.account, poll: props.account });
+  const latest = props.account === read.poll ? read.latest : props.account;
+  const paidChanged = !!a.spend_paid_usage !== !!latest.spend_paid_usage;
+  const [pending, setReview] = useState<AccountChange>();
+  const replaced = !sameEditableAccount(a, latest) || !sameEditableAccount(a, read.latest);
+  const review = !replaced && pending;
   const [draft, setDraft] = useState<SettingsDraft>(() => {
     const d = draftOf(a);
     const start = props.startAlias;
@@ -338,7 +450,13 @@ function EditForm(props: {
   }, [focusModel]);
   const namesListId = useId();
   const [leave, setLeave] = useState<{ go: () => void }>();
-  const save = useAction(props.saved);
+  const [busy, setBusy] = useState(false);
+  const [retryRead, setRetryRead] = useState(false);
+  const [error, setError] = useState<string>();
+  const actions = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (retryRead || replaced || leave) actions.current?.scrollIntoView?.({ block: "nearest" });
+  }, [retryRead, replaced, leave]);
   const dirty = draftChanged(a, draft);
   const guard = useRef(false);
   guard.current = dirty;
@@ -348,11 +466,51 @@ function EditForm(props: {
     setInvalid(undefined);
     setDraft((d) => ({ ...d, [key]: value }));
   };
-  const submit = () => {
-    const r = accountChange(a, draft, props.account);
+  const submit = async () => {
+    if (busy || review || leave || replaced) return;
+    setInvalid(undefined);
+    setError(undefined);
+    const stale = a.settings_revision !== latest.settings_revision;
+    const r = accountChange(a, draft, stale ? a : latest);
     if (r.invalid) return setInvalid({ field: r.invalid, about: r.about });
     if (Object.keys(r.change).length === 0) return props.close();
-    void save.run(() => api.setAccount(a.id, r.change));
+    const compare = (current: Account) => {
+      setRetryRead(false);
+      setRead({ latest: current, poll: props.account });
+      if (!current.settings_revision || !sameEditableAccount(a, current))
+        return setInvalid({ field: "conflict" });
+      setReview(r.change);
+    };
+    if (stale) return compare(latest);
+    const reload = async (why?: string) => {
+      const fresh = await api.account(a.id);
+      if (fresh.status === 401) return unauthorized();
+      const current = fresh.body?.account;
+      if (!current || problem(fresh)) {
+        setRetryRead(true);
+        return setError(t("readFailed"));
+      }
+      if (why && current.settings_revision === a.settings_revision) return setError(why);
+      compare(current);
+    };
+    setBusy(true);
+    try {
+      if (retryRead) return await reload();
+      const result = await api.setAccount(a.id, r.change);
+      if (result.status === 401) return unauthorized();
+      const why = problem(result);
+      if (!why) return props.saved();
+      if (
+        result.status === 409 &&
+        a.settings_revision &&
+        (result.error?.code === "settings_changed" || result.error?.code === "conflict")
+      ) {
+        return await reload(result.error.code === "conflict" ? why : undefined);
+      }
+      setError(why);
+    } finally {
+      setBusy(false);
+    }
   };
   const startRow = props.startAlias
     ? draft.aliases.findIndex((r) => r.alias === props.startAlias && !r.name)
@@ -378,7 +536,7 @@ function EditForm(props: {
     set("models", [...draft.models, { name: "", alias: "", display_name: "", force_mapping: false, ...row }]);
   };
   return (
-    <ConfigDialog title={t("editTitle", { name: props.name })} close={() => !save.busy && ask(props.close)}>
+    <ConfigDialog title={t("editTitle", { name: props.name })} close={() => !busy && ask(props.close)}>
       <form
         class="stack account-edit"
         data-part="account-edit"
@@ -387,7 +545,26 @@ function EditForm(props: {
           submit();
         }}
       >
-        <fieldset class="stack" disabled={save.busy || !!leave}>
+        {review && (
+          <div hidden={!!leave}>
+            <ReviewChanges
+              latest={read.latest}
+              change={review}
+              opened={a}
+              draft={draft}
+              back={() => setReview(undefined)}
+              accept={(next) => {
+                setAccount(read.latest);
+                setDraft(next);
+                setReview(undefined);
+              }}
+            />
+          </div>
+        )}
+        <fieldset class="stack" hidden={!!review} disabled={busy || !!leave || !!review}>
+          {[a.priority, a.weight, a.request_retry, a.max_concurrency].some(
+            (n) => n !== undefined && !Number.isSafeInteger(n),
+          ) && <Notice tone="warn">{t("approximate")}</Notice>}
           <label class="field" data-part="field">
             <span class="label">{t("prefix")}</span>
             <input
@@ -440,9 +617,7 @@ function EditForm(props: {
             onChange={(v) => set("disableCooling", v)}
           />
           {paidChanged ? (
-            <Notice tone="warn">
-              {t(props.account.spend_paid_usage ? "paidOnElsewhere" : "paidOffElsewhere")}
-            </Notice>
+            <Notice tone="warn">{t(latest.spend_paid_usage ? "paidOnElsewhere" : "paidOffElsewhere")}</Notice>
           ) : (
             offersPaidUsage(a) && (
               <Switch
@@ -734,11 +909,13 @@ function EditForm(props: {
           )}
           {moved && !asksForKeyAgain(a) && <small class="hint">{t("addressMovedHint")}</small>}
         </fieldset>
-        {(invalid || save.error) && (
+        {(replaced || invalid || error) && (
           <Notice tone="danger">
-            {invalid
-              ? p.text(t(`invalid_${invalid.field}`, invalid.about), ids)
-              : p.text(save.error, accountIdentities(a))}
+            {replaced
+              ? t("replaced")
+              : invalid
+                ? p.text(t(`invalid_${invalid.field}`, invalid.about), ids)
+                : p.text(error, accountIdentities(a))}
           </Notice>
         )}
         {leave ? (
@@ -750,7 +927,7 @@ function EditForm(props: {
           >
             <strong>{t("discardTitle")}</strong>
             <p>{t("discardMessage")}</p>
-            <div class="actions">
+            <div class="actions" ref={actions}>
               <Button
                 variant="danger"
                 onClick={() => {
@@ -767,14 +944,16 @@ function EditForm(props: {
             </div>
           </div>
         ) : (
-          <div class="actions">
-            <Button disabled={save.busy} onClick={() => ask(props.close)}>
-              {dirty ? t("cancel") : t("close")}
-            </Button>
-            <Button type="submit" variant="primary" disabled={save.busy || !dirty}>
-              {t("save")}
-            </Button>
-          </div>
+          !review && (
+            <div class="actions" ref={actions}>
+              <Button disabled={busy} onClick={() => ask(props.close)}>
+                {dirty ? t("cancel") : t("close")}
+              </Button>
+              <Button type="submit" variant="primary" disabled={busy || !dirty || replaced}>
+                {t("save")}
+              </Button>
+            </div>
+          )
         )}
       </form>
     </ConfigDialog>

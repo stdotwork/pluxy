@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stdotwork/pluxy/internal/configdoc"
 	"github.com/stdotwork/pluxy/internal/cred"
@@ -252,5 +253,75 @@ func TestARestoreToAnotherAddressSaysHowToMoveTheAccount(t *testing.T) {
 		if strings.HasPrefix(msg, "invalid request") || !strings.Contains(msg, "another address") {
 			t.Errorf("%s: %q", c.name, msg)
 		}
+	}
+}
+
+func TestConditionalAccountPatchChecksAgainBeforeReplacingTheRecord(t *testing.T) {
+	m, creds := movedStoreWith(t, protocol.Credential{Kind: protocol.CredentialOAuth, AccessToken: "fake-access"}, `{"region":"eu"}`)
+	red := &racingRedactor{Redactor: configdoc.NewRedactor()}
+	m.Redactor = red
+	seen, _ := m.View("a")
+	red.race = func() {
+		if _, err := creds.SetAccount("a", func(a *route.Account) error { a.SpendPaidUsage = true; return nil }, nil, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	m.AccountChanged = func(*http.Request, cred.Record, cred.Record) { t.Error("a refused change went to history") }
+	w := patchAccount(m, fmt.Sprintf(`{"settings_revision":%q,"settings":{"region":"us"},"spend_paid_usage":false}`, seen.SettingsRevision))
+	if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), `"settings_changed"`) {
+		t.Fatalf("PATCH after a concurrent edit = %d %s", w.Code, w.Body)
+	}
+	rec, _ := creds.Record("a")
+	if string(rec.Account.Settings) != `{"region":"eu"}` || !rec.Account.SpendPaidUsage || rec.Version != seen.Version+1 {
+		t.Error("the stale request overwrote the concurrent edit")
+	}
+}
+
+func TestSettingsRevisionIgnoresStatusButProtectsTheSignIn(t *testing.T) {
+	m, creds := movedStoreWith(t, protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: "fake-original"}, `{"region":"eu"}`)
+	m.state = route.NewState()
+	seen, _ := m.View("a")
+	now := time.Now()
+	m.state.NoteQuota("a", &protocol.Quota{Limits: []protocol.QuotaLimit{{ID: "daily"}}}, now, now)
+	if _, err := creds.SetDisabled("a", true); err != nil {
+		t.Fatal(err)
+	}
+	next, _ := m.View("a")
+	if next.Quota == nil || next.Health.State == seen.Health.State || next.Version == seen.Version {
+		t.Fatal("the account did not change status")
+	}
+	if w := patchAccount(m, fmt.Sprintf(`{"settings_revision":%q,"label":"Work"}`, seen.SettingsRevision)); w.Code != http.StatusOK {
+		t.Fatalf("PATCH after a status change = %d %s", w.Code, w.Body)
+	}
+	work, _ := m.View("a")
+	if !work.Disabled || work.Label != "Work" || work.SettingsRevision == seen.SettingsRevision {
+		t.Fatal("changing the label did not preserve the current state and give a new revision")
+	}
+	if w := patchAccount(m, `{"api_key":"fake-replacement"}`); w.Code != http.StatusOK {
+		t.Fatalf("replacement key = %d %s", w.Code, w.Body)
+	}
+	w := patchAccount(m, fmt.Sprintf(`{"settings_revision":%q,"spend_paid_usage":true}`, work.SettingsRevision))
+	if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), `"settings_changed"`) {
+		t.Fatalf("consent for a replaced sign-in = %d %s", w.Code, w.Body)
+	}
+}
+
+func TestSettingsRevisionCannotChangeWhereAnAccountLives(t *testing.T) {
+	m, creds := movedStoreWith(t, protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: "fake-original"}, `{"region":"eu"}`)
+	if err := creds.SetLeaseHome("home-1"); err != nil {
+		t.Fatal(err)
+	}
+	seen, _ := m.View("a")
+	for _, fields := range []string{
+		`"settings_revision":null`, `"settings_revision":""`, `"settings_revision":1`,
+		fmt.Sprintf(`"settings_revision":%q,"only_here":false`, seen.SettingsRevision),
+		fmt.Sprintf(`"settings_revision":%q,"disabled":true`, seen.SettingsRevision),
+	} {
+		if w := patchAccount(m, `{"priority":5,`+fields+`}`); w.Code != http.StatusBadRequest {
+			t.Fatalf("PATCH %s = %d %s", fields, w.Code, w.Body)
+		}
+	}
+	if got, _ := creds.Record("a"); got.Version != seen.Version || got.ToHome != "" || got.Account.Priority != 0 || got.Disabled {
+		t.Fatal("a refused edit changed the account")
 	}
 }

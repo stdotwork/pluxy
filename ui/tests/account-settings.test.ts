@@ -3,7 +3,13 @@ import { h } from "preact";
 import { renderToString } from "preact-render-to-string";
 import type { Account } from "../kit/api";
 import { AccountSettings } from "../kit/pages/accountSettings";
-import { accountChange, codexWebSocketsOn, draftOf, servedNames } from "../kit/pages/accountSettings.helpers";
+import {
+  accountChange,
+  codexWebSocketsOn,
+  draftOf,
+  reviewDraft,
+  servedNames,
+} from "../kit/pages/accountSettings.helpers";
 import { PrivacyContext, privacyMasks } from "../kit/privacy";
 
 const account = (settingsJSON: string, inexact?: boolean): Account => ({
@@ -13,6 +19,26 @@ const account = (settingsJSON: string, inexact?: boolean): Account => ({
   refreshable: false,
   settings: JSON.parse(settingsJSON),
   ...(inexact ? { settings_inexact: true } : {}),
+});
+
+test("editing another field preserves imported integers the browser cannot represent", () => {
+  const large = Number("9223372036854775807");
+  const a = {
+    ...account("{}"),
+    priority: -large,
+    weight: large,
+    request_retry: large,
+    max_concurrency: large,
+  };
+  const draft = draftOf(a);
+  expect(accountChange(a, { ...draft, prefix: "work" })).toEqual({ change: { prefix: "work" } });
+  expect(draft.priority).toStartWith("≈");
+  expect(renderToString(h(AccountSettings, { account: a }))).toContain(draft.priority);
+  for (const field of ["priority", "weight", "retryCount", "maxConcurrency"] as const) {
+    expect(accountChange(a, { ...draft, [field]: String(large) })).toEqual({ invalid: field });
+  }
+  expect(accountChange(a, { ...draft, priority: "7" })).toEqual({ change: { priority: 7 } });
+  expect(accountChange(a, { ...draft, priority: "" })).toEqual({ change: { priority: null } });
 });
 
 test("a number the browser cannot keep exactly is refused, not changed", () => {
@@ -404,6 +430,42 @@ test("a change of address asks for the key again, and sends it with the change",
   });
   expect(accountChange(a, { ...draftOf(a), proxyUrl: "http://proxy.example:3128" })).toEqual({
     invalid: "apiKey",
+  });
+});
+
+test("clearing the same fields in two drafts leaves no conflicting choices", () => {
+  const opened = { ...account("{}"), prefix: "work", priority: 9, weight: 3 };
+  const current = account("{}");
+  const draft = draftOf(current);
+  const edit = accountChange(opened, draft);
+  if (edit.invalid) throw new Error(edit.invalid);
+  const review = reviewDraft(opened, current, draft, edit.change, {});
+  expect(review.both).toEqual([]);
+  expect(accountChange(current, review.next)).toEqual({ change: {} });
+});
+
+test("reviewing an address change clears the key and keeps a custom retry count together", () => {
+  const a = { ...account("{}"), kind: "api_key", settings_revision: "first" };
+  const draft = {
+    ...draftOf(a),
+    apiKey: crypto.randomUUID(),
+    proxyUrl: "https://proxy.example",
+    retry: "custom" as const,
+    retryCount: "3",
+  };
+  const edit = accountChange(a, draft);
+  if (edit.invalid) throw new Error(edit.invalid);
+  const current = { ...a, settings_revision: "second", request_retry: 1 };
+  const { next } = reviewDraft(a, current, draft, edit.change, { retry: "mine" });
+  expect(accountChange(current, next)).toEqual({ invalid: "apiKey" });
+  const apiKey = crypto.randomUUID();
+  expect(accountChange(current, { ...next, apiKey })).toEqual({
+    change: {
+      settings_revision: "second",
+      api_key: apiKey,
+      proxy_url: "https://proxy.example",
+      request_retry: 3,
+    },
   });
 });
 

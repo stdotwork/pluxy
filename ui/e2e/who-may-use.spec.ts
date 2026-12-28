@@ -56,6 +56,18 @@ test("with a tool picked, an account is kept for it, out of it, and put back", a
   await expect(row(page, "work-max")).toHaveAttribute("data-part", "route-step");
   expect(await rulesOf("work-max")).toEqual({ only: [codex, claude], not: undefined });
 
+  const path = "/accounts/work-max";
+  const changed = await core.mgmt("PATCH", path, { only_for: [claude] });
+  expect(changed.status).toBe(200);
+  const rejected = page.waitForResponse((r) => r.url().endsWith(path) && r.request().method() === "PATCH");
+  await page
+    .getByRole("status")
+    .filter({ hasText: "Only Codex and Claude Code" })
+    .getByRole("button", { name: "Undo" })
+    .click();
+  expect((await rejected).status()).toBe(409);
+  expect((await rulesOf("work-max")).only).toEqual([claude]);
+  await expect(row(page, "work-max")).toContainText("Only Claude Code");
   await pickRule(page, "work-max", "Every tool may use it");
   await expect(row(page, "work-max")).toContainText("Only for…");
   expect(await rulesOf("work-max")).toEqual({ only: undefined, not: undefined });
@@ -136,4 +148,42 @@ test("a key for a friend stops working in a day, uses one account, and can be gi
   const later = (await keysOf()).find((k) => k.label === "sam");
   expect(later?.ended).toBeFalsy();
   expect(later?.accounts).toEqual(["side-pro"]);
+});
+
+test("an older Every tool choice cannot erase a newer restriction, even on retry", async ({ page }) => {
+  const path = "/accounts/home-max";
+  const keys = await keysOf();
+  const codex = keys.find((k) => k.label === "Codex")?.id;
+  const claude = keys.find((k) => k.label === "Claude Code")?.id;
+  if (!codex || !claude) throw new Error("missing tool keys");
+  const restrict = async (only_for: string[]) =>
+    expect((await core.mgmt("PATCH", path, { only_for })).status).toBe(200);
+  await restrict([codex, claude]);
+  await openPanel(page, core, "/panel/#/accounts/home-max");
+  await signIn(page, core);
+  const who = page.locator('[data-part="who-may-use"]');
+  const every = who.getByText("Every tool", { exact: true });
+  await expect(every).toBeVisible();
+  await page.route(
+    `**/v0/management${path}`,
+    async (route) => {
+      if (route.request().method() === "PATCH") await restrict([codex]);
+      await route.continue();
+    },
+    { times: 1 },
+  );
+  const save = page.waitForResponse((r) => r.url().endsWith(path) && r.request().method() === "PATCH");
+  await every.click();
+  expect((await save).status()).toBe(409);
+  await expect(who).toHaveAttribute("data-rule", "every");
+  await expect(who).toContainText("Only Codex");
+  expect((await rulesOf("home-max")).only).toEqual([codex]);
+  await restrict([claude]);
+  await who.getByRole("button", { name: "Save my rule" }).click();
+  await expect(who).toContainText("Only Claude Code");
+  await who.getByRole("button", { name: "Use saved rule" }).click();
+  await expect(who).toHaveAttribute("data-rule", "only");
+  expect((await rulesOf("home-max")).only).toEqual([claude]);
+  await every.click();
+  await expect.poll(() => rulesOf("home-max")).toEqual({ only: undefined, not: undefined });
 });

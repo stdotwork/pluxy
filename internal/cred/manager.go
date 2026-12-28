@@ -424,14 +424,15 @@ func (m *Manager) Credential(ctx context.Context, extension, id string) (*protoc
 		return &c, rec.Version, nil
 	}
 	expired := rec.Credential.ExpiresAt != 0 && rec.Credential.ExpiresAt <= now.Unix()
-	if !m.due(rec) && expired && m.Refreshable(rec) {
+	due := m.due(rec)
+	if !due && expired && m.Refreshable(rec) {
 		return nil, 0, m.waitingError(rec, now)
 	}
-	if m.due(rec) && rec.Credential.ExpiresAt > now.Unix() && !keyless(rec.Credential) {
+	if due && rec.Credential.ExpiresAt > now.Unix() && !keyless(rec.Credential) {
 		if !nostart.In(ctx) {
 			m.renewLater(rec)
 		}
-	} else if m.due(rec) {
+	} else if due {
 		r, e := m.renew(ctx, rec, false, m.timedReason(rec.Credential))
 		now = m.now()
 		switch {

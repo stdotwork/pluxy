@@ -26,7 +26,7 @@ const built = await Bun.build({
   entrypoints: [join(ui, "panel", "index.html")],
   minify: true,
   splitting: true,
-  minChunkSize: 16 * 1024,
+  minChunkSize: 10 * 1024,
   define: { "process.env.NODE_ENV": JSON.stringify("production") },
   publicPath: PREFIX,
   naming: { entry: "[name].[ext]", chunk: `[name]-${revision}[hash].[ext]`, asset: "[name]-[hash].[ext]" },

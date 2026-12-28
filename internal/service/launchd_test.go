@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -433,9 +432,8 @@ func TestLaunchdInstallStopsASupervisorRunningOutsideLaunchd(t *testing.T) {
 }
 
 func TestLaunchdCheckWithoutLaunchctl(t *testing.T) {
-	l := &Launchd{Run: func(context.Context, string, ...string) ([]byte, error) {
-		return nil, &exec.Error{Name: "launchctl", Err: exec.ErrNotFound}
-	}, Dir: t.TempDir(), UID: 501}
+	t.Setenv("PATH", t.TempDir())
+	l := &Launchd{Run: commandRunner(nil), Dir: t.TempDir(), UID: 501}
 	if err := l.Check(context.Background()); !errors.Is(err, ErrUnsupported) {
 		t.Errorf("Check = %v", err)
 	}

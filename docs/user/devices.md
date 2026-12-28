@@ -594,16 +594,25 @@ send them if you switch back.
 Both computers must be on, and reach each other over `https` or an encrypted tailnet address: pluxy
 does not send sign-ins over plain `http` on a local network. In **Devices**:
 
-1. On the computer that is to be your home, select your old home in the picture, then **Make this pluxy your
-   home** and **It still works**. It unlinks and shows a join code for all your computers. If it was
-   not linked, choose **Add a computer** instead.
-2. On your old home, open **Move, back up or restore**, choose **Move your home** and paste the code. pluxy first checks that your new home
-   answers, and says what will change. Then your old home links to the new one and hands over its
-   sign-ins. Check which accounts arrived on the new home before reconnecting the others.
-3. On every other computer, paste the same code.
+1. On the **new home**, select your old home on the map, then **Make this pluxy your home**
+   and **It still works**. It unlinks and shows a join code. If it was already standalone,
+   choose **Add a computer** instead.
+2. Count the **old home** as one use of the code. The default code from **Add a computer**
+   covers that move alone. To share all accounts with the old home and two other computers,
+   for example, choose **Several computers**, enter **3** and choose **Make the command**.
+3. On the **old home**, open **Move, back up or restore**, choose **Move your home** and
+   paste the code. Review which computers will lose their links before you confirm.
+4. On the **new home**, check that the sign-ins arrived in **Accounts**. For each computer
+   that needs a fresh code, choose **Devices**, then **Add a computer**. Choose **Only some
+   accounts** to limit access before the computer joins. The old access rules stay on the old home.
+5. On each **other computer**, paste its code in **Devices**. You can use a shared code
+   if it still has uses left. Keys made on this computer still work here. In **Tools**,
+   replace any key from the old home that your tool uses with this computer’s pluxy.
 
-In a terminal, run `pluxy device add --computers <n>` on your new home, `pluxy home move <code>` on the
-old one, and `pluxy link <code>` on the others.
+In a terminal, run `pluxy device add --computers 3` on the new home for the example above.
+Run `pluxy home move <code>` on the old home and `pluxy link <code>` on each other computer.
+For a fresh code, run `pluxy device add` on the new home. Use `--accounts` to
+[limit access](#choose-what-a-device-gets).
 
 Without an encrypted way between the two, you can still move your home, and sign in again on the new one.
 

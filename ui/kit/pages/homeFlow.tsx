@@ -15,18 +15,10 @@ import { ProviderMark } from "../parts";
 import { usePrivacy } from "../privacy";
 import { strings } from "../strings";
 import { Notice, useKit, usePoll } from "../ui";
-import { CommandLine } from "./commandLine";
 import { ConfigDialog } from "./configDialog";
 import { CopyButton } from "./copyButton";
 import { LinkError, type LinkFailure, rawError, useLinkRun } from "./deviceLink";
-import {
-  homeName,
-  joinCommand,
-  type LentRow,
-  type LinkAddress,
-  linkAddress,
-  readLinkInput,
-} from "./devices.helpers";
+import { homeName, type LentRow, type LinkAddress, linkAddress, readLinkInput } from "./devices.helpers";
 import { Fold } from "./fold";
 import { ReachChoice } from "./reachChoice";
 import { SettingGroup } from "./settingGroup";
@@ -46,6 +38,8 @@ const t = strings("homeFlow", {
   codeStepOpen: "On the computer that is to be your home, open pluxy and choose Devices.",
   codeStepLinked:
     "If it is linked to this one, choose this computer on its map, then Make this pluxy your home. If not, choose Add a computer.",
+  codeStepSeveral:
+    "For one code with full access, choose Several computers after Add a computer. Enter {count} including this computer.",
   codeStepPaste: "Paste the join code it shows here.",
   code: "Join code from your new home",
   codeMissing: "Paste the join code first.",
@@ -57,18 +51,20 @@ const t = strings("homeFlow", {
   cannotReach:
     "The new computer does not answer. Check that pluxy runs there and that both computers are on the same network, or run Tailscale on both.",
   codeOver: "That join code no longer works. Make another on the new computer.",
-  found: "{home} answers and can be your home. When you move it:",
+  found: "Moving to {home} counts as one use of the join code.",
   willHand: {
     one: "{home} takes the sign-in here. This computer goes on using it.",
     other: "{home} takes the {count} sign-ins here. This computer goes on using them.",
   },
   willNotHand: "The sign-ins stay on this computer, and the others cannot use them.",
   willUnlink: {
-    one: "{names} loses its link until you paste the same code there.",
-    other: "{names} lose their link until you paste the same code there.",
+    one: "{names} will lose its link and need a code from the new home.",
+    other: "{count} computers will lose their links and need a code from the new home ({names}).",
   },
   willKeys:
-    "Tools that use a key made here need one from your new home, unless they run on this computer. Settings, usage and which accounts each computer may use stay here too.",
+    "Tool keys still work where you made them. On other computers running pluxy, replace keys from this home in Tools.",
+  willAccess:
+    "Settings, usage and access rules stay here. Reconnecting computers get all accounts by default.",
   notSafe:
     "The two computers reach each other without encryption, so pluxy will not send the sign-ins. Run Tailscale on both, make a new join code on {home} and paste that one. Or go on, and sign in again on {home}.",
   moveNow: "Move your home to {home}",
@@ -77,7 +73,9 @@ const t = strings("homeFlow", {
   handing: { one: "Handing over the sign-in…", other: "Handing over {count} sign-ins…" },
   handed: "{home} has all the sign-ins.",
   stays: "Still on this computer:",
-  nextCode: "On {names}, open pluxy, choose Devices, then Link to your home, and paste this:",
+  nextCode:
+    "On {home}, check Accounts. For a fresh code, open Devices and choose Add a computer. Choose Only some accounts to limit access.",
+  nextLink: "On {names}, paste a code in Devices. Get one per computer or use a shared code with uses left.",
   become: "Make this pluxy your home",
   becomeAsk: "What about {home}, your home until now?",
   works: "It still works",
@@ -88,8 +86,8 @@ const t = strings("homeFlow", {
   goneNoneAbout: "You sign in again on this computer, once for each account.",
   worksAway: "{home} does not answer now. Turn it on first: it has to hand over its sign-ins.",
   worksLets: "This computer lets go of {home}. Your tools here wait until the last step.",
-  worksCode: "You get a join code.",
-  worksPaste: "You paste the code on {home}, then on your other computers.",
+  worksCode: "You get a join code that shares all accounts.",
+  worksPaste: "Move your home from {home}, then reconnect your other computers.",
   worksNow: "Let go of {home} and make the code",
   copyHow:
     "Choose your copy of the folder your old home kept its sign-ins in. This pluxy then holds those sign-ins itself. One your old home renewed after the copy was made asks you to sign in again.",
@@ -111,12 +109,12 @@ const t = strings("homeFlow", {
   madeHomeEmpty: "This pluxy is your home now.",
   movesCancelled:
     "Moves to your old home cancelled, as the copy has no working sign-in from them: {accounts}. This pluxy keeps them.",
-  joinOld: "On {home}, open pluxy and choose Devices, then Move your home. Paste this code there.",
+  joinOld:
+    "On {home}, open Devices, then Move, back up or restore. Choose Move your home and paste this code.",
   connect: "Connect your computers",
   joinOthers:
     "On each other computer, open pluxy and choose Devices. Paste this code where it says it cannot reach your old home, or in Link to your home.",
-  joinOthersToo:
-    "On each other computer, open pluxy and choose Devices, then Link to your home. Paste the same code.",
+  joinOthersToo: "On each other computer, open Devices and paste this code while it has uses left.",
   worksPlain:
     "Your computers reach this one only without encryption, and pluxy does not send sign-ins that way. Run Tailscale on both computers first, or you sign in again here.",
   again: "Sign in again to finish",
@@ -272,7 +270,7 @@ export function MoveHome(props: {
   const [missing, setMissing] = useState(false);
   const [checked, setChecked] = useState<MoveHomeReply>();
   const [moved, setMoved] = useState<MoveHomeReply>();
-  const others = useRef(props.devices.devices).current;
+  const others = props.devices.devices;
   const field = useRef<HTMLInputElement>(null);
   const act = useLinkRun(props.reload, moveFailure);
   const join = readLinkInput(typed).address;
@@ -287,14 +285,15 @@ export function MoveHome(props: {
   };
   const move = async () => {
     const r = await act.run(() => api.moveHome(join, false));
-    if (r && r.status === 200 && isMoveReply(r.body)) setMoved(r.body);
+    if (r && r.status === 200 && isMoveReply(r.body)) {
+      const { home, unlinked } = r.body;
+      const destination = others.find((d) => d.id === home.core_id);
+      setMoved({ ...r.body, unlinked: unlinked.filter((name) => name !== destination?.name) });
+    }
   };
 
   if (moved) {
     const home = p.id(moved.home.name);
-    const left = moved.unlinked.filter(
-      (name) => !others.some((d) => d.name === name && d.id === moved.home.core_id),
-    );
     return (
       <ConfigDialog title={t("move")} close={props.close}>
         <p role="status">{t("moved", { home })}</p>
@@ -305,11 +304,12 @@ export function MoveHome(props: {
           home={home}
           reload={props.reload}
         />
-        {left.length > 0 && (
-          <>
-            <p>{t("nextCode", { names: listed(left) })}</p>
-            <CommandLine command={joinCommand(join)} />
-          </>
+        {moved.unlinked.length > 0 && (
+          <ol class="login-steps">
+            <li>{t("nextCode", { home })}</li>
+            <li>{t("nextLink", { names: listed(moved.unlinked) })}</li>
+            <li>{t("willKeys")}</li>
+          </ol>
         )}
         <div class="actions">
           <Button variant="primary" onClick={props.close}>
@@ -332,6 +332,7 @@ export function MoveHome(props: {
           {loses.length > 0 && (
             <li>{t("willUnlink", { count: loses.length, names: listed(loses.map((d) => d.name)) })}</li>
           )}
+          <li>{t("willAccess")}</li>
           <li>{t("willKeys")}</li>
         </ul>
         {!checked.sign_ins_travel && <Notice tone="warn">{t("notSafe", { home })}</Notice>}
@@ -359,6 +360,9 @@ export function MoveHome(props: {
         <ol class="login-steps">
           <li>{t("codeStepOpen")}</li>
           <li>{t("codeStepLinked")}</li>
+          {others.length > 0 && others.length < 1000 && (
+            <li>{t("codeStepSeveral", { count: others.length + 1 })}</li>
+          )}
           <li>{t("codeStepPaste")}</li>
         </ol>
         <label class="field" data-part="field">
