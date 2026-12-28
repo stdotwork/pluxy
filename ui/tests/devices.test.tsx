@@ -184,6 +184,7 @@ function world(opts: {
   taken?: string;
   keys?: ClientKey[];
   limitKeys?: LentKey[];
+  limitFailure?: number;
   tailscale?: NetworkMethod;
   shareError?: { code: string; message: string; fix?: string };
   listensLater?: boolean;
@@ -262,10 +263,15 @@ function world(opts: {
         const change = body as { name?: string; limited_to?: string[] | null };
         if (change.name !== undefined && change.name === opts.taken)
           return { status: 409, error: { code: "conflict", message: "taken" } } as Reply<T>;
+        if ("limited_to" in change && opts.limitFailure !== undefined) return reply<T>(opts.limitFailure);
         const next = (d: Device): Device =>
           change.name !== undefined
             ? { ...d, name: change.name }
-            : { ...d, limited_to: change.limited_to ?? undefined };
+            : {
+                ...d,
+                limited_to: change.limited_to ?? undefined,
+                access_revision: d.access_revision && "updated",
+              };
         state.devices = { ...state.devices, devices: state.devices.devices.map(next) };
         return reply<T>(200, { device: state.devices.devices[0], keys: opts.limitKeys });
       }
@@ -2706,6 +2712,110 @@ test("review a computer’s account changes together and cancel without sharing 
   expect(changes()).toEqual([{ limited_to: ["acc-1"] }, { limited_to: null }]);
 });
 
+test("a disabled account stays visible through removal and review of the previous selection", async () => {
+  const d = { ...laptop, limited_to: ["acc-1", "spare"], access_revision: "original" };
+  const w = world({
+    devices: home(d),
+    accounts: [codexAccount, { ...codexAccount, id: "spare", label: "Spare", disabled: true }],
+    hash: `#/devices/${d.id}`,
+  });
+  const m = await w.mount();
+  const text = () => pane(m.root).textContent;
+  const boxes = () => ticks(pane(m.root));
+  const writes = () => w.calls.filter((c) => c.method === "PATCH").map((c) => c.body);
+  expect(text()).toContain("2 of 2 selected");
+  expect(text()).toContain("Spare · Inactive");
+  expect(text()).toContain("automatically");
+  await change(boxes()[0], false);
+  expect(text()).toContain("1 of 2 selected");
+  expect(boxes()[1]?.checked).toBe(true);
+  await change(boxes()[1], false);
+  expect(text()).toContain("0 of 2 selected");
+  expect(text()).toContain("This computer will get no accounts");
+  await w.click(button(pane(m.root), "Save access"));
+  expect(writes()).toEqual([{ limited_to: [], access_revision: "original" }]);
+  await w.click(button(pane(m.root), "Review previous selection"));
+  expect(boxes().map((b) => b.checked)).toEqual([true, true]);
+  expect(text()).toContain("Spare · InactiveAdd");
+  await change(boxes()[0], false);
+  await w.click(button(pane(m.root), "Save access"));
+  expect(writes().at(-1)).toEqual({ limited_to: ["spare"], access_revision: "updated" });
+});
+
+test("an unavailable ID can be removed explicitly, with no raw names in a private review", async () => {
+  const d = { ...laptop, limited_to: ["dev", "prod", "former-account"] };
+  const w = world({
+    devices: {
+      ...home(d),
+      accounts: [
+        { id: "dev", lent: true },
+        { id: "prod", lent: false, why: "secret" },
+      ],
+    },
+    accounts: ["dev", "prod"].map((id, i) => ({
+      ...codexAccount,
+      id,
+      label: id.toUpperCase(),
+      public_id: `acc_aabbcc0${i}`,
+      kind: "api_key",
+    })),
+    hash: `#/devices/${d.id}`,
+  });
+  const m = await w.mountTree(
+    <PrivacyContext.Provider value={privacyMasks(true)}>
+      <DevicesPage />
+    </PrivacyContext.Provider>,
+  );
+  const text = () => pane(m.root).textContent;
+  expect(text()).toContain("3 of 3 selected");
+  for (const id of ["acc_aabbcc00", "acc_aabbcc01", "fo***nt"]) expect(text()).toContain(id);
+  await change(ticks(pane(m.root))[2], false);
+  await w.click(button(pane(m.root), "Save access"));
+  expect(w.calls.find((c) => c.method === "PATCH")?.body).toEqual({ limited_to: ["dev", "prod"] });
+  await w.click(button(pane(m.root), "Review previous selection"));
+  expect(text()).toContain("fo***nt · InactiveAdd");
+  for (const name of ["DEV", "PROD", "former-account", "secret"]) expect(text()).not.toContain(name);
+});
+
+test("private choices wait for distinct labels when account details are unavailable", async () => {
+  const w = world({
+    devices: { ...home(laptop), accounts: ["dev", "prod"].map((id) => ({ id, lent: true })) },
+    accounts: [],
+    hash: `#/devices/${laptop.id}`,
+  });
+  const m = await w.mountTree(
+    <PrivacyContext.Provider value={privacyMasks(true)}>
+      <DevicesPage />
+    </PrivacyContext.Provider>,
+  );
+  expect(ticks(pane(m.root)).map((box) => box.disabled)).toEqual([true, true]);
+  expect(pane(m.root).textContent).toContain("Show names");
+  expect(pane(m.root).textContent).not.toContain("prod");
+});
+
+test("a rejected access revision requires a fresh review even before the new state arrives", async () => {
+  const d = { ...laptop, access_revision: "before" };
+  const w = world({
+    devices: home(d),
+    accounts: [codexAccount],
+    hash: `#/devices/${d.id}`,
+    limitFailure: 409,
+  });
+  const m = await w.mount();
+  await change(ticks(pane(m.root))[0], false);
+  await w.click(button(pane(m.root), "Save access"));
+  expect(pane(m.root).textContent).toContain("Account access changed");
+  expect(button(pane(m.root), "Save access").disabled).toBe(true);
+  await w.click(button(pane(m.root), "Cancel"));
+  await change(ticks(pane(m.root))[0], false);
+  w.state.devices = home({ ...d, access_revision: "after" });
+  await w.emit("devices.changed");
+  expect(button(pane(m.root), "Save access").disabled).toBe(true);
+  expect(w.calls.filter((c) => c.method === "PATCH").map((c) => c.body)).toEqual([
+    { limited_to: [], access_revision: "before" },
+  ]);
+});
+
 test("the computer shows shared accounts while their labels are unavailable", async () => {
   const w = world({ devices: home(laptop), accounts: [], hash: `#/devices/${laptop.id}` });
   const m = await w.mount();
@@ -3017,6 +3127,26 @@ test("a pending approval updates the active tool keys of a returning computer", 
   await w.emit("config.changed");
   expect(m.text()).toContain("Removed key · one");
   expect(m.text()).not.toContain("Only Build");
+});
+
+test("a group shows inactive account choices and names each removal in the review", async () => {
+  const d = { ...laptop, group: "Work", limited_to: ["acc-1", "old", "former"] };
+  const w = world({
+    devices: home(d),
+    accounts: [codexAccount, { ...codexAccount, id: "old", label: "Old", disabled: true }],
+  });
+  const m = await w.mount();
+  await w.click(button(m.root, "Work · 1"));
+  expect(m.text()).toContain("Old · Inactive");
+  expect(m.text()).toContain("former · Inactive");
+  for (const id of ["Old", "former"]) {
+    const label = all(m.root, "label").find((l) => l.textContent.includes(id));
+    if (!label) throw new Error(id);
+    await change(ticks(label)[0], false);
+  }
+  expect(parts(m.root, "group-changes")[0]?.textContent).toContain(
+    "Accounts removedOld · Inactive, former · Inactive",
+  );
 });
 
 test("a group compares active choices and future additions, excluding computers that leave", async () => {

@@ -205,6 +205,11 @@ export function DevicesPage() {
       ? 0
       : groupAccounts(accounts.data.accounts ?? [], runningExtensions(status.data)).counts.serving;
   const accountRows = network ? ownAccounts(network).filter((r) => r.account?.source === "login") : [];
+  const offered = new Map(view?.devices.accounts.map((row) => [row.id, row]));
+  for (const { id, source } of accounts.data?.accounts ?? []) {
+    if (source === "login" && !offered.has(id)) offered.set(id, { id, lent: false });
+  }
+  const accessRows = lentRows([...offered.values()], accounts.data?.accounts);
   const fromHome = network ? ownAccounts(network, false) : [];
   const waiting = view?.link.state === "waiting";
   const alone = network?.computers.length === 1;
@@ -408,16 +413,13 @@ export function DevicesPage() {
                     <DeviceGroups
                       revisions={view.devices.group_revisions}
                       computers={network.computers}
-                      rows={accountRows.filter((r) => r.lent)}
+                      rows={accessRows}
                       reload={state.reload}
                     />
                   )}
                 </div>
                 <Picked
-                  rows={lentRows(
-                    view.devices.accounts.filter((a) => a.lent),
-                    accounts.data?.accounts,
-                  )}
+                  rows={accessRows}
                   back={t(showList ? "backList" : "backMap")}
                   key={`${address.pick}:${session}`}
                   ready={ready}

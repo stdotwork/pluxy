@@ -24,7 +24,7 @@ import {
   toolsOf,
 } from "./computers";
 import { Panel, Section } from "./detailPane";
-import { AccountChoice, AccountName } from "./deviceAccess";
+import { AccountChoice, AccountName, accessChoices } from "./deviceAccess";
 import { DeviceHealth } from "./deviceHealth";
 import { MissingProviders } from "./deviceProviders";
 import { type LentRow, recipientSummary } from "./devices.helpers";
@@ -86,6 +86,7 @@ const t = strings("devicePanel", {
   stale: "Account access changed. Cancel to see the latest selection.",
   retry: "Try again",
   failedSave: "Couldn’t save account access.",
+  disconnected: "Couldn’t confirm the save. Check your connection and try again.",
   system: "System",
   version: "pluxy",
   versionOld: "{version}, older than your home's {home}",
@@ -332,31 +333,61 @@ export function KeysLeft(props: { name: string; keys: readonly LentKey[] }) {
 
 function Access(props: { device: Device; name: string; rows: readonly LentRow[]; reload: () => void }) {
   const { api } = useKit();
-  const { device, rows } = props;
+  const { device } = props;
   const privacy = usePrivacy();
-  const { error, busy, act, clear } = useAct(props.reload);
-  const [saved, setSaved] = useState<{ before: Device; result: DeviceLimited; base: string }>();
-  const [draft, setDraft] = useState<{ base: string; accounts: string[] | null }>();
-  const d = saved?.before === device ? saved.result.device : device;
-  const offered = rows.map((r) => r.id).sort();
-  const selection = (device: Device) => JSON.stringify([device.group, device.limited_to, offered]);
+  const { error, status, busy, act, clear } = useAct(props.reload);
+  const [saved, setSaved] = useState<{
+    source: Device;
+    before: Device;
+    result: DeviceLimited;
+    base: string;
+  }>();
+  const [draft, setDraft] = useState<{ base: string; before: Device; accounts: string[] | null }>();
+  const d = saved?.source === device ? saved.result.device : device;
+  const offered = props.rows
+    .filter((r) => r.lent)
+    .map((r) => r.id)
+    .sort();
+  const selection = (device: Device) =>
+    JSON.stringify([device.access_revision, device.group, device.limited_to, offered]);
   const base = selection(d);
-  const stale = !!draft && draft.base !== base;
-  const limit = draft ? (draft.accounts ?? undefined) : d.limited_to;
-  const current = d.limited_to;
-  const count = rows.filter((row) => !limit || limit.includes(row.id)).length;
+  const stale = !!draft && !busy && (draft.base !== base || (!!error && status === 409));
+  const before = draft?.before ?? d;
+  const current = before.limited_to;
+  const limit = draft ? (draft.accounts ?? undefined) : current;
+  const choices = accessChoices(props.rows, [...(current ?? []), ...(limit ?? [])], privacy);
+  const rowCount = choices.rows.length;
+  const locked = stale || choices.ambiguous;
+  const total = useRef<HTMLSpanElement>(null);
+  const focusChoice = useRef(false);
+  const cancel = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    const focused = document.activeElement;
+    if (stale && (focused === document.body || total.current?.closest("section")?.contains(focused)))
+      cancel.current?.focus();
+  }, [stale]);
+  useLayoutEffect(() => {
+    if (!focusChoice.current) return;
+    focusChoice.current = false;
+    total.current
+      ?.closest("section")
+      ?.querySelector<HTMLInputElement>('input[type="radio"]:checked')
+      ?.focus();
+  });
+
   const change = (accounts: string[] | null) => {
     clear();
     const same = accounts
       ? current?.length === accounts.length && accounts.every((id) => current.includes(id))
       : !current;
-    setDraft(same ? undefined : { base, accounts });
+    setDraft(same ? undefined : { base, before, accounts });
   };
   const save = async () => {
-    if (!draft || stale || busy) return;
-    const result = await act(() => api.limitDevice(d.id, draft.accounts));
+    if (!draft || locked || busy) return;
+    const result = await act(() => api.limitDevice(before.id, draft.accounts, before.access_revision));
     if (result) {
-      setSaved({ before: device, result, base: selection(result.device) });
+      focusChoice.current = true;
+      setSaved({ source: device, before, result, base: selection(result.device) });
       setDraft(undefined);
     }
   };
@@ -365,42 +396,48 @@ function Access(props: { device: Device; name: string; rows: readonly LentRow[];
     <Section
       title={t("selected")}
       end={
-        <span class="dpane-quiet" role="status">
-          {t("total", { count, total: rows.length })}
+        <span ref={total} class="dpane-quiet" role="status">
+          {t("total", { count: limit?.length ?? rowCount, total: rowCount })}
         </span>
       }
     >
       <AccountChoice
-        rows={rows}
+        {...choices}
         about={{ all: t(current ? "include" : "all"), chosen: t(current ? "chosen" : "exclude") }}
         limit={limit}
-        device={d}
+        device={before}
         start={current}
-        busy={busy || stale}
+        busy={busy || locked}
         onChange={change}
       />
       {limit?.length === 0 && <Notice tone="warn">{t(draft ? "removeAll" : "noAccounts")}</Notice>}
-      {d.group && (
+      {before.group && !stale && (
         <p class="dpane-quiet link-request-title">
-          {t(draft ? "leaving" : "group", { group: privacy.id(d.group) })}
+          {t(draft ? "leaving" : "group", { group: privacy.id(before.group) })}
         </p>
       )}
       {!device.online && <p class="dpane-quiet">{t(device.last_seen ? "later" : "first")}</p>}
       {stale ? (
         <Notice tone="warn">{t("stale")}</Notice>
       ) : (
-        error && <Notice tone="danger">{privacy.on ? t("failedSave") : error}</Notice>
+        error && (
+          <Notice tone="danger">
+            {status === 0 ? t("disconnected") : privacy.on ? t("failedSave") : error}
+          </Notice>
+        )
       )}
       {draft ? (
         <div class="devices-actions">
-          <Button variant="primary" size="small" busy={busy} disabled={stale} onClick={save}>
-            {t(error ? "retry" : "saveAccess")}
+          <Button variant="primary" size="small" busy={busy} disabled={locked} onClick={save}>
+            {t(error && !stale ? "retry" : "saveAccess")}
           </Button>
           <Button
+            buttonRef={cancel}
             size="small"
             disabled={busy}
             onClick={() => {
               clear();
+              focusChoice.current = true;
               setDraft(undefined);
             }}
           >
@@ -412,7 +449,13 @@ function Access(props: { device: Device; name: string; rows: readonly LentRow[];
           <div class="devices-actions dpane-quiet">
             <span role="status">{t("saved")}</span>
             {!saved.before.group && (
-              <Button size="small" onClick={() => change(saved.before.limited_to ?? null)}>
+              <Button
+                size="small"
+                onClick={() => {
+                  focusChoice.current = true;
+                  change(saved.before.limited_to ?? null);
+                }}
+              >
                 {t("previous")}
               </Button>
             )}

@@ -6,7 +6,14 @@ import { usePrivacy } from "../privacy";
 import { strings } from "../strings";
 import { Notice, useKit } from "../ui";
 import type { Computer } from "./computers";
-import { AccountChoice, groupNames, toolKeyExpired, toolKeyName, useToolKeys } from "./deviceAccess";
+import {
+  AccountChoice,
+  accessChoices,
+  groupNames,
+  toolKeyExpired,
+  toolKeyName,
+  useToolKeys,
+} from "./deviceAccess";
 import { KeysLeft } from "./devicePanel";
 import { useRun } from "./deviceParts";
 import type { LentRow } from "./devices.helpers";
@@ -23,7 +30,7 @@ const t = strings("deviceGroups", {
   hint: "Work or servers",
   changes: "Changes on save",
   many: "All {count}",
-  apiKey: "API key",
+  saveError: "Couldn’t save this group.",
   joining: "Joining",
   leaving: "Leaving",
   keep: "Keep current accounts and tool keys",
@@ -72,7 +79,7 @@ interface Props {
   reload: () => void;
 }
 
-export function DeviceGroups({ computers, rows, revisions, reload }: Props) {
+export function DeviceGroups({ computers, rows: offered, revisions, reload }: Props) {
   const { api } = useKit();
   const p = usePrivacy();
   const devices = computers.filter((c) => c.device);
@@ -114,9 +121,16 @@ export function DeviceGroups({ computers, rows, revisions, reload }: Props) {
   const hidden = selected.filter((c) => !ids.has(c.id)).length;
   const unavailable = selected.length !== members.length;
   const widen = !toolKeys && selected.some((c) => c.device?.client_key_ids);
-  const review = { computers: available, members, rows, accounts, toolKeys, stale: stale || unavailable };
+  const choices = accessChoices(
+    offered,
+    [...(accounts ?? []), ...selected.flatMap((c) => c.device?.limited_to ?? [])],
+    p,
+  );
+  const { rows } = choices;
+  const accessLocked = locked || (members.length > 0 && choices.ambiguous);
+  const review = { computers: available, members, choices, accounts, toolKeys, stale: stale || unavailable };
   async function save() {
-    if (locked || unavailable) return;
+    if (accessLocked || unavailable) return;
     setBusy(true);
     const done = await run(() =>
       api.saveDeviceGroup(name.trim(), members, accounts, toolKeys, draft?.revision),
@@ -216,9 +230,9 @@ export function DeviceGroups({ computers, rows, revisions, reload }: Props) {
             <>
               <strong>{t("accounts")}</strong>
               <AccountChoice
-                rows={rows}
+                {...choices}
                 limit={accounts ?? undefined}
-                busy={locked}
+                busy={locked || choices.ambiguous}
                 about={{ all: t("all"), chosen: t("chosen") }}
                 onChange={setAccounts}
               />
@@ -226,7 +240,7 @@ export function DeviceGroups({ computers, rows, revisions, reload }: Props) {
                 <div>
                   <Button
                     size="small"
-                    disabled={locked}
+                    disabled={locked || choices.ambiguous}
                     onClick={() =>
                       setAccounts(rows.filter((r) => r.account?.kind === "oauth").map((r) => r.id))
                     }
@@ -260,13 +274,15 @@ export function DeviceGroups({ computers, rows, revisions, reload }: Props) {
           ) : unavailable ? (
             <Notice tone="warn">{t("unavailable")}</Notice>
           ) : (
-            error && <Notice tone="danger">{p.text(error, [name])}</Notice>
+            error && <Notice tone="danger">{p.on ? t("saveError") : error}</Notice>
           )}
           <div class="devices-actions">
             <Button
               variant="primary"
               busy={busy}
-              disabled={locked || unavailable || !name.trim() || duplicate || (!edit && !members.length)}
+              disabled={
+                accessLocked || unavailable || !name.trim() || duplicate || (!edit && !members.length)
+              }
               onClick={save}
             >
               {t(members.length ? "save" : "remove")}
@@ -288,7 +304,7 @@ export function DeviceGroups({ computers, rows, revisions, reload }: Props) {
 interface Review {
   computers: Computer[];
   members: string[];
-  rows: LentRow[];
+  choices: ReturnType<typeof accessChoices>;
   accounts: string[] | null;
   toolKeys: string[] | null;
   stale: boolean;
@@ -368,17 +384,9 @@ function compare(
 }
 
 function GroupChanges(props: Review & { keys: Choice[] | undefined; keyName?: (id: string) => string }) {
-  const p = usePrivacy();
   if (props.stale) return null;
-  const { computers, members, rows, accounts, keys, toolKeys, keyName } = props;
-  const names = new Map<string, number>();
-  for (const row of rows) names.set(row.name, (names.get(row.name) ?? 0) + 1);
-  const offered = rows.map(({ id, name, account }) => ({
-    id,
-    name: [p.id(name), names.get(name) !== 1 && p.id(id), account?.kind === "api_key" && t("apiKey")]
-      .filter(Boolean)
-      .join(" · "),
-  }));
+  const { computers, members, choices, accounts, keys, toolKeys, keyName } = props;
+  const offered = [...choices.labels].map(([id, name]) => ({ id, name }));
   const groups = new Map<string, { names: string[]; title: "leaving" | "joining" | ""; lines: Line[] }>();
   for (const { device, id, shown } of computers) {
     if (!device) continue;
