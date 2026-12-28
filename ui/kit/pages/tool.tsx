@@ -12,7 +12,7 @@ import { Notice, PageHead, useComputer, useKit, useLoad } from "../ui";
 import { AgentToolsSection, choiceFor, useAgentToolsChoice } from "./agentTools";
 import { onThisMachine } from "./setup.helpers";
 import { pageTitle } from "./titles";
-import { RECONNECT_CODES, refusedTest, testFix } from "./toolFix";
+import { noLinkedAccounts, refusedTest, testFix } from "./toolFix";
 import { ToolMark } from "./toolMark";
 import { ToolPageActivity } from "./toolRowParts";
 import {
@@ -208,12 +208,16 @@ function TestCard(props: {
   );
 }
 
-export function TestLine(props: { outcome: TestOutcome; tool: string }) {
+export function TestLine(props: { outcome: TestOutcome; tool: string; model?: string }) {
   const p = usePrivacy();
+  const computer = useComputer();
   if (props.outcome.kind === "error") {
     return (
       <TestCard outcome={props.outcome} tone="bad" title={t("testFailedTitle")}>
-        <p class="tool-test-reason">{refusedTest(props.outcome.code, props.tool) ?? props.outcome.message}</p>
+        <p class="tool-test-reason">
+          {refusedTest(props.outcome.code, props.tool, props.model, computer?.linked) ??
+            props.outcome.message}
+        </p>
       </TestCard>
     );
   }
@@ -318,7 +322,7 @@ function ChangesSection(props: {
   const path = shownPath(props.client.config || data?.files[0]?.path || "", p.on);
   const activeModel = outside ? props.client.model : (props.model ?? data?.model);
   const models = data?.models ?? [];
-  const groups = data?.model_groups ?? [];
+  const options = modelOptions(models, data?.model_groups, activeModel);
   const tool = props.tool;
   return (
     <section class="tool-section tool-card" aria-labelledby="tool-changes">
@@ -346,11 +350,11 @@ function ChangesSection(props: {
           </Fact>
           {activeModel ? (
             <Fact label={t("factModel")}>
-              {!outside && models.length > 1 ? (
+              {!outside && options.length > 1 ? (
                 <Select
                   label={t("modelLabel", { tool })}
                   value={activeModel}
-                  options={modelOptions(models, groups, activeModel)}
+                  options={options}
                   onChange={props.onModel}
                 />
               ) : (
@@ -562,11 +566,11 @@ function ToolView(props: { id: string; options?: ToolPageOptions }) {
   const stale = lookedAt !== undefined && (setup.phase === "failed" || Boolean(state.scanError));
   const noAccount = state.accounts.phase === "ready" && state.accounts.data?.accounts.length === 0;
   const byPluxy = client.connected_by_pluxy === true;
+  const refusal = test.outcome?.kind === "error" ? test.outcome.code : undefined;
   const repair =
     byPluxy &&
     (status === "configured" || status === "needs-update") &&
-    test.outcome?.kind === "error" &&
-    RECONNECT_CODES.has(test.outcome.code);
+    (refusal === "needs_connect" || refusal === "unserved");
   const chip = repair ? { tone: "warn" as const, word: t("checkSettings") } : toolStateChip(status);
   const canCoreConnect = Boolean(client.can_connect || byPluxy);
   const canConnect = Boolean(
@@ -593,7 +597,9 @@ function ToolView(props: { id: string; options?: ToolPageOptions }) {
     setup.reload();
   };
 
-  const reconnect = repair || (byPluxy && pickedModel !== undefined && pickedModel !== configuredModel);
+  const reconnect =
+    (repair && refusal === "needs_connect") ||
+    (byPluxy && pickedModel !== undefined && pickedModel !== configuredModel);
   const connectButtons = (
     <ConnectButtons
       client={client}
@@ -637,7 +643,8 @@ function ToolView(props: { id: string; options?: ToolPageOptions }) {
       <PageHead title={name} />
       {noAccount && (
         <Notice tone="warn">
-          {t("noAccount")} <a href="#/add-account">{t("addAccount")}</a>
+          {computer?.linked ? noLinkedAccounts() : t("noAccount")}{" "}
+          <a href="#/add-account">{t("addAccount")}</a>
         </Notice>
       )}
       {stale && (
@@ -692,7 +699,7 @@ function ToolView(props: { id: string; options?: ToolPageOptions }) {
       {client.update && (
         <ToolUpdateCard key={client.id} client={client} onNote={setNote} onChanged={onConnectChanged} />
       )}
-      {test.outcome && <TestLine outcome={test.outcome} tool={name} />}
+      {test.outcome && <TestLine outcome={test.outcome} tool={name} model={client.model} />}
       {status === "configured" && client.key_id && <ToolPageActivity key={client.key_id} client={client} />}
       {canCoreConnect && showSettings && (
         <ChangesSection

@@ -16,7 +16,7 @@ import { agentToolsOf, toolKeyName } from "../kit/pages/tools.helpers";
 import { PrivacyContext, privacyMasks } from "../kit/privacy";
 import { REFRESH_WAIT_MS } from "../kit/refresh";
 import { clockText } from "../kit/time";
-import { type Kit, KitContext } from "../kit/ui";
+import { ComputerContext, type Kit, KitContext } from "../kit/ui";
 import { all, type FakeNode, fakeWindow, mountIn, restoreDom, settle, untilTheNextAct } from "./fakeDom";
 import { RefreshFrame } from "./refreshFrame";
 
@@ -1924,12 +1924,38 @@ test("a second click cannot rename the connection in progress", async () => {
   expect(notes).toEqual(["Connected. Start Claude Code again so it reads the new settings."]);
 });
 
-test("a test refused for a model nothing serves says so once and offers to connect again", async () => {
+test("a linked computer offers to switch models or check access at home without trying another connection", async () => {
   const w = world({
     clients: [CONNECTED],
     test: () => ({
       status: 422,
       error: { code: "unserved", message: "Claude Code: no account can serve opus. Run pluxy tool connect" },
+    }),
+  });
+  const m = await w.mount(
+    <ComputerContext.Provider value={{ label: "Linked computer", where: "this computer", linked: true }}>
+      <ToolsPage />
+    </ComputerContext.Provider>,
+  );
+  await press(buttonIn(rowOf(m.root, "Claude Code"), "Test"));
+  const note = withPart(m.root, "tool-note")[0];
+  if (!note) throw new Error("missing test result");
+  expect(note.textContent).toContain("opus");
+  expect(note.textContent).toContain("Devices");
+  expect(note.textContent).toContain("your home");
+  expect(note.textContent).not.toContain("pluxy tool connect");
+  const choose = all(note, "a").find((a) => a.textContent === "Choose another model");
+  expect(choose && attribute(choose, "href")).toBe("#/tools/claude-code");
+  expect(all(note, "button")).toHaveLength(0);
+  expect(w.calls.filter((c) => c.path.endsWith("/connect"))).toHaveLength(0);
+});
+
+test("a test refused for mismatched settings offers to connect again", async () => {
+  const w = world({
+    clients: [CONNECTED],
+    test: () => ({
+      status: 422,
+      error: { code: "needs_connect", message: "Claude Code: key mismatch. Run pluxy tool connect" },
     }),
     connect: () => ({
       status: 200,
@@ -1944,7 +1970,7 @@ test("a test refused for a model nothing serves says so once and offers to conne
   await press(buttonIn(rowOf(m.root, "Claude Code"), "Test"));
   const note = withPart(m.root, "tool-note")[0] as FakeNode;
   expect(rowOf(m.root, "Claude Code").textContent).toContain("Test failed");
-  expect(note.textContent).toContain("No working account serves the model Claude Code starts with.");
+  expect(note.textContent).toContain("Claude Code's settings no longer match this pluxy.");
   expect(note.textContent).not.toContain("pluxy tool connect");
   await press(buttonIn(note, "Connect again"));
   expect(w.calls.some((c) => c.path === "/setup/clients/claude-code/connect")).toBe(true);

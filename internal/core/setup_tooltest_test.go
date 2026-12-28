@@ -58,6 +58,13 @@ func TestToolTestClaudeCodeAfterConnect(t *testing.T) {
 		res.KeyID != conn.Key.ID || res.Key != conn.Key.Masked || res.Reply == "" || res.Error != "" {
 		t.Errorf("unexpected result: %+v", res)
 	}
+
+	writeTestFile(t, filepath.Join(home, ".claude", "settings.json"), strings.ReplaceAll(string(settingsBytes), "claude-sonnet-5-5", "claude-gone"))
+	rec = manageCall(t, h, http.MethodPost, "/setup/clients/claude-code/test", "")
+	if rec.Code != http.StatusUnprocessableEntity || errorCodeOf(t, rec) != "unserved" ||
+		!strings.Contains(rec.Body.String(), "pluxy tool connect claude-code --model") || strings.Contains(rec.Body.String(), "your home") {
+		t.Errorf("unavailable saved model = %d %s, want an explicit model choice on this computer", rec.Code, rec.Body)
+	}
 }
 
 func TestToolTestWithKeyIDAndAPIFormats(t *testing.T) {

@@ -750,9 +750,9 @@ export function Shell(props: {
   const identity = useMemo(() => {
     if (linked) {
       const label = t("linkedComputer");
-      return { label: device ? `${label} · ${device}` : label, where: device || t("onLinked") };
+      return { linked, label: device ? `${label} · ${device}` : label, where: device || t("onLinked") };
     }
-    return hasDevices ? { label: t("yourHome"), where: t("onHome") } : undefined;
+    return hasDevices ? { linked, label: t("yourHome"), where: t("onHome") } : undefined;
   }, [linked, device, hasDevices]);
   const tabPage = route?.kind === "extension" ? pageTitle("extensions") : shownTitle;
   const tabTitle =

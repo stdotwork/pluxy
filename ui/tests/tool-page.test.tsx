@@ -118,8 +118,11 @@ function world(
         return { status: 404, error: { code: "not_found", message: "no settings to paste" } };
       }
       const models = init.models ?? [];
-      const asked = new URLSearchParams(path.split("?")[1] ?? "").get("model") || models[0];
       const target = clients.find((c) => c.id === id);
+      const asked =
+        new URLSearchParams(path.split("?")[1] ?? "").get("model") ||
+        (target?.connected_by_pluxy && target.model) ||
+        models[0];
       const baseUrl = init.baseUrl ?? "http://127.0.0.1:8317";
       return {
         status: 200,
@@ -508,6 +511,40 @@ test("Send a test request shows the ok line with reply and link to Requests", as
   await click(button(m.root, "Disconnect"));
   expect(m.root.textContent).toContain("Disconnected.");
   expect(byPart(m.root, "tool-test-line")).toHaveLength(0);
+});
+
+test("an unavailable saved model needs an explicit replacement even when only one is left", async () => {
+  const connected = client("codex", "Codex", {
+    state: "configured",
+    connected_by_pluxy: true,
+    model: "gone",
+  });
+  const w = world({
+    clients: [connected],
+    models: ["shared"],
+    test: () => ({ status: 422, error: { code: "unserved", message: "no account can serve gone" } }),
+    connect: () => ({ status: 200, body: { client: { ...connected, model: "shared" }, files: [] } }),
+  });
+  const m = await open("#/tools/codex", w);
+  await click(button(m.root, "Send a test request"));
+  const line = byPart(m.root, "tool-test-line")[0];
+  expect(line?.textContent).toContain("gone");
+  expect(line?.textContent).not.toContain("your home");
+  expect(buttons(m.root).map((b) => b.textContent.trim())).not.toContain("Connect again");
+  const picker = combobox(m.root, "Model Codex starts with");
+  if (!picker) throw new Error("no picker for the one other model");
+  await click(picker);
+  const saved = options(m.root).find((o) => o.textContent.includes("gone"));
+  expect(saved && attribute(saved, "aria-disabled")).toBe("true");
+  const shared = options(m.root).find((o) => o.textContent.includes("shared"));
+  if (!shared) throw new Error("the available model is missing");
+  await click(shared);
+  expect(w.calls.filter((c) => c.path.endsWith("/connect"))).toHaveLength(0);
+  await click(button(m.root, "Connect again"));
+  expect(w.calls.filter((c) => c.path.endsWith("/connect")).map((c) => c.body)).toEqual([
+    { label: "Codex", model: "shared" },
+  ]);
+  expect(w.calls.filter((c) => c.path.endsWith("/test"))).toHaveLength(1);
 });
 
 test("a saved connection that fails its check can be repaired without changing the model", async () => {

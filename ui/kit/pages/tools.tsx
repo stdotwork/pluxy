@@ -64,7 +64,7 @@ import { sendOnVersion } from "./settingsWrite.rules";
 import { onThisMachine } from "./setup.helpers";
 import { pageTitle } from "./titles";
 import { ACTIVITY_QUERY, activityOf, type ToolActivity, useToolRequests } from "./toolActivity";
-import { RECONNECT_CODES, refusedTest, testFix } from "./toolFix";
+import { noLinkedAccounts, refusedTest, testFix } from "./toolFix";
 import { ToolMark, toolHref } from "./toolMark";
 import { LastAnswer, startsWithText, ToolActivityChart } from "./toolRowParts";
 import {
@@ -101,6 +101,8 @@ const t = strings("tools", {
   incomplete: "Setup didn’t finish. Some settings are still in the file.",
   testProblem: "Connected · Test failed",
   accounts: "Check accounts",
+  chooseModel: "Choose another model",
+  unavailable: "Unavailable here",
   connectedCount: "{count} of {total} connected",
   none: "No coding tools found. After you install one, press Refresh.",
   appTools: "Claude Desktop, Grok Build and Hermes Agent are set up from the desktop app.",
@@ -389,7 +391,9 @@ export function modelOptions(
       ? groups.flatMap((g) => g.models.map((m) => ({ value: m, label: m, hint: providerName(g.extension) })))
       : models.map((m) => ({ value: m, label: m }));
   const known = !selected || listed.some((o) => o.value === selected);
-  return known ? listed : [{ value: selected, label: selected }, ...listed];
+  return known
+    ? listed
+    : [{ value: selected, label: selected, hint: t("unavailable"), disabled: true }, ...listed];
 }
 
 export function Steps(props: {
@@ -650,6 +654,7 @@ export interface RowNote {
   model?: string;
   request?: string;
   reconnect?: boolean;
+  modelHref?: string;
   failedTest?: "unserved" | "other";
 }
 
@@ -814,6 +819,12 @@ export function NoteLine(props: { note: RowNote; onUndo?: () => void; onReconnec
           <>
             {" "}
             <a href="#/accounts">{t("accounts")}</a>
+            {props.note.modelHref && (
+              <>
+                {" "}
+                <a href={props.note.modelHref}>{t("chooseModel")}</a>
+              </>
+            )}
           </>
         )}
         {props.onReconnect && props.note.reconnect && (
@@ -925,7 +936,7 @@ export function ToolListView(
   const noAccount = state.accounts.phase === "ready" && state.accounts.data?.accounts.length === 0;
   const account = (
     <Notice tone="warn">
-      {t("noAccount")}{" "}
+      {computer?.linked ? noLinkedAccounts() : t("noAccount")}{" "}
       {props.onAddAccount ? (
         <Button size="small" onClick={props.onAddAccount}>
           {t("addAccount")}
@@ -1029,6 +1040,7 @@ function ToolListRow(props: {
   const { client } = props;
   const { api, unauthorized } = useKit();
   const p = usePrivacy();
+  const computer = useComputer();
   const [testing, setTesting] = useState(false);
   const [changing, setChanging] = useState(false);
   const tool = client.name;
@@ -1054,14 +1066,15 @@ function ToolListRow(props: {
         request: r.request_id,
       });
     }
-    const refused = refusedTest(reply.error?.code, tool);
+    const refused = refusedTest(reply.error?.code, tool, client.model, computer?.linked);
     if (refused) {
-      const reconnect = RECONNECT_CODES.has(reply.error?.code) && props.connect;
+      const unserved = reply.error?.code === "unserved";
       return props.onNote({
         tone: "danger",
         text: refused,
-        failedTest: reply.error?.code === "unserved" ? "unserved" : "other",
-        reconnect,
+        failedTest: unserved ? "unserved" : "other",
+        modelHref: unserved && props.connect ? toolHref(client.id) : undefined,
+        reconnect: !unserved && props.connect,
       });
     }
     const why = p.text(r?.error ?? problem(reply) ?? "").replace(/[.\s]+$/, "");
@@ -1123,7 +1136,7 @@ function ToolListRow(props: {
     (client.state === "needs-update" ||
       settingsLeft(client) ||
       client.state === "refused" ||
-      props.note?.failedTest !== undefined);
+      (props.note?.failedTest !== undefined && !props.note.modelHref));
   const offers = props.connect && !connected && client.connected_by_pluxy !== true && path;
   const outside = connected && !props.own && !props.custom && !client.connected_by_pluxy;
   const reason = settingsLeft(client)
