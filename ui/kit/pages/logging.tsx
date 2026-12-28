@@ -1,7 +1,7 @@
 import { useEffect, useState } from "preact/hooks";
 import { strings } from "../strings";
 import { PageHead } from "../ui";
-import { useAddressQuery } from "./activity";
+import { useAddressQuery } from "./addressQuery";
 import { CoreSettingsFrame, useCoreSettings } from "./coreSettings";
 import { settingField, settingName } from "./settingFields";
 import { SettingGroup } from "./settingGroup";

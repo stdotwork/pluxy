@@ -1,15 +1,29 @@
-import { useCallback, useEffect, useState } from "preact/hooks";
 import { type Account, problem } from "../api";
 import type { UsageGroup, UsageSummary } from "../api/usage";
 import type { UsageEvent, UsageEventsReply, UsageFilters, UsageLeftOut } from "../api/usageEvents";
 import { csvField } from "../csv";
 import type { Reply } from "../host";
-import { splitHash } from "../nav";
+
 import { backWhen } from "../parts/account";
 import { coveredByPlan } from "../parts/cost";
-import { type FailureGroup, failureGroupCodes, failureWord, isFailureGroup, stateText } from "../states";
+import { failureGroupCodes, failureWord, isFailureGroup, stateText } from "../states";
 import { strings } from "../strings";
 import { dateText, daysFrom, formatRange, formatTime, hourRange } from "../time";
+import {
+  type Filters,
+  hereZone,
+  lower,
+  PICKED,
+  SLOW_MS,
+  shortCount,
+  succeededPercent,
+  type WeekHour,
+  WITHIN,
+  type Within,
+} from "./activityLinks";
+
+export * from "./activityLinks";
+export { useAddressQuery } from "./addressQuery";
 
 const t = strings("activity", {
   windowDay: "{day}, {hours}",
@@ -75,9 +89,6 @@ const t = strings("activity", {
   decisionNone: "Tried {tried}. No account answered.",
   decisionThen: "Tried {tried}. Then {account} answered in {time}.",
   decisionAnswered: "{account} answered in {time}.",
-  detourLater: "5th try or later",
-  detourFallback: "fallback {step}",
-  detourBackup: "via backup",
   hotspotSome: "{count} of the {total} failed requests asked for {model}.",
   hotspotAll: "All {total} failed requests asked for {model}.",
   figRequestsOne: "1 request",
@@ -103,45 +114,6 @@ const t = strings("activity", {
   csvCost: "Cost (USD)",
   csvSubscriptionCost: "Subscription at API prices (USD)",
 });
-
-export interface Filters {
-  failed: boolean;
-  slow: boolean;
-  reason?: FailureGroup;
-  provider: string;
-  account: string;
-  model: string;
-  key: string;
-  device: string;
-  within?: Within;
-  since?: string;
-  until?: string;
-  at?: WeekHour;
-}
-
-export const WITHIN = ["today", "7d", "30d"] as const;
-export type Within = (typeof WITHIN)[number];
-
-export const SLOW_MS = 20_000;
-
-export interface WeekHour {
-  weekday: number;
-  hour: number;
-  basis?: "utc" | "bucket";
-}
-
-export const NO_FILTERS: Filters = {
-  failed: false,
-  slow: false,
-  provider: "",
-  account: "",
-  model: "",
-  key: "",
-  device: "",
-};
-
-export const PICKED = ["provider", "account", "model", "key", "device"] as const;
-export type Picked = (typeof PICKED)[number];
 
 const HOUR_MS = 3_600_000;
 const WEEK_HOUR = /^([0-6])-(\d|1\d|2[0-3])(Z|-bucket)?$/;
@@ -184,30 +156,9 @@ export function filtersOf(query: URLSearchParams): Filters {
   };
 }
 
-export function queryOf(f: Filters): string {
-  const q = new URLSearchParams();
-  if (f.failed) q.set("failed", "1");
-  if (f.failed && f.reason) q.set("reason", f.reason);
-  if (f.slow) q.set("slow", "1");
-  if (f.within) q.set("when", f.within);
-  for (const key of PICKED) if (f[key]) q.set(key, f[key]);
-  if (f.since) q.set("since", f.since);
-  if (f.until) q.set("until", f.until);
-  if (f.at) {
-    const suffix = f.at.basis === "utc" ? "Z" : f.at.basis === "bucket" ? "-bucket" : "";
-    q.set("at", `${f.at.weekday}-${f.at.hour}${suffix}`);
-  }
-  return q.toString();
-}
-
 export const hasWindow = (f: Filters) => WINDOW.some((k) => f[k] !== undefined);
 export const hasFilters = (f: Filters) =>
   f.failed || f.slow || PICKED.some((k) => f[k] !== "") || hasWindow(f);
-
-export const requestsHref = (by: Partial<Filters>): string => {
-  const query = queryOf({ ...NO_FILTERS, ...by });
-  return query ? `#/requests?${query}` : "#/requests";
-};
 
 const spanWord = (from: string | undefined, to: string | undefined, now: number): string | undefined => {
   const [since, until] = [from && Date.parse(from), to && Date.parse(to)];
@@ -261,8 +212,6 @@ export function windowName(f: Filters, now = Date.now()): string | undefined {
   const hours = weekHourName(f.at, f.since, f.until ? Date.parse(f.until) - 1 : now);
   return days ? t("windowBoth", { hours, days }) : hours;
 }
-
-export const hereZone = (): string => Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
 
 export interface Wanted {
   trace: string;
@@ -350,27 +299,6 @@ export function coreFilters(f: Filters, accounts?: Account[]): UsageFilters {
     min_wait_ms: f.slow ? String(SLOW_MS) : "",
     error_code: f.failed && f.reason ? failureGroupCodes(f.reason).join(",") : "",
   };
-}
-
-export function useAddressQuery(address: string): [URLSearchParams, (query: string) => void] {
-  const read = () => {
-    const { path, query } = splitHash(location.hash);
-    return path === address ? new URLSearchParams(query) : undefined;
-  };
-  const [query, setQuery] = useState(() => read() ?? new URLSearchParams());
-  useEffect(() => {
-    const onHash = () => setQuery((shown) => read() ?? shown);
-    window.addEventListener("hashchange", onHash);
-    return () => window.removeEventListener("hashchange", onHash);
-  }, [address]);
-  const write = useCallback(
-    (next: string) => {
-      history.replaceState(null, "", `#/${address}${next ? `?${next}` : ""}`);
-      setQuery(new URLSearchParams(next));
-    },
-    [address],
-  );
-  return [query, write];
 }
 
 export interface Story {
@@ -548,8 +476,6 @@ export function whyOf(e: UsageEvent, name: (account: string) => string, now = Da
   return story;
 }
 
-export const lower = (word: string) => word.charAt(0).toLowerCase() + word.slice(1);
-
 export function decisionOf(
   e: Pick<UsageEvent, "failed" | "account" | "tried" | "status">,
   name: (account: string) => string,
@@ -566,17 +492,6 @@ export function decisionOf(
   return failedTries.length > 0
     ? t("decisionThen", { tried: list, account: name(winner), time: took })
     : t("decisionAnswered", { account: name(winner), time: took });
-}
-
-const ORDINALS = ["2nd try", "3rd try", "4th try"];
-
-export function detourOf(e: UsageEvent): string | undefined {
-  if (e.failed) return undefined;
-  const others = (e.tried ?? []).slice(0, -1).filter((x) => x.result !== "ok").length;
-  if (others > 0) return ORDINALS[others - 1] ?? t("detourLater");
-  if ((e.chain_step ?? 0) > 1) return t("detourFallback", { step: e.chain_step ?? 0 });
-  if (e.why === "backup") return t("detourBackup");
-  return undefined;
 }
 
 export const onAnotherComputer = (e: Pick<UsageEvent, "device" | "device_name">) =>
@@ -677,18 +592,6 @@ export function csvName(now = new Date()): string {
   return `pluxy-requests-${now.getFullYear()}-${p(now.getMonth() + 1)}-${p(now.getDate())}.csv`;
 }
 
-const two = (n: number) => String(n).padStart(2, "0");
-
-export const dayValue = (day: Date): string =>
-  `${day.getFullYear()}-${two(day.getMonth() + 1)}-${two(day.getDate())}`;
-
-export function dayFrom(value: string | null, now = new Date()): Date | undefined {
-  const [year, month, date] = (value ?? "").split("-").map(Number);
-  if (!year || !month || !date) return undefined;
-  const day = new Date(year, month - 1, date);
-  return dayValue(day) === value && day <= now ? day : undefined;
-}
-
 export const FIND_PAGE = 1000;
 export const FIND_PAGES = 10;
 
@@ -724,13 +627,6 @@ export async function readDownTo(
   const traced = wanted.trace ? all.findIndex((e) => e.id === wanted.trace) : -1;
   if (traced >= 0) return downTo(traced);
   return { rows: all.slice(0, show), more: more || all.length > show, found: false };
-}
-
-const compact = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 });
-export const shortCount = (n: number) => compact.format(n);
-
-export function succeededPercent(success: number, total: number): string {
-  return `${Math.floor((success * 1000) / total) / 10}%`;
 }
 
 export function figuresOf(s: UsageSummary, time: (ms: number) => string): string {
