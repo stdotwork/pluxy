@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { type DevicePackage, type DeviceRegistry, newest } from "../src/device";
 import { DevicePage } from "../src/devicePage";
-import { openInfo, restoreDom } from "./fakeDom";
+import { openInfo, restoreDom, settle } from "./fakeDom";
 import { mount } from "./pageMount";
 import { RefreshFrame } from "./refreshFrame";
 
@@ -337,4 +337,75 @@ test("Turn off and Go back run on one click", async () => {
   expect(m.commands("device_enable")).toEqual([{ id: "example/notes", enabled: false }]);
   await m.click("Go back to 0.9.0");
   expect(m.commands("device_rollback")).toEqual([{ id: "example/notes" }]);
+});
+
+const bundledUrl = "/app-tools/index.json";
+const sessions = "pluxy/codex-sessions";
+const sessionsTool = (sha256: string, index = bundledUrl) =>
+  pkg({
+    id: sessions,
+    tier: "native",
+    enabled: false,
+    source: { kind: "registry", name: "pluxy", index },
+    active: release({ tier: "native", sha256 }),
+  });
+const sessionsList = (sha256?: string, trust: DevicePackage["trust"] = "bundled") => [
+  offered({
+    url: bundledUrl,
+    packages: [{ id: sessions, versions: ["1.0.0"], trust, bundled_sha256: sha256 }],
+  }),
+];
+
+test("a rebuilt bundled add-on can be updated without changing its version or turning it on", async () => {
+  let installed = sessionsTool(hex("a"));
+  const m = await page({
+    device_list: () => catalog([installed]),
+    device_registries: sessionsList(hex("b")),
+    device_install: () => {
+      installed = { ...sessionsTool(hex("b")), trust: "bundled" };
+      return catalog([installed]);
+    },
+  });
+  expect(m.labels()).toContain("Update bundled files");
+  expect(m.commands("device_install")).toHaveLength(0);
+  await m.click("Update bundled files");
+  await settle();
+  expect(m.commands("device_install")).toEqual([{ registry: "pluxy", id: sessions, version: "1.0.0" }]);
+  expect(m.has("Update bundled files")).toBe(false);
+  expect(m.text()).toContain("Everything these sources offer is installed.");
+  await open(m, sessions);
+  expect(m.has("Turn on")).toBe(true);
+  expect(m.commands("device_enable")).toHaveLength(0);
+});
+
+test("same-version updates need different known digests from the installed bundled source", async () => {
+  const installed = sessionsTool(hex("a"));
+  for (const [entry, lists] of [
+    [installed, sessionsList()],
+    [installed, sessionsList("")],
+    [installed, sessionsList(hex("a"))],
+    [installed, sessionsList(hex("b"), "unverified")],
+    [installed, sessionsList(hex("b"), "verified")],
+    [sessionsTool(""), sessionsList(hex("b"))],
+    [{ ...installed, source: { kind: "local", name: "tool.tar.gz" } }, sessionsList(hex("b"))],
+    [sessionsTool(hex("a"), "/other/index.json"), sessionsList(hex("b"))],
+  ] as const) {
+    const m = await page({ device_list: catalog([entry]), device_registries: lists });
+    expect(m.has("Update bundled files")).toBe(false);
+    restoreDom();
+  }
+});
+
+test("a failed refresh cannot offer the cached bundled files", async () => {
+  let stale = false;
+  const m = await page({
+    device_list: catalog([sessionsTool(hex("a"))]),
+    device_registries: () => (stale ? Promise.reject("index unavailable") : sessionsList(hex("b"))),
+  });
+  expect(m.labels()).toContain("Update bundled files");
+  stale = true;
+  await m.click("Refresh");
+  expect(m.text()).toContain("index unavailable");
+  expect(m.has("Update bundled files")).toBe(false);
+  expect(m.text()).not.toContain("Everything these sources offer is installed.");
 });

@@ -24,6 +24,7 @@ import { Section } from "./clientPage";
 import {
   type AccessGrant,
   access,
+  type DeviceCatalog,
   type DevicePackage,
   type DeviceRegistry,
   type DeviceRelease,
@@ -107,6 +108,7 @@ const t = strings("addons", {
   allInstalled: "Everything these sources offer is installed.",
   install: "Install",
   update: "Update to {version}",
+  updateFiles: "Update bundled files",
   blocked: "Blocked",
   source: "Source",
 });
@@ -352,23 +354,31 @@ interface Offer {
   url: string;
   trust: DeviceTrust;
   refused?: string;
-  installed?: DevicePackage;
+  action: string;
 }
 
 function Available(props: {
   registries: Loaded<DeviceRegistry[]>;
-  installed: DevicePackage[];
+  catalog: Loaded<DeviceCatalog>;
   onInstalled: () => void;
 }) {
-  const { registries } = props;
+  const { registries, catalog } = props;
   const install = useAction(props.onInstalled);
+  const fresh =
+    catalog.phase === "ready" && !catalog.loading && registries.phase === "ready" && !registries.loading;
   const offers: Offer[] = [];
   for (const r of registries.data ?? []) {
     for (const p of r.packages) {
       const latest = p.versions[0];
-      const installed = props.installed.find((i) => i.id === p.id);
+      const installed = catalog.data?.packages.find((i) => i.id === p.id);
       const current = installed?.source.kind === "registry" && installed.source.index === r.url;
-      if (!latest || (installed && (!current || installed.active.version === latest))) continue;
+      if (!latest || (installed && !current)) continue;
+      const sameVersion = installed?.active.version === latest;
+      if (sameVersion) {
+        if (!fresh || r.error || p.trust !== "bundled") continue;
+        const sha = p.bundled_sha256;
+        if (!sha || !installed.active.sha256 || installed.active.sha256 === sha) continue;
+      }
       offers.push({
         id: p.id,
         version: latest,
@@ -376,7 +386,7 @@ function Available(props: {
         url: r.url,
         trust: p.trust,
         refused: p.refused,
-        installed,
+        action: sameVersion ? t("updateFiles") : installed ? t("update", { version: latest }) : t("install"),
       });
     }
   }
@@ -398,7 +408,7 @@ function Available(props: {
         {install.error && <Notice tone="danger">{install.error}</Notice>}
         {registries.data?.length === 0 ? (
           <p class="muted">{t("noSources")}</p>
-        ) : registries.data && offers.length === 0 ? (
+        ) : fresh && registries.data && offers.length === 0 ? (
           broken.length === 0 && <p class="muted">{t("allInstalled")}</p>
         ) : (
           offers.length > 0 && (
@@ -424,7 +434,7 @@ function Available(props: {
                         disabled={install.busy}
                         onClick={() => install.run(() => device.install(o.registry, o.id, o.version))}
                       >
-                        {o.installed ? t("update", { version: o.version }) : t("install")}
+                        {o.action}
                       </Button>
                     ),
                 },
@@ -505,7 +515,7 @@ export function DevicePage(props: { onChanged: () => void }) {
                 )}
               </div>
             </Section>
-            <Available registries={registries} installed={list} onInstalled={changed} />
+            <Available registries={registries} catalog={catalog} onInstalled={changed} />
           </div>
         )}
       </Phases>

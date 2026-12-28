@@ -4562,3 +4562,68 @@ fn a_registry_is_the_same_source_under_another_name() {
     assert!(!r(BUNDLED, "/x/index.json").same(&r(BUNDLED, "/y/index.json")));
     assert!(!r(BUNDLED, "/x/index.json").same(&local("x")));
 }
+
+#[test]
+fn rebuilt_bundled_tool_has_a_new_digest_at_the_same_version() {
+    let root = temp();
+    let id = "pluxy/tool";
+    let (index, bytes) = tools_registry(&root, &[id]);
+    let d = with_bundled(&root, &index, &digest(&bytes));
+    let mut catalog = Catalog::open(d.clone(), false, &NoRoots);
+    let old = stage_from_registry(&d, &NoRoots, BUNDLED, id, None).unwrap();
+    let before = old.release.sha256.clone();
+    catalog.commit(old).unwrap();
+    drop(catalog);
+
+    let rebuilt = native_archive(
+        id,
+        "1.0.0",
+        serde_json::json!({"version": 0, "readable_versions": [0]}),
+        TOOL,
+        &tool_bytes("rebuilt"),
+    );
+    let mut next: Value = serde_json::from_slice(&bytes).unwrap();
+    let artifact = &mut next["packages"][id]["releases"][0]["artifacts"][platform()];
+    let file = index
+        .parent()
+        .unwrap()
+        .join(artifact["url"].as_str().unwrap());
+    let after = digest(&rebuilt);
+    artifact["sha256"] = Value::String(after.to_uppercase());
+    artifact["size"] = rebuilt.len().into();
+    let body = serde_json::to_vec(&next).unwrap();
+    fs::write(&index, &body).unwrap();
+    let d = with_bundled(&root, &index, &digest(&body));
+    let mut catalog = Catalog::open(d.clone(), false, &NoRoots);
+    let listings = offers(&d, &NoRoots).unwrap();
+    let offer = &listings[0].packages[0];
+    assert_eq!(offer.versions, ["1.0.0"]);
+    assert_eq!(offer.bundled_sha256.as_ref(), Some(&after));
+    assert_ne!(before, after);
+    let fetch = || stage_from_registry(&d, &NoRoots, BUNDLED, id, Some("1.0.0"));
+    assert!(fetch().unwrap_err().contains("size or SHA-256 differs"));
+    assert_eq!(catalog.get(id).unwrap().active.sha256, before);
+    fs::write(file, rebuilt).unwrap();
+    catalog.commit(fetch().unwrap()).unwrap();
+    let installed = catalog.view(&NoRoots).packages.remove(0);
+    assert_eq!(installed.active.sha256, after);
+    assert_eq!(installed.last_good.unwrap().sha256, before);
+    assert_eq!(installed.trust, Trust::Bundled);
+    assert!(!installed.enabled && !installed.authorized);
+
+    let mirror = root.join("mirror.json");
+    fs::write(&mirror, body).unwrap();
+    fs::write(
+        &d.registries,
+        serde_json::to_vec(&serde_json::json!({"registries": [{"name": "copy", "url": mirror}]}))
+            .unwrap(),
+    )
+    .unwrap();
+    let copy = offers(&d, &NoRoots).unwrap().remove(1).packages.remove(0);
+    assert_eq!(copy.trust, Trust::Bundled);
+    assert!(copy.bundled_sha256.is_none());
+
+    fs::write(&index, bytes).unwrap();
+    assert!(fetch().is_err());
+    assert_eq!(catalog.get(id).unwrap().active.sha256, after);
+}

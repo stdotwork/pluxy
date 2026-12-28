@@ -97,6 +97,7 @@ export interface DeviceCatalog {
 export interface DeviceOffer {
   id: string;
   versions: string[];
+  bundled_sha256?: string;
   trust: DeviceTrust;
   refused?: string;
 }
