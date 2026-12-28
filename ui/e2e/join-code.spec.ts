@@ -799,3 +799,17 @@ for (const scheme of ["light", "dark"] as const) {
     });
   }
 }
+
+test("a failed link and its retry button are in view after unlinking on a small phone", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 740 });
+  expect((await other.mgmt("POST", "/link", { address: await joinCode(1) })).status).toBe(200);
+  await other.mgmt("DELETE", "/link");
+  const address = `http://127.0.0.1:${freePort()}`;
+  expect((await other.mgmt("POST", "/link", { address })).status).toBe(502);
+  const devices = await openDevices(page, other);
+  await expect(devices.getByText(/^This pluxy was unlinked from/)).toBeVisible();
+  await expect(devices.getByText(/^Linking to .* failed .*pluxy on it does not\./)).toBeInViewport({
+    ratio: 1,
+  });
+  await expect(devices.getByRole("button", { name: "Link to your home" })).toBeInViewport({ ratio: 1 });
+});

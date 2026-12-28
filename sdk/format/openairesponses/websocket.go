@@ -1,7 +1,6 @@
 package openairesponses
 
 import (
-	"bytes"
 	"encoding/json"
 	"net/http"
 	"strings"
@@ -33,7 +32,7 @@ func PreviousResponseNotKept() *llm.Error {
 }
 
 func PreviousResponseID(body []byte) string {
-	if !bytes.Contains(body, []byte(`"previous_response_id"`)) {
+	if !jsonscan.MayHold(body, "previous_response_id") {
 		return ""
 	}
 	var req struct {

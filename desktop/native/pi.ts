@@ -281,7 +281,7 @@ function configs(home: string, login: string) {
       stow_config_applied: STOW_CONFIG_APPLIED,
       root_settings: ROOT_SETTINGS,
       root_config: ROOT_CONFIG,
-      marker: marker("1.4.25-pluxy.2"),
+      marker: marker("1.4.25-pluxy.3"),
       marker_stale: marker("1.4.24-pluxy.1"),
       stale: "// stale\n",
     },

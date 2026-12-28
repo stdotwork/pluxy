@@ -91,12 +91,14 @@ export type CommandOutput =
   | { type: "exit"; code?: number }
   | { type: "error"; error: CommandFailure };
 
-const OUTPUT_TYPES: readonly string[] = ["start", "out", "err", "exit", "error"];
-
 export function isCommandOutput(value: unknown): value is CommandOutput {
   if (typeof value !== "object" || value === null || !("type" in value)) return false;
   const { type } = value;
-  if (typeof type !== "string" || !OUTPUT_TYPES.includes(type)) return false;
+  if (type === "start")
+    return (
+      (!("package" in value) || typeof value.package === "string") &&
+      (!("command" in value) || typeof value.command === "string")
+    );
   if (type === "out" || type === "err") return !("text" in value) || typeof value.text === "string";
   if (type === "exit") return !("code" in value) || typeof value.code === "number";
   if (type === "error")
@@ -104,10 +106,12 @@ export function isCommandOutput(value: unknown): value is CommandOutput {
       "error" in value &&
       typeof value.error === "object" &&
       value.error !== null &&
+      "code" in value.error &&
+      typeof value.error.code === "string" &&
       "message" in value.error &&
       typeof value.error.message === "string"
     );
-  return true;
+  return false;
 }
 
 const RUN_COMMAND = "/extensions/commands/run";

@@ -5,7 +5,7 @@ use serde_json::Value;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-pub const VERSION: &str = "1.4.25-pluxy.2";
+pub const VERSION: &str = "1.4.25-pluxy.3";
 
 pub const MARKER: &str = ".pluxy-adapter.json";
 const PACKAGE: &str = "pluxy/pi-setup";

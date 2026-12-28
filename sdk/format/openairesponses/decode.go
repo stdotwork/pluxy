@@ -544,6 +544,7 @@ func NewStreamDecoder() *StreamDecoder {
 
 type openItem struct {
 	index int
+	key   string
 	start llm.ItemStart
 	added string
 	sent  int
@@ -672,6 +673,9 @@ func (d *StreamDecoder) closeAll(out []llm.Event, final []json.RawMessage) []llm
 		var it outputItem
 		if output >= 0 && output < len(final) {
 			_ = json.Unmarshal(final[output], &it)
+			if o.start.Kind == llm.ItemReasoning && o.key == itemKey(final[output], output) {
+				end.Opaque = opaque(it)
+			}
 		}
 		out = d.sendRest(out, o, it)
 		if it.Type == "message" {
@@ -750,7 +754,8 @@ func (d *StreamDecoder) Decode(data []byte) ([]llm.Event, error) {
 		if _, open := d.items[ev.OutputIndex]; open {
 			return nil, malformed("upstream opened output item twice", data)
 		}
-		o := &openItem{index: d.take(start, itemKey(ev.Item, ev.OutputIndex)), start: start, added: wholeText(it)}
+		key := itemKey(ev.Item, ev.OutputIndex)
+		o := &openItem{index: d.take(start, key), key: key, start: start, added: wholeText(it)}
 		d.items[ev.OutputIndex] = o
 		return append(out, llm.Event{Type: llm.EventItemStart, Index: o.index, Item: &start, Raw: raw}), nil
 	case "response.output_text.delta", "response.refusal.delta", "response.reasoning_summary_text.delta", "response.reasoning_text.delta", "response.function_call_arguments.delta",

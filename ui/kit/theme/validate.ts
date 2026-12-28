@@ -97,7 +97,12 @@ export function cssProblem(css: string): string | undefined {
   return undefined;
 }
 
-function readTokens(field: string, raw: unknown, warnings: string[]): Partial<Record<TokenName, string>> {
+function readTokens(
+  field: string,
+  raw: unknown,
+  warnings: string[],
+  base?: Theme["tokens"],
+): Theme["tokens"] {
   const out: Partial<Record<TokenName, string>> = {};
   if (raw === undefined) return out;
   if (!isObject(raw)) {
@@ -116,11 +121,11 @@ function readTokens(field: string, raw: unknown, warnings: string[]): Partial<Re
     }
     out[name] = value as string;
   }
-  const mid = Number(out["meter.mid-below"] ?? TOKENS["meter.mid-below"].light);
-  const low = Number(out["meter.low-below"] ?? TOKENS["meter.low-below"].light);
+  const mid = Number(out["meter.mid-below"] ?? base?.["meter.mid-below"] ?? TOKENS["meter.mid-below"].light);
+  const low = Number(out["meter.low-below"] ?? base?.["meter.low-below"] ?? TOKENS["meter.low-below"].light);
   if (low > mid) {
     warnings.push(
-      `${field}: meter.low-below (${low}) is above meter.mid-below (${mid}); both keep their defaults`,
+      `${field}: meter.low-below (${low}) is above meter.mid-below (${mid}); both keep their ${base ? "base values" : "defaults"}`,
     );
     delete out["meter.mid-below"];
     delete out["meter.low-below"];
@@ -244,7 +249,7 @@ function readSharedOptionalFields(raw: Record<string, unknown>, theme: Theme, wa
   }
   if (raw.dark !== undefined) {
     if (theme.appearance === "light") warnings.push("dark is ignored in a light theme");
-    else theme.dark = readTokens("dark", raw.dark, warnings);
+    else theme.dark = readTokens("dark", raw.dark, warnings, theme.tokens);
   }
   if (raw.css !== undefined) {
     if (typeof raw.css !== "string") warnings.push("css is not a string; ignored");

@@ -596,23 +596,20 @@ export async function fetchCodexModels(
 	let payload: unknown;
 	try {
 		payload = await response.json();
-	} catch {
-		return [];
+	} catch (error) {
+		if (error instanceof SyntaxError) throw new Error("The model catalog is not valid JSON.");
+		throw error;
 	}
 
-	if (Array.isArray(payload)) {
-		return payload as CodexClientModel[];
+	const envelope = asRecord(payload);
+	const models = [payload, envelope?.models, envelope?.data].find(Array.isArray);
+	if (!models) throw new Error("The model catalog has no model list.");
+	for (const model of models) {
+		const row = asRecord(model);
+		const id = row?.slug ?? row?.id;
+		if (typeof id !== "string" || !id.trim()) throw new Error("A model in the catalog has no valid ID.");
 	}
-	if (payload && typeof payload === "object") {
-		const obj = payload as CodexClientModelsResponse;
-		if (Array.isArray(obj.models)) {
-			return obj.models;
-		}
-		if (Array.isArray(obj.data)) {
-			return obj.data;
-		}
-	}
-	return [];
+	return models;
 }
 
 export interface ResolvedModelsResult {

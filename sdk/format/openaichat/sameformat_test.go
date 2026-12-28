@@ -2,7 +2,6 @@ package openaichat
 
 import (
 	"bytes"
-	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -157,10 +156,18 @@ func TestSameFormatAnnotationsNonStreamAndStream(t *testing.T) {
 }
 
 func TestSameFormatAudioNonStreamAndStream(t *testing.T) {
-	part1 := base64.StdEncoding.EncodeToString([]byte{1, 2, 3, 4})
-	part2 := base64.StdEncoding.EncodeToString([]byte{5, 6, 7})
-	wantMerged := base64.StdEncoding.EncodeToString([]byte{1, 2, 3, 4, 5, 6, 7})
+	for _, c := range []struct{ name, part1, part2, merged string }{
+		{"padded", "AQIDBA==", "BQYH", "AQIDBAUGBw=="},
+		{"unpadded", "AQ", "Ag", "AQI="},
+		{"mixed", "AQ==", "Ag", "AQI="},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			checkSameFormatAudio(t, c.part1, c.part2, c.merged)
+		})
+	}
+}
 
+func checkSameFormatAudio(t *testing.T, part1, part2, wantMerged string) {
 	nonStreamBody := fmt.Sprintf(
 		`{"id":"c1","object":"chat.completion","created":1,"model":"gpt-4o-audio-preview","choices":[{"index":0,"message":{"role":"assistant","content":null,"audio":{"id":"audio_abc","data":%q,"expires_at":1730000000,"transcript":"Hello."}},"finish_reason":"stop"}]}`,
 		part1,

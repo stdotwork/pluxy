@@ -342,6 +342,15 @@ describe("resolving", () => {
     expect(fine.warnings).toEqual([]);
   });
 
+  test("a partial dark meter override respects the other threshold inherited from the theme", () => {
+    const dark = (tokens: Record<string, string>, overrides: Record<string, string>) => {
+      const r = ok({ ...base, tokens, dark: overrides });
+      return resolve(r.theme, { ...DEFAULT_CHOICES, appearance: "dark" }, env).tokens;
+    };
+    expect(dark({ "meter.mid-below": "40" }, { "meter.low-below": "30" })["meter.low-below"]).toBe("30");
+    expect(dark({ "meter.low-below": "18" }, { "meter.mid-below": "10" })["meter.mid-below"]).toBe("20");
+  });
+
   test("the newer colour tokens follow the older ones until a theme sets them", () => {
     const plain = resolve(ok(base).theme, DEFAULT_CHOICES, env).tokens;
     expect(plain["color.nav"]).toBe("var(--px-color-chrome)");
@@ -503,6 +512,29 @@ describe("T3 Code palette generator", () => {
 
 describe("T3 Code themes", () => {
   const choose = (c: Partial<Choices>): Choices => ({ ...DEFAULT_CHOICES, ...c });
+
+  test("a dark T3 theme validates meter limits against its pluxy tokens", () => {
+    const r = ok({
+      name: "Meter",
+      appearance: "dark",
+      colors: { canvas: "#101010" },
+      pluxy: { tokens: { "meter.mid-below": "10" }, dark: { "meter.low-below": "15" } },
+    });
+    const resolved = resolve(r.theme, choose({ appearance: "dark" }), env);
+    expect(resolved.tokens["meter.low-below"]).toBe("5");
+    expect(resolved.tokens["meter.mid-below"]).toBe("10");
+    expect(r.warnings).toHaveLength(1);
+  });
+
+  test("OKLCH accents expressed in gradians generate the same palette as degrees", () => {
+    const file = { name: "Quarter turn", appearance: "dark", canvas: "#101010" };
+    const palette = (angle: string) =>
+      ok({ ...file, accent: `oklch(0.7 0.12 ${angle})` }).theme.t3?.generated;
+    const expected = palette("90deg");
+    expect(expected).toBeDefined();
+    for (const angle of ["100grad", "100GRAD", "0.25turn", `${Math.PI / 2}rad`])
+      expect(palette(angle)).toEqual(expected);
+  });
 
   test("loads the short file from T3 Code docs unchanged", () => {
     const text = readFileSync(fixturePath("t3-docs-nightfall.json"), "utf8");
