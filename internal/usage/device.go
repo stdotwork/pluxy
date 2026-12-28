@@ -79,7 +79,7 @@ func (s *Store) DeviceRequests(now time.Time, ids []string) map[string]DeviceReq
 	if midnight.Before(since) {
 		since = midnight
 	}
-	closed := s.summaryDays(Filter{Since: since}, day, incomplete)
+	closed := s.summaryDays(Filter{Since: since.Truncate(time.Hour)}, day, incomplete)
 	if incomplete {
 		last, ok := s.readDeviceLog(day, start, includeLocal, countEvent)
 		if !ok {

@@ -231,8 +231,9 @@ type Store struct {
 	deviceMu  sync.Mutex
 	deviceLog deviceLog
 
-	sumMu     sync.Mutex
-	summaries map[string]*daySummaryFile
+	sumMu      sync.Mutex
+	summaries  map[string]*daySummaryFile
+	boundaries []*boundaryDay
 }
 
 func (s *Store) SetLimits(maxEvents int, maxAge time.Duration) {

@@ -27,12 +27,8 @@ type hourRows struct {
 	bytes     int
 }
 
-func (h *hourRows) add(e *Event, hour int) {
-	if !e.Timestamp.IsZero() && (h.oldest == nil || e.Timestamp.Before(*h.oldest)) {
-		oldest := e.Timestamp
-		h.oldest = &oldest
-	}
-	k := summaryKey{
+func (e *Event) summaryKey(hour int) summaryKey {
+	return summaryKey{
 		Hour:       hour,
 		Model:      e.Model,
 		Provider:   e.Provider,
@@ -42,6 +38,18 @@ func (h *hourRows) add(e *Event, hour int) {
 		DeviceName: e.DeviceName,
 		Failed:     e.Failed,
 	}
+}
+
+func (k summaryKey) bytes() int {
+	return hourRowBytes + len(k.Model) + len(k.Provider) + len(k.Account) + len(k.KeyID) + len(k.Device) + len(k.DeviceName)
+}
+
+func (h *hourRows) add(e *Event, hour int) {
+	if !e.Timestamp.IsZero() && (h.oldest == nil || e.Timestamp.Before(*h.oldest)) {
+		oldest := e.Timestamp
+		h.oldest = &oldest
+	}
+	k := e.summaryKey(hour)
 	i, ok := h.index[k]
 	if !ok {
 		if h.index == nil {
@@ -51,7 +59,7 @@ func (h *hourRows) add(e *Event, hour int) {
 		h.index[k] = i
 		h.rows = append(h.rows, summaryRow{summaryKey: k})
 		h.lastEvent = append(h.lastEvent, 0)
-		h.bytes += hourRowBytes + len(k.Model) + len(k.Provider) + len(k.Account) + len(k.KeyID) + len(k.Device) + len(k.DeviceName)
+		h.bytes += k.bytes()
 	}
 	h.events++
 	h.lastEvent[i] = h.events

@@ -13,7 +13,13 @@ pluxy usage --by key --model claude-sonnet-4-6
 ```
 
 `--by` breaks the totals down by `model` (the default), `account`, `key`, `provider` or `device`.
-`--since` takes an RFC 3339 time or a duration such as `24h` or `7d`.
+`--since` takes an RFC 3339 time or a duration such as `24h` or `7d`. `--until` takes an RFC 3339
+time. While pluxy keeps individual requests, the totals include requests at or after the start
+and before the end. The same rule applies to `since` and `until` in the management API.
+
+Once [individual records expire](#how-long-records-are-kept), pluxy keeps hourly totals.
+For those days, a range that covers part of a UTC hour counts the whole hour. For example,
+a start time of 10:30 UTC also counts requests from 10:00 to 10:30 UTC.
 
 In the panel, **Usage** answers who used what, when and what it cost:
 
@@ -31,8 +37,8 @@ In the panel, **Usage** answers who used what, when and what it cost:
 - Select a day or part of its column to open Requests for the same time range.
 - Select a cell in **When you work** to open Requests for that hour of the week.
 
-Usage groups requests into whole UTC hours. Where those hours start partway through a local hour,
-the panel shows when daily totals start. For example, in Kolkata a day runs from 00:30 to 00:30
+The panel groups requests into whole UTC hours. Where those hours start partway through a local
+hour, it shows when daily totals start. For example, in Kolkata a day runs from 00:30 to 00:30
 the next day. A request at 00:15 counts toward the previous day. In **When you work**, selecting
 Saturday 00:30–01:30 opens that same interval each Saturday.
 
@@ -265,7 +271,7 @@ core's output also goes to the service's log.
 
 | Setting | Default | What it keeps |
 | --- | --- | --- |
-| `usage.keep_days` | `90` | Days of usage history on disk; `0` keeps everything. |
+| `usage.keep_days` | `90` | Days of individual requests on disk. `0` keeps them all. |
 | `usage.max_events` | `10000` | Requests kept in memory, where the newest are read fastest. Older ones are read from disk. |
 | `usage.max_age_ms` | 24 hours | How long a request stays in memory. |
 | `logs.error_logs_max_files` | `10` | Error logs kept. |
