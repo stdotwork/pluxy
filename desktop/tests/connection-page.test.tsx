@@ -1431,11 +1431,6 @@ function watchScrolls() {
   return { shown, [Symbol.dispose]: () => delete proto.scrollIntoView };
 }
 
-const within = (node: FakeNode | undefined, outer: FakeNode) => {
-  for (let n: FakeNode | null = node ?? null; n; n = n.parentNode) if (n === outer) return true;
-  return false;
-};
-
 test("when Keep pluxy running restarts pluxy and the page is drawn again, the row is back in view with pluxy's answer", async () => {
   using scrolls = watchScrolls();
   let now = 1_000_000;
@@ -1465,7 +1460,7 @@ test("when Keep pluxy running restarts pluxy and the page is drawn again, the ro
   now += 2_000;
   await m.show(drawn());
   expect(scrolls.shown.length).toBe(1);
-  expect(within(scrolls.shown[0], keep())).toBe(true);
+  expect(keep().contains(scrolls.shown[0] ?? null)).toBe(true);
   expect(keep().textContent).toContain("systemd did not load pluxy.service");
   await m.show(null);
   now += 60_000;
@@ -1497,7 +1492,7 @@ test("a page drawn again while Keep pluxy running is still being saved shows the
   await m.show(null);
   await m.show(drawn());
   expect(scrolls.shown.length).toBe(1);
-  expect(within(scrolls.shown[0], keep())).toBe(true);
+  expect(keep().contains(scrolls.shown[0] ?? null)).toBe(true);
   expect((all(keep(), "input")[0] as FakeNode).checked).toBe(true);
   expect(m.commands("background_get").length).toBe(1);
   await act(async () => answer({ state: "on", logs: "journalctl --user -u pluxy.service" }));

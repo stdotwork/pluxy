@@ -40,10 +40,8 @@ function switcher(c: Connection, link: CoreStatus | undefined, changed: (c: Conn
   return <CoreSwitcher connection={c} items={connectionMenu(c, changed)} views={viewsOf(c, link, changed)} />;
 }
 
-const nodes = (root: FakeNode): FakeNode[] => [root, ...root.childNodes.flatMap(nodes)];
-
 const marked = (root: FakeNode, name: string, value?: string) =>
-  nodes(root).filter((n) =>
+  all(root).filter((n) =>
     n.attributes?.some((a) => a.name === name && (value === undefined || a.value === value)),
   );
 

@@ -4,91 +4,15 @@ import { act } from "preact/test-utils";
 import type { EventSignal } from "../../ui/kit/events";
 import { PrivacyContext, privacyMasks } from "../../ui/kit/privacy";
 import { type Kit, KitContext } from "../../ui/kit/ui";
+import { all, DomNode, settle as settleDom } from "./fakeDom";
 
-export class FakeNode {
-  nodeType = 1;
-  nodeName: string;
-  localName: string;
-  namespaceURI: string;
-  ownerDocument: FakeDocument;
-  parentNode: FakeNode | null = null;
-  childNodes: FakeNode[] = [];
-  attributes: { name: string; value: string }[] = [];
-  style: Record<string, string> = {};
-  checked = false;
-  disabled = false;
+export { all };
+
+export class FakeNode extends DomNode<FakeDocument> {
   open = false;
-  value = "";
-  private listeners = new Map<string, ((event: Event) => void)[]>();
-  private ownText = "";
-
-  constructor(document: FakeDocument, tag: string, namespaceURI = "http://www.w3.org/1999/xhtml") {
-    this.ownerDocument = document;
-    this.nodeName = tag.toUpperCase();
-    this.localName = tag;
-    this.namespaceURI = namespaceURI;
-  }
-
-  get firstChild(): FakeNode | null {
-    return this.childNodes[0] ?? null;
-  }
-
-  get nextSibling(): FakeNode | null {
-    if (!this.parentNode) return null;
-    const at = this.parentNode.childNodes.indexOf(this);
-    return this.parentNode.childNodes[at + 1] ?? null;
-  }
-
-  get textContent(): string {
-    return this.ownText + this.childNodes.map((child) => child.textContent).join("");
-  }
-
-  set textContent(value: string) {
-    this.ownText = value;
-    this.childNodes = [];
-  }
-
-  set innerHTML(value: string) {
-    this.textContent = value;
-  }
-
-  appendChild(node: FakeNode) {
-    return this.insertBefore(node, null);
-  }
-
-  insertBefore(node: FakeNode, before: FakeNode | null) {
-    if (node.parentNode) node.parentNode.removeChild(node);
-    const at = before ? this.childNodes.indexOf(before) : -1;
-    if (at === -1) this.childNodes.push(node);
-    else this.childNodes.splice(at, 0, node);
-    node.parentNode = this;
-    return node;
-  }
-
-  removeChild(node: FakeNode) {
-    const at = this.childNodes.indexOf(node);
-    if (at === -1) throw new Error("node is not a child");
-    this.childNodes.splice(at, 1);
-    node.parentNode = null;
-    return node;
-  }
-
-  remove() {
-    this.parentNode?.removeChild(this);
-  }
-
-  setAttribute(name: string, value: string) {
-    const found = this.attributes.find((attribute) => attribute.name === name);
-    if (found) found.value = String(value);
-    else this.attributes.push({ name, value: String(value) });
-  }
 
   getAttribute(name: string) {
     return this.attributes.find((attribute) => attribute.name === name)?.value ?? null;
-  }
-
-  removeAttribute(name: string) {
-    this.attributes = this.attributes.filter((attribute) => attribute.name !== name);
   }
 
   showModal() {
@@ -99,54 +23,13 @@ export class FakeNode {
     this.open = false;
   }
 
-  addEventListener(name: string, listener: (event: Event) => void) {
-    const listeners = this.listeners.get(name) ?? [];
-    listeners.push(listener);
-    this.listeners.set(name, listeners);
-  }
-
-  removeEventListener(name: string, listener: (event: Event) => void) {
-    this.listeners.set(
-      name,
-      (this.listeners.get(name) ?? []).filter((current) => current !== listener),
-    );
-  }
-
-  dispatchEvent(event: Event) {
-    Object.defineProperty(event, "target", { configurable: true, value: this });
-    Object.defineProperty(event, "currentTarget", { configurable: true, value: this });
-    for (const listener of this.listeners.get(event.type) ?? []) listener.call(this, event);
-    return true;
-  }
-
   focus() {}
-
-  contains(node: FakeNode | null): boolean {
-    for (let at = node; at; at = at.parentNode) if (at === this) return true;
-    return false;
-  }
-
-  getBoundingClientRect() {
-    return { top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0, x: 0, y: 0 };
-  }
 }
 
 class FakeText extends FakeNode {
-  private data: string;
-
   constructor(document: FakeDocument, data: string) {
-    super(document, "#text", "http://www.w3.org/1999/xhtml");
-    this.nodeType = 3;
-    this.nodeName = "#text";
-    this.data = String(data);
-  }
-
-  get textContent() {
-    return this.data;
-  }
-
-  set textContent(value: string) {
-    this.data = value;
+    super(document, "#text");
+    this.initText(data);
   }
 }
 
@@ -400,17 +283,7 @@ export function channel(o: ChannelOptions = {}) {
 
 export type Channel = ReturnType<typeof channel>;
 
-export async function settle(rounds = 6) {
-  for (let round = 0; round < rounds; round++) {
-    await act(async () => {
-      for (let i = 0; i < 20; i++) await Promise.resolve();
-    });
-  }
-}
-
-export function all(root: FakeNode, tag: string): FakeNode[] {
-  return [...(root.localName === tag ? [root] : []), ...root.childNodes.flatMap((child) => all(child, tag))];
-}
+export const settle = (rounds = 6) => settleDom(rounds);
 
 export const SERVED = ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "gpt-6.1-sol"];
 
