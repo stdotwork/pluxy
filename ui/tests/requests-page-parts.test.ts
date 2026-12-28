@@ -43,10 +43,12 @@ test("slow and the days shown live in the address and reach core as filters", ()
 test("the chart opens a picked day into its hours and stays there for a picked hour", () => {
   const month = chartView(NO_FILTERS, "", NOW);
   expect(month.range).toBe("30d");
-  const day = columnWindow(spanOf(month, NOW), 27);
+  const day = columnWindow(spanOf(month, NOW), 27, "local");
   const hours = chartView({ ...NO_FILTERS, ...day }, "", NOW);
   expect([hours.range, hours.day]).toEqual(["day", "2026-12-24"]);
-  const hour = columnWindow(spanOf(hours, NOW), 9);
+  const span = spanOf(hours, NOW);
+  const nine = span.starts.findIndex((at) => at.getHours() === 9);
+  const hour = columnWindow(span, nine);
   expect(chartView({ ...NO_FILTERS, ...hour }, "", NOW).day).toBe("2026-12-24");
   expect(new Date(hour.since ?? "").getHours()).toBe(9);
   expect(chartView({ ...NO_FILTERS, since: day.since }, "", NOW).range).toBe("7d");

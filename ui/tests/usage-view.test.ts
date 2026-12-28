@@ -3,6 +3,7 @@ import { h } from "preact";
 import { renderToString } from "preact-render-to-string";
 import type { UsageBucket, UsageClockHour, UsageEvent, UsageGroup, UsageSummary } from "../kit/api";
 import { coreFilters, filtersOf, NO_FILTERS, queryOf, windowName } from "../kit/pages/activity";
+import { chartView } from "../kit/pages/requestsChart";
 import { matchesFilters } from "../kit/pages/requestsLive";
 import { UsageWeek } from "../kit/pages/usageCards";
 import { delayedComputers } from "../kit/pages/usageComputers";
@@ -224,7 +225,12 @@ test("daily links use the grouping core returned, including when an older core o
           since: new Date(2026, 11, 24).toISOString().replace(".000Z", "Z"),
           until: new Date(2026, 11, 25).toISOString().replace(".000Z", "Z"),
         };
-        expect(columnWindow(span, end - 1, basis)).toEqual(bounds);
+        const day = columnWindow(span, end - 1, basis);
+        expect(day).toEqual(bounds);
+        expect(chartView({ ...NO_FILTERS, ...day }, "", at)).toMatchObject({
+          range: "day",
+          day: "2026-12-24",
+        });
         expect(columnFilters(v, span, end - 1, basis)).toMatchObject({ ...bounds, key: "k1", failed: true });
       }
       const yesterday = columnFilters(v, span, end - 1);
@@ -236,7 +242,9 @@ test("daily links use the grouping core returned, including when an older core o
       });
       expect(columnFilters(v, span, end).since).toBe(yesterday.until);
       expect(columnWindow(span, end - 1)).toEqual({ since: yesterday.since, until: yesterday.until });
-      const chip = windowName({ ...NO_FILTERS, ...yesterday }, at.getTime());
+      const legacy = { ...NO_FILTERS, ...yesterday };
+      expect(chartView(legacy, "", at).range).toBe("7d");
+      const chip = windowName(legacy, at.getTime());
       expect(chip).toContain("Dec 24");
       expect(chip).toContain("Dec 25");
       expect(chip).toContain(first);
@@ -276,11 +284,15 @@ test("the two edges of a day follow different offsets when clocks move by half a
   const at = new Date(2026, 3, 6, 12);
   const span = spanOf({ range: "7d" }, at);
   expect(dayNotice({ key: "", view: view(""), span, now: summary() })).toContain("12:00 AM or 12:30 AM");
-  expect(columnFilters(view(""), span, 5, "local")).toMatchObject({
+  const day = { ...NO_FILTERS, ...columnFilters(view(""), span, 5, "local") };
+  expect(chartView(day, "", at)).toMatchObject({ range: "day", day: "2026-04-05" });
+  expect(coreFilters(day)).toMatchObject({
     since: "2026-04-04T13:00:00Z",
     until: "2026-04-05T13:30:00Z",
   });
-  expect(columnFilters(view(""), span, 5)).toMatchObject({
+  const legacy = { ...NO_FILTERS, ...columnFilters(view(""), span, 5) };
+  expect(chartView(legacy, "", at).range).toBe("7d");
+  expect(coreFilters(legacy)).toMatchObject({
     since: "2026-04-04T13:00:00Z",
     until: "2026-04-05T14:00:00Z",
   });
@@ -360,7 +372,7 @@ test("the comparison combines yesterday's repeated hour and keeps its last hour"
 test("a column opens the requests of its own day", () => {
   inZone("UTC");
   const v = view("show=failed&key=k1");
-  const span = spanOf(v, now);
+  const span = spanOf(v, new Date(2026, 11, 25, 9, 30));
   const f = columnFilters(v, span, 5);
   expect(f).toMatchObject({ key: "k1", failed: true });
   expect(Date.parse(f.since ?? "")).toBe(new Date(2026, 11, 24).getTime());
