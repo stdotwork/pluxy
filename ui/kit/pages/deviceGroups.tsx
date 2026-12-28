@@ -77,6 +77,7 @@ const t = strings("deviceGroups", {
   review: "Review changes",
   previewFailed: "Couldn’t refresh the access preview. Your edits are still here.",
   retry: "Retry preview",
+  pending: "Refreshing the access preview…",
   saved: "Saved {name}.",
   savedHome: "Saved {name} at home.",
   dissolved: "The group is gone. Each computer kept its account and key choices.",
@@ -85,7 +86,7 @@ const t = strings("deviceGroups", {
 interface Props {
   revisions?: Record<string, string>;
   checkAccess?: boolean;
-  retryPreview?: () => void;
+  retryPreview?: "pending" | (() => void);
   computers: Computer[];
   rows: LentRow[];
   reload: () => void;
@@ -321,7 +322,7 @@ export function DeviceGroups({
             <GroupChanges {...review} keys={[]} />
           )}
           {retryPreview ? (
-            <Notice tone="warn">{t("previewFailed")}</Notice>
+            <Notice tone="warn">{t(retryPreview === "pending" ? "pending" : "previewFailed")}</Notice>
           ) : stale ? (
             <Notice tone="warn">{t(gone ? "gone" : "changed")}</Notice>
           ) : unavailable ? (
@@ -344,11 +345,9 @@ export function DeviceGroups({
             >
               {t(members.length ? "save" : "remove")}
             </Button>
-            {retryPreview ? (
-              <Button onClick={retryPreview}>{t("retry")}</Button>
-            ) : (
-              stale && edit && !gone && <Button onClick={() => open(edit)}>{t("refresh")}</Button>
-            )}
+            {retryPreview
+              ? retryPreview !== "pending" && <Button onClick={retryPreview}>{t("retry")}</Button>
+              : stale && edit && !gone && <Button onClick={() => open(edit)}>{t("refresh")}</Button>}
             {!locked && !unavailable && needsReview && (
               <Button
                 onClick={() => {

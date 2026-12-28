@@ -165,6 +165,7 @@ function world(opts: {
   devices: DevicesReply;
   update?: (path: string) => number | Promise<number>;
   devicesRead?: () => Promise<number> | undefined;
+  accountsRead?: () => number;
   link?: LinkStatus;
   address?: string;
   removed?: DeviceRemoved;
@@ -301,7 +302,8 @@ function world(opts: {
       }
       if (method === "GET" && path === "/status" && opts.safeMode !== undefined)
         return reply<T>(200, { safe_mode: opts.safeMode, extensions: [{ id: "pluxy/codex" }] });
-      if (method === "GET" && path === "/accounts") return reply<T>(200, { accounts: opts.accounts ?? [] });
+      if (method === "GET" && path === "/accounts")
+        return reply<T>(opts.accountsRead?.() ?? 200, { accounts: [...(opts.accounts ?? [])] });
       if (method === "POST" && path === "/devices/linking") {
         state.devices = { ...state.devices, linking: { open: true, until: LATER } };
         return reply<T>(200, state.devices.linking);
@@ -3267,6 +3269,48 @@ test("a failed group preview keeps the draft and requires a fresh account list b
   await w.click(button(m.root, "Retry preview"));
   expect(m.text()).toContain("Available nowWork Codex, Studio · API key");
   expect(review()).toContain("Joining · box-02Accounts addedStudio · API key");
+  expect(save().disabled).toBeFalsy();
+  expect(w.calls.filter((c) => c.method === "PUT")).toHaveLength(0);
+});
+
+test("retry waits for both current group preview reads, ignoring older replies", async () => {
+  const member = deviceN(1, { group: "North" });
+  const guest = deviceN(2, { limited_to: ["acc-1"] });
+  const old = Promise.withResolvers<number>();
+  const latest = Promise.withResolvers<number>();
+  const accounts = [codexAccount];
+  let delay: Promise<number> | undefined;
+  let status = 200;
+  const w = world({
+    devices: home(member, guest),
+    devicesRead: () => delay,
+    accounts,
+    accountsRead: () => status,
+  });
+  const m = await w.mount();
+  await w.click(button(m.root, "North · 1"));
+  await change(ticks(m.root)[1]);
+  const save = () => button(m.root, "Save group");
+  delay = old.promise;
+  await w.emit("devices.changed");
+  status = 503;
+  await w.emit("account.changed");
+  expect(save().disabled).toBeTruthy();
+  accounts.push({ ...codexAccount, id: "key", kind: "api_key", label: "Studio" });
+  w.state.devices = {
+    ...w.state.devices,
+    accounts: [...w.state.devices.accounts, { id: "key", lent: true }],
+  };
+  delay = latest.promise;
+  status = 200;
+  await w.click(button(m.root, "Retry preview"));
+  expect(save().disabled).toBeTruthy();
+  await w.settle(async () => old.resolve(200));
+  expect(save().disabled).toBeTruthy();
+  expect(m.text()).not.toContain("Available now");
+  expect(parts(m.root, "group-changes")).toHaveLength(0);
+  await w.settle(async () => latest.resolve(200));
+  expect(parts(m.root, "group-changes")[0]?.textContent).toContain("Accounts addedStudio · API key");
   expect(save().disabled).toBeFalsy();
   expect(w.calls.filter((c) => c.method === "PUT")).toHaveLength(0);
 });
