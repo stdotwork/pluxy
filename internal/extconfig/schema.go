@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"math"
 	"math/big"
 	"regexp"
 	"slices"
@@ -37,10 +36,15 @@ type Field struct {
 	Enum        []string
 	MinLength   *int
 	MaxLength   *int
-	Minimum     *float64
-	Maximum     *float64
+	Minimum     *numericBound
+	Maximum     *numericBound
 	WriteOnly   bool
 	Required    bool
+}
+
+type numericBound struct {
+	value *big.Float
+	text  string
 }
 
 type Schema struct {
@@ -252,16 +256,16 @@ func parseField(name string, raw json.RawMessage) (Field, error) {
 		}
 		return &n, nil
 	}
-	bound := func(key string) (*float64, error) {
+	bound := func(key string) (*numericBound, error) {
 		v, ok := m[key]
 		if !ok {
 			return nil, nil
 		}
-		var n float64
-		if err := json.Unmarshal(v, &n); err != nil || math.IsInf(n, 0) {
-			return nil, fmt.Errorf("%s must be a number", key)
+		n, err := exact(v)
+		if err != nil {
+			return nil, fmt.Errorf("%s %w", key, err)
 		}
-		return &n, nil
+		return &numericBound{value: n, text: string(v)}, nil
 	}
 	var err error
 	if f.MinLength, err = count("minLength"); err != nil {
@@ -279,7 +283,7 @@ func parseField(name string, raw json.RawMessage) (Field, error) {
 	if f.Maximum, err = bound("maximum"); err != nil {
 		return Field{}, err
 	}
-	if f.Minimum != nil && f.Maximum != nil && *f.Minimum > *f.Maximum {
+	if f.Minimum != nil && f.Maximum != nil && f.Minimum.value.Cmp(f.Maximum.value) > 0 {
 		return Field{}, errors.New("minimum is above maximum")
 	}
 	if v, ok := m["enum"]; ok {
@@ -337,11 +341,11 @@ func (f Field) Check(v json.RawMessage) error {
 		if f.Type == "integer" && (!n.IsInt() || n.Cmp(maxSafeInt) > 0 || n.Cmp(minSafeInt) < 0) {
 			return errors.New("must be a whole number from -(2^53) to 2^53")
 		}
-		if f.Minimum != nil && n.Cmp(new(big.Float).SetFloat64(*f.Minimum)) < 0 {
-			return fmt.Errorf("must be at least %s", num(*f.Minimum))
+		if f.Minimum != nil && n.Cmp(f.Minimum.value) < 0 {
+			return fmt.Errorf("must be at least %s", f.Minimum.text)
 		}
-		if f.Maximum != nil && n.Cmp(new(big.Float).SetFloat64(*f.Maximum)) > 0 {
-			return fmt.Errorf("must be at most %s", num(*f.Maximum))
+		if f.Maximum != nil && n.Cmp(f.Maximum.value) > 0 {
+			return fmt.Errorf("must be at most %s", f.Maximum.text)
 		}
 	}
 	return nil
@@ -364,8 +368,6 @@ func exact(v json.RawMessage) (*big.Float, error) {
 	}
 	return f, nil
 }
-
-func num(f float64) string { return fmt.Sprintf("%g", f) }
 
 func compact(v json.RawMessage) json.RawMessage {
 	var b bytes.Buffer
