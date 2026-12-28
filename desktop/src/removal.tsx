@@ -33,6 +33,8 @@ export const REMOVAL = {
   retry: "Try again",
   anyway: "Remove anyway",
   closing: "pluxy is removed. This window closes in a few seconds.",
+  incomplete: "Removal was incomplete. This window closes in a few seconds.",
+  uninstalling: "The uninstaller will continue when this window closes in a few seconds.",
   closed: "pluxy could not finish removing itself. {error}",
 };
 
@@ -148,7 +150,13 @@ export function RemoveRow() {
       )}
       {phase.kind === "closing" && (
         <section class="removal" data-part="removal" aria-label={REMOVAL.title}>
-          <Notice tone={failed(phase.report) ? "warn" : "ok"}>{REMOVAL.closing}</Notice>
+          {failed(phase.report) ? (
+            <Notice tone="warn">{REMOVAL.incomplete}</Notice>
+          ) : (
+            <Notice tone="ok">
+              {phase.report.steps.some((s) => s.what === "program") ? REMOVAL.uninstalling : REMOVAL.closing}
+            </Notice>
+          )}
           <Steps steps={phase.report.steps} />
         </section>
       )}

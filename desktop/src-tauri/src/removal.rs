@@ -2,6 +2,7 @@ use crate::background::Uninstalled;
 use crate::{instance, App};
 use serde::Serialize;
 use std::ffi::OsString;
+use std::io;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 use tauri::{AppHandle, Manager};
@@ -256,27 +257,27 @@ struct Places {
     keep: Vec<PathBuf>,
 }
 
-fn places(app: &AppHandle, keep_sign_ins: bool) -> Places {
+fn places(app: &AppHandle, keep_sign_ins: bool) -> Result<Places, String> {
     let path = app.path();
-    let mut roots: Vec<PathBuf> = [
-        path.app_config_dir(),
-        path.app_data_dir(),
-        path.app_local_data_dir(),
-        path.app_cache_dir(),
-    ]
-    .into_iter()
-    .flatten()
-    .collect();
+    let mut roots = vec![
+        path.app_config_dir()
+            .map_err(|e| format!("config folder: {e}"))?,
+        path.app_data_dir()
+            .map_err(|e| format!("data folder: {e}"))?,
+        path.app_local_data_dir()
+            .map_err(|e| format!("local data folder: {e}"))?,
+        path.app_cache_dir()
+            .map_err(|e| format!("cache folder: {e}"))?,
+    ];
     for dir in instance::socket_dirs() {
         if cfg!(unix) {
             roots.push(dir);
         }
     }
-    roots.extend(webkit_folders(
-        cfg!(target_os = "macos"),
-        path.home_dir().ok().as_deref(),
-        &app.config().identifier,
-    ));
+    if cfg!(target_os = "macos") {
+        let home = path.home_dir().map_err(|e| format!("home folder: {e}"))?;
+        roots.extend(webkit_folders(true, Some(&home), &app.config().identifier));
+    }
     let keep = if keep_sign_ins {
         let st = app.state::<App>();
         let c = st.conn.grab();
@@ -285,7 +286,7 @@ fn places(app: &AppHandle, keep_sign_ins: bool) -> Places {
         Vec::new()
     };
     let roots = outermost(roots);
-    Places { roots, keep }
+    Ok(Places { roots, keep })
 }
 
 fn webkit_folders(macos: bool, home: Option<&Path>, identifier: &str) -> Vec<PathBuf> {
@@ -331,44 +332,131 @@ fn inside(path: &Path, dir: &Path) -> bool {
 
 pub type Left = (PathBuf, String);
 
-pub fn remove_tree(root: &Path, keep: &[PathBuf]) -> Vec<Left> {
-    let mut left = Vec::new();
-    remove_entry(root, keep, &mut left);
-    left
+#[derive(Default)]
+struct Removal {
+    found: bool,
+    left: Vec<Left>,
+    retry: Vec<PathBuf>,
 }
 
-fn remove_entry(path: &Path, keep: &[PathBuf], left: &mut Vec<Left>) {
-    let Ok(meta) = std::fs::symlink_metadata(path) else {
-        return;
-    };
-    if keep.iter().any(|k| same(k, path)) {
-        return;
+#[cfg(test)]
+pub fn remove_tree(root: &Path, keep: &[PathBuf]) -> Vec<Left> {
+    let mut removal = Removal::default();
+    removal.remove_entry(root, keep, std::fs::symlink_metadata(root));
+    removal.left
+}
+
+impl Removal {
+    fn remove_entry(
+        &mut self,
+        path: &Path,
+        keep: &[PathBuf],
+        metadata: io::Result<std::fs::Metadata>,
+    ) {
+        let meta = match metadata {
+            Ok(meta) => meta,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return,
+            Err(e) => {
+                self.left
+                    .push((path.to_owned(), format!("could not inspect: {e}")));
+                return;
+            }
+        };
+        self.found = true;
+        let directory = meta.is_dir() && !meta.file_type().is_symlink();
+        if !directory && keep.iter().any(|k| k != path && k.starts_with(path)) {
+            self.left.push((
+                path.to_owned(),
+                "expected a folder containing sign-ins or settings, found a link or file".into(),
+            ));
+            return;
+        }
+        if keep.iter().any(|k| k == path || same(k, path)) {
+            return;
+        }
+        if directory && keep.iter().any(|k| k.starts_with(path) || inside(k, path)) {
+            self.remove_contents(path, keep, std::fs::read_dir(path));
+            return;
+        }
+        if let Err(e) = remove_with_retries(path, &meta) {
+            self.deletion_failed(path, &meta, e);
+        }
     }
-    let holds_kept = keep.iter().any(|k| inside(k, path));
-    if holds_kept && meta.is_dir() && !meta.file_type().is_symlink() {
-        match std::fs::read_dir(path) {
-            Ok(entries) => {
-                for entry in entries.flatten() {
-                    remove_entry(&entry.path(), keep, left);
+
+    fn deletion_failed(&mut self, path: &Path, meta: &std::fs::Metadata, error: io::Error) {
+        if meta.is_dir() {
+            if let Err(problem) = inspect_remaining(path) {
+                self.left.push(problem);
+                return;
+            }
+        } else if meta.is_file() {
+            self.retry.push(path.to_owned());
+        }
+        self.left.push((path.to_owned(), error.to_string()));
+    }
+
+    fn remove_contents(
+        &mut self,
+        path: &Path,
+        keep: &[PathBuf],
+        entries: io::Result<impl Iterator<Item = io::Result<std::fs::DirEntry>>>,
+    ) {
+        let entries = match entries {
+            Ok(entries) => entries,
+            Err(e) => {
+                self.left
+                    .push((path.to_owned(), format!("could not open folder: {e}")));
+                return;
+            }
+        };
+        for entry in entries {
+            match entry {
+                Ok(entry) => {
+                    let child = entry.path();
+                    self.remove_entry(&child, keep, std::fs::symlink_metadata(&child));
+                }
+                Err(e) => {
+                    self.left
+                        .push((path.to_owned(), format!("could not list folder: {e}")));
+                    break;
                 }
             }
-            Err(e) => left.push((path.to_path_buf(), e.to_string())),
-        }
-        return;
-    }
-    let mut last = None;
-    for attempt in 0..5 {
-        if attempt > 0 {
-            std::thread::sleep(Duration::from_millis(200));
-        }
-        match remove_one(path, &meta) {
-            Ok(()) => return,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return,
-            Err(e) => last = Some(e),
         }
     }
-    if let Some(e) = last {
-        left.push((path.to_path_buf(), e.to_string()));
+}
+
+fn inspect_remaining(root: &Path) -> Result<(), Left> {
+    let mut pending = vec![root.to_owned()];
+    while let Some(path) = pending.pop() {
+        let problem = |e: io::Error| (path.clone(), format!("could not inspect: {e}"));
+        let meta = std::fs::symlink_metadata(&path).map_err(problem)?;
+        if meta.is_dir() && !meta.file_type().is_symlink() {
+            for entry in std::fs::read_dir(&path).map_err(problem)? {
+                pending.push(entry.map_err(problem)?.path());
+            }
+        }
+    }
+    Ok(())
+}
+
+fn remove_with_retries(path: &Path, meta: &std::fs::Metadata) -> io::Result<()> {
+    let mut remaining = 4;
+    loop {
+        let Err(e) = remove_one(path, meta) else {
+            return Ok(());
+        };
+        if e.kind() == io::ErrorKind::NotFound
+            && (!meta.is_dir()
+                || std::fs::symlink_metadata(path)
+                    .is_err_and(|check| check.kind() == io::ErrorKind::NotFound))
+        {
+            return Ok(());
+        }
+        if remaining == 0 {
+            return Err(e);
+        }
+        remaining -= 1;
+        std::thread::sleep(Duration::from_millis(200));
     }
 }
 
@@ -399,25 +487,52 @@ pub(crate) fn clear_read_only(path: &Path) {
 fn stop_and_delete(app: &AppHandle, keep_sign_ins: bool) -> Vec<Step> {
     let st = app.state::<App>();
     crate::stop_owned(&st);
-    let places = places(app, keep_sign_ins);
-    let mut steps = Vec::new();
+    let places = match places(app, keep_sign_ins) {
+        Ok(places) => places,
+        Err(e) => {
+            return vec![step(
+                "data",
+                Outcome::Failed,
+                format!("Could not locate the app's {e}"),
+            )]
+        }
+    };
     if let Some(i) = app.try_state::<instance::Instance>() {
         i.give_up();
     }
-    let mut left: Vec<Left> = Vec::new();
-    let mut removed = Vec::new();
+    let mut removal = Removal::default();
     for root in &places.roots {
-        if !root.exists() {
-            continue;
-        }
-        let here = remove_tree(root, &places.keep);
-        if here.is_empty() {
-            removed.push(root.display().to_string());
-        }
-        left.extend(here);
+        removal.remove_entry(root, &places.keep, std::fs::symlink_metadata(root));
     }
-    if left.is_empty() {
-        steps.push(if removed.is_empty() {
+    vec![removal.data_step(keep_sign_ins, delete_after_exit)]
+}
+
+impl Removal {
+    fn data_step(
+        self,
+        keep_sign_ins: bool,
+        defer: impl FnOnce(&[PathBuf]) -> Result<(), String>,
+    ) -> Step {
+        if !self.left.is_empty() {
+            let list = self
+                .left
+                .iter()
+                .map(|(p, why)| format!("{} ({why})", p.display()))
+                .collect::<Vec<_>>()
+                .join("; ");
+            let mut detail =
+                format!("Could not finish removal. Check these paths and try again: {list}.");
+            if !self.retry.is_empty() {
+                match defer(&self.retry) {
+                    Ok(()) => detail.push_str(
+                        " Scheduled another attempt for individual files after the app closes.",
+                    ),
+                    Err(e) => detail.push_str(&format!(" {e}")),
+                }
+            }
+            return step("data", Outcome::Failed, detail);
+        }
+        if !self.found {
             step(
                 "data",
                 Outcome::Nothing,
@@ -431,29 +546,8 @@ fn stop_and_delete(app: &AppHandle, keep_sign_ins: bool) -> Vec<Step> {
             )
         } else {
             step("data", Outcome::Done, "Removed the app's data and caches.")
-        });
-    } else {
-        let paths: Vec<PathBuf> = left.iter().map(|(p, _)| p.clone()).collect();
-        let deferred = delete_after_exit(&paths);
-        let list = left
-            .iter()
-            .map(|(p, why)| format!("{} ({why})", p.display()))
-            .collect::<Vec<_>>()
-            .join("; ");
-        steps.push(match deferred {
-            Ok(()) => step(
-                "data",
-                Outcome::Done,
-                format!("Removed the app's data. What is still in use is deleted when the app closes: {list}"),
-            ),
-            Err(e) => step(
-                "data",
-                Outcome::Failed,
-                format!("Could not remove: {list}. {e}"),
-            ),
-        });
+        }
     }
-    steps
 }
 
 #[cfg(windows)]
@@ -486,7 +580,7 @@ fn delete_after_exit(paths: &[PathBuf]) -> Result<(), String> {
             return Err(format!("{text} cannot be deleted after the app closes"));
         }
         for _ in 0..3 {
-            script.push_str(&format!("ping -n 3 127.0.0.1 >nul & rmdir /s /q \"{text}\" 2>nul & del /f /q \"{text}\" 2>nul & "));
+            script.push_str(&format!("ping -n 3 127.0.0.1 >nul & if not exist \"{text}\\.\" del /f /q \"{text}\" 2>nul & "));
         }
     }
     script.push_str("exit /b 0");
@@ -498,7 +592,7 @@ fn delete_after_exit(paths: &[PathBuf]) -> Result<(), String> {
 #[cfg(not(windows))]
 fn delete_after_exit(paths: &[PathBuf]) -> Result<(), String> {
     let _ = paths;
-    Err("they are still in use".into())
+    Err("Try removing them again after the app closes.".into())
 }
 
 #[cfg(windows)]
@@ -525,11 +619,7 @@ pub fn finish(app: &AppHandle, keep_sign_ins: bool) -> Result<Report, String> {
         Some(u) => {
             crate::stop_owned(&st);
             match launch_uninstaller(&u, keep_sign_ins) {
-                Ok(()) => vec![step(
-                    "program",
-                    Outcome::Done,
-                    "The uninstaller removes the app and its data as soon as the app closes.",
-                )],
+                Ok(()) => vec![step("program", Outcome::Done, "Started the uninstaller.")],
                 Err(why) => {
                     let mut steps = stop_and_delete(app, keep_sign_ins);
                     steps.push(step("program", Outcome::Failed, why));
@@ -704,7 +794,94 @@ mod tests {
     #[test]
     fn a_missing_folder_is_not_a_failure() {
         let dir = TestDir::new("removal-missing");
-        assert!(remove_tree(&dir.join("nothing"), &[]).is_empty());
+        let missing = dir.join("nothing");
+        let mut removal = Removal::default();
+        removal.remove_entry(&missing, &[], fs::symlink_metadata(&missing));
+        assert_eq!(
+            removal
+                .data_step(false, |_| panic!("nothing to retry"))
+                .outcome,
+            Outcome::Nothing
+        );
+    }
+
+    fn check_inspection_failure(removal: Removal, path: &Path) {
+        let report = Report {
+            steps: vec![
+                removal.data_step(true, |_| panic!("must not schedule an uninspected path"))
+            ],
+        };
+        assert!(report.failed(), "{report:?}");
+        let text = report.text();
+        assert!(text.contains(&path.display().to_string()), "{text}");
+        assert!(text.contains("inspection denied"), "{text}");
+    }
+
+    fn denied() -> io::Error {
+        io::Error::new(io::ErrorKind::PermissionDenied, "inspection denied")
+    }
+
+    #[test]
+    fn unreadable_metadata_is_not_absence() {
+        let dir = layout();
+        for path in [&*dir, &dir.join("window.json")] {
+            let mut removal = Removal::default();
+            removal.remove_entry(path, &[], Err(denied()));
+            check_inspection_failure(removal, path);
+        }
+        assert!(dir.join("window.json").is_file());
+    }
+
+    #[test]
+    fn a_folder_we_cannot_open_or_finish_listing_is_never_scheduled_for_deletion() {
+        let dir = layout();
+        let keep = [dir.join("core")];
+        let mut removal = Removal::default();
+        removal.remove_contents(&dir, &keep, Err::<fs::ReadDir, _>(denied()));
+        check_inspection_failure(removal, &dir);
+
+        let known = fs::read_dir(&*dir)
+            .unwrap()
+            .map(Result::unwrap)
+            .find(|entry| entry.file_name() == "window.json")
+            .unwrap();
+        let mut removal = Removal::default();
+        removal.remove_contents(&dir, &keep, Ok([Ok(known), Err(denied())].into_iter()));
+        check_inspection_failure(removal, &dir);
+        assert!(!dir.join("window.json").exists());
+        assert!(dir.join("core/accounts/a.json").is_file());
+        assert!(dir.join("startup.json").is_file());
+    }
+
+    #[test]
+    fn a_failed_recursive_delete_is_not_retried_by_the_shell() {
+        let dir = layout();
+        let mut removal = Removal::default();
+        removal.deletion_failed(&dir, &fs::symlink_metadata(&dir).unwrap(), denied());
+        check_inspection_failure(removal, &dir);
+        assert!(dir.join("core/accounts/a.json").is_file());
+    }
+
+    #[test]
+    fn scheduling_a_known_file_cannot_hide_an_inspection_failure() {
+        let dir = layout();
+        let file = dir.join("window.json");
+        let mut removal = Removal::default();
+        removal.deletion_failed(
+            &file,
+            &fs::symlink_metadata(&file).unwrap(),
+            io::Error::other("in use"),
+        );
+        removal.remove_entry(&dir, &[dir.join("core")], Err(denied()));
+        let mut sent = Vec::new();
+        let result = removal.data_step(true, |paths| {
+            sent.extend_from_slice(paths);
+            Ok(())
+        });
+        assert_eq!(sent, [file]);
+        assert_eq!(result.outcome, Outcome::Failed);
+        assert!(result.detail.contains("inspection denied"));
+        assert!(dir.join("core/accounts/a.json").is_file());
     }
 
     #[test]
@@ -730,6 +907,38 @@ mod tests {
         assert!(inside(&dir.join("app/x.exe"), &dir.join("app")));
         assert!(!inside(&dir.join("app2/x.exe"), &dir.join("app")));
         assert!(!inside(&dir.join("app"), &dir.join("app")));
+    }
+
+    #[test]
+    fn a_file_where_a_kept_folder_should_be_is_left_for_inspection() {
+        let dir = TestDir::new("removal-file");
+        let root = dir.join("data");
+        fs::write(&root, "unexpected").unwrap();
+        let left = remove_tree(&root, &[root.join("core")]);
+        assert_eq!(fs::read(&root).unwrap(), b"unexpected");
+        assert_eq!(left.len(), 1);
+        assert_eq!(left[0].0, root);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_above_kept_data_stays_even_when_its_target_is_offline() {
+        let dir = TestDir::new("removal-link");
+        let root = dir.join("data");
+        let target = dir.join("storage");
+        std::os::unix::fs::symlink(&target, &root).unwrap();
+        let keep = [root.join("core")];
+        for online in [false, true] {
+            if online {
+                fs::create_dir_all(target.join("core")).unwrap();
+                fs::write(target.join("window.json"), "do not follow").unwrap();
+            }
+            let left = remove_tree(&root, &keep);
+            assert_eq!(fs::read_link(&root).unwrap(), target);
+            assert_eq!(left.len(), 1);
+            assert_eq!(left[0].0, root);
+        }
+        assert!(target.join("window.json").is_file());
     }
 
     #[cfg(unix)]
