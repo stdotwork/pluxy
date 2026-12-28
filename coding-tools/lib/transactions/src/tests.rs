@@ -1383,6 +1383,34 @@ fn a_manual_backup_lists_diffs_by_name_restores_and_deletes() {
 }
 
 #[test]
+fn a_large_manual_backup_has_one_id_and_restores_and_deletes_every_piece() {
+    let t = Tmp::new();
+    let original = format!(r#"{{"theme":"light","notes":"{}"}}"#, "x".repeat(600 << 10));
+    let f = t.put("settings.json", &original);
+    let mem = Mem::default();
+    let tx = Transactions::new(&mem, tx_in(&t, &mem));
+    let sel = [Selection::File(f.clone())];
+    let p = pins(&tx, "s", &sel);
+    let saved = tx.backup_create("s", &p).unwrap();
+    let id = saved["backup"].as_str().unwrap();
+    let pieces = manual(&mem);
+    assert!(pieces.iter().any(|piece| piece == id));
+    assert_eq!(tx.backup_list("s").unwrap()["backups"][0]["id"], id);
+    mem.puts_left.set(Some(1));
+    tx.backup_create("s", &p).unwrap_err();
+    mem.puts_left.set(None);
+    assert_eq!(manual(&mem), pieces);
+    std::fs::write(&f, "{}").unwrap();
+    let diff = tx.backup_diff("s", id, &|_, b| json_leaves(b)).unwrap();
+    assert_eq!(diff["files"][0]["readable"], true);
+    tx.backup_restore("s", &pins(&tx, "s", &sel), id, &mut none)
+        .unwrap();
+    assert_eq!(read(&f).unwrap(), original);
+    tx.backup_delete("s", id).unwrap();
+    assert!(mem.backups.borrow().is_empty());
+}
+
+#[test]
 fn a_backup_of_an_absent_file_removes_it_on_restore() {
     let t = Tmp::new();
     let f = t.at("x/settings.json");
@@ -1432,10 +1460,15 @@ fn retention_keeps_the_newest_ten_and_never_the_librarys_own() {
     let own: Vec<String> = mem.backups.borrow().keys().cloned().collect();
     assert_eq!(own.len(), 2, "the record's original and applied images");
     let mut made = Vec::new();
-    for _ in 0..KEEP_BACKUPS {
+    let applied = read(&f).unwrap();
+    std::fs::write(&f, format!("{}{}", " ".repeat(600 << 10), applied)).unwrap();
+    for i in 0..KEEP_BACKUPS {
         let o = tx.backup_create("s", &pins(&tx, "s", &sel)).unwrap();
         assert_eq!(o["deleted"], json!([]));
         made.push(o["backup"].as_str().unwrap().to_string());
+        if i == 0 {
+            std::fs::write(&f, &applied).unwrap();
+        }
     }
     let other = tx.backup_create("t", &pins(&tx, "t", &sel)).unwrap()["backup"].clone();
     let o = tx.backup_create("s", &pins(&tx, "s", &sel)).unwrap();
@@ -1450,6 +1483,7 @@ fn retention_keeps_the_newest_ten_and_never_the_librarys_own() {
     assert_eq!(ids[0], o["backup"]);
     assert!(!ids.contains(&json!(made[0])));
     let all = mem.backups.borrow().keys().cloned().collect::<Vec<_>>();
+    assert_eq!(all.len(), own.len() + KEEP_BACKUPS + 1);
     assert!(!all.contains(&made[0]));
     assert!(own.iter().all(|b| all.contains(b)));
     assert!(all.contains(&other.as_str().unwrap().to_string()));

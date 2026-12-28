@@ -133,17 +133,8 @@ impl Transactions<'_> {
                 let (_, bytes) = t.read_now()?;
                 let mode = t.mode_now()?;
                 let data = bytes.as_deref().unwrap_or_default();
-                let v = self.vault.vault(
-                    "backup.put",
-                    fields(json!({"label": label, "data": pluxy_program::base64(data)})),
-                )?;
-                let id = v["backup"]
-                    .as_str()
-                    .ok_or_else(|| Error::internal("the vault gave no backup ID"))?
-                    .to_string();
-                put.push(id.clone());
                 let mut f = crate::place(p);
-                f["backup"] = json!(id);
+                f["backup"] = json!(self.put_pieces(&label, data, &mut put)?);
                 f["exists"] = json!(bytes.is_some());
                 f["size"] = json!(data.len());
                 f["mode"] = json!(mode.as_ref().map(Mode::to_json));
@@ -159,7 +150,7 @@ impl Transactions<'_> {
             }
             return Err(e);
         }
-        let id = files[0]["backup"].clone();
+        let id = &put[0];
         remember_all(
             &mut state,
             "backups",
@@ -185,11 +176,7 @@ impl Transactions<'_> {
             return Err(e);
         }
         for o in &over {
-            for f in o["files"].as_array().into_iter().flatten() {
-                let _ = self
-                    .vault
-                    .vault("backup.delete", fields(json!({"backup": f["backup"]})));
-            }
+            self.delete_version(o);
         }
         let deleted: Vec<Value> = over.iter().map(|o| o["id"].clone()).collect();
         Ok(json!({"backup": id, "deleted": deleted}))
@@ -306,12 +293,20 @@ impl Transactions<'_> {
             a.retain(|x| !(x["set"] == set && x["id"] == id));
         }
         self.save(&state)?;
-        for f in b["files"].as_array().into_iter().flatten() {
+        self.delete_version(&b);
+        Ok(json!({"deleted": id}))
+    }
+
+    fn delete_version(&self, version: &Value) {
+        let files = version["files"].as_array().into_iter().flatten();
+        for id in files
+            .filter_map(|f| f["backup"].as_str())
+            .flat_map(|ids| ids.split(' '))
+        {
             let _ = self
                 .vault
-                .vault("backup.delete", fields(json!({"backup": f["backup"]})));
+                .vault("backup.delete", fields(json!({"backup": id})));
         }
-        Ok(json!({"deleted": id}))
     }
 }
 
