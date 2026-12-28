@@ -35,7 +35,7 @@ export async function expected(base: string, key: string, ca?: string): Promise<
   const n = glance.needs_you;
   const piece = pieces.pieces.find((p) => p.title === TRAY_PIECE_TITLE && p.shape === "stat");
   return {
-    status: `pluxy: Connected to ${new URL(base).host}`,
+    status: `pluxy: Signed in to ${new URL(base).host}`,
     needsYou: n,
     needs: n === 0 ? "Nothing needs you" : n === 1 ? "1 account needs you" : `${n} accounts need you`,
     pools: glance.pools.slice(0, 4).flatMap((p) => {
