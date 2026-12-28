@@ -17,6 +17,8 @@ const t = strings("home.computers", {
   missing: "No usage report",
   on: "Requests on {computer} since {time}",
   all: "All {count} computers",
+  offlineCount: "{count} offline",
+  neverCount: "{count} not connected yet",
   onlineOf: "{online} of {count} online",
   here: "This computer is your home",
   linked: "This computer is linked",
@@ -157,13 +159,13 @@ export function HomeComputers(props: {
     return {
       id: d.id,
       name: d.name,
-      state: t(state),
+      state,
       online: state === "online",
       issue: props.staleDevices ? undefined : issue(d, problem, props.version),
       adding: problem?.kind === "adding",
       count: time && (state === "online" || report?.requests) ? report?.requests : undefined,
       running: state === "online" && !last ? (report?.running.length ?? 0) : 0,
-    };
+    } as const;
   });
   const more = others.length >= SHOWN;
   const attention = others.filter((row) => row.issue).length;
@@ -189,9 +191,21 @@ export function HomeComputers(props: {
     ...others,
   ];
   const shown = rows.slice(0, SHOWN);
-  const names = shownNames(shown, privacy);
+  const names = shownNames(rows, privacy);
   const online = rows.filter((row) => row.online).length;
 
+  const statusLink = (filter: "offline" | "never" | "attention") => {
+    const help = filter === "attention";
+    const count = help ? attention : others.filter((row) => row.state === filter).length;
+    if (!count) return null;
+    return (
+      <a class={help ? "home-section-link hc-issue" : "home-section-link"} href={devicesHash({ filter })}>
+        <span class="sr-only">{t("title")} · </span>
+        {t(help ? "attention" : `${filter}Count`, { count })}
+        <Icon name="chevron" size={12} />
+      </a>
+    );
+  };
   return (
     <div class="hc-computers">
       <header class="home-section-head">
@@ -202,13 +216,9 @@ export function HomeComputers(props: {
           )}
         </h2>
         <div class="home-section-links">
-          {attention > 0 && (
-            <a class="home-section-link hc-issue" href={devicesHash({ filter: "attention" })}>
-              <span class="sr-only">{t("title")} · </span>
-              {t("attention", { count: attention })}
-              <Icon name="chevron" size={12} />
-            </a>
-          )}
+          {more && statusLink("offline")}
+          {more && statusLink("never")}
+          {statusLink("attention")}
           <a class="home-section-link" href={devicesHash({ view: rows.length > 3 ? "list" : "map" })}>
             {more ? t("all", { count: rows.length }) : t("manage")}
             <Icon name="chevron" size={12} />
@@ -224,7 +234,7 @@ export function HomeComputers(props: {
                 <strong title={names.get(id)}>{names.get(id)}</strong>
                 <span>
                   {state ? (
-                    <StateChip tone={online ? "good" : "muted"}>{state}</StateChip>
+                    <StateChip tone={online ? "good" : "muted"}>{t(state)}</StateChip>
                   ) : (
                     t(local ? "here" : "remote")
                   )}
