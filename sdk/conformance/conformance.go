@@ -618,6 +618,25 @@ func (k *kit) text(t *testing.T, stream bool) {
 	}
 }
 
+func checkTextReply(t *testing.T, s *host.Stream, prefix string) {
+	t.Helper()
+	defer s.Close()
+	evs := collect(t, s)
+	last := evs[len(evs)-1]
+	if last.Type != llm.EventFinish {
+		t.Fatalf("%sended with %s: %v", prefix, last.Type, last.Error)
+	}
+	var text strings.Builder
+	for _, ev := range evs {
+		if ev.Type == llm.EventTextDelta {
+			text.WriteString(ev.Delta)
+		}
+	}
+	if text.String() != ReplyText {
+		t.Errorf("text = %q, want %q", text.String(), ReplyText)
+	}
+}
+
 func (k *kit) toolResult(t *testing.T) {
 	ext := k.start(t)
 	setup := k.target.Prepare(t, ScenarioText)
@@ -630,21 +649,7 @@ func (k *kit) toolResult(t *testing.T) {
 				{Type: llm.PartImage, URL: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="},
 			}})
 	s := ext.Generate(context.Background(), setup.Account, req)
-	defer s.Close()
-	evs := collect(t, s)
-	last := evs[len(evs)-1]
-	if last.Type != llm.EventFinish {
-		t.Fatalf("ended with %s: %v", last.Type, last.Error)
-	}
-	var text strings.Builder
-	for _, ev := range evs {
-		if ev.Type == llm.EventTextDelta {
-			text.WriteString(ev.Delta)
-		}
-	}
-	if text.String() != ReplyText {
-		t.Errorf("text = %q, want %q", text.String(), ReplyText)
-	}
+	checkTextReply(t, s, "")
 }
 
 func (k *kit) allowedTools(t *testing.T) {
@@ -657,21 +662,7 @@ func (k *kit) allowedTools(t *testing.T) {
 	}
 	req.Options.ToolChoice = &llm.ToolChoice{Mode: llm.ToolChoiceRequired, Allowed: []string{"get_weather", "get_time"}}
 	s := ext.Generate(context.Background(), setup.Account, req)
-	defer s.Close()
-	evs := collect(t, s)
-	last := evs[len(evs)-1]
-	if last.Type != llm.EventFinish {
-		t.Fatalf("ended with %s: %v", last.Type, last.Error)
-	}
-	var text strings.Builder
-	for _, ev := range evs {
-		if ev.Type == llm.EventTextDelta {
-			text.WriteString(ev.Delta)
-		}
-	}
-	if text.String() != ReplyText {
-		t.Errorf("text = %q, want %q", text.String(), ReplyText)
-	}
+	checkTextReply(t, s, "")
 }
 
 func (k *kit) serviceTier(t *testing.T) {
@@ -684,21 +675,7 @@ func (k *kit) serviceTier(t *testing.T) {
 			req.Options.ServiceTier = tier
 			req.Options.Verbosity = "low"
 			s := ext.Generate(context.Background(), setup.Account, req)
-			defer s.Close()
-			evs := collect(t, s)
-			last := evs[len(evs)-1]
-			if last.Type != llm.EventFinish {
-				t.Fatalf("ended with %s: %v", last.Type, last.Error)
-			}
-			var text strings.Builder
-			for _, ev := range evs {
-				if ev.Type == llm.EventTextDelta {
-					text.WriteString(ev.Delta)
-				}
-			}
-			if text.String() != ReplyText {
-				t.Errorf("text = %q, want %q", text.String(), ReplyText)
-			}
+			checkTextReply(t, s, "")
 		})
 	}
 }
@@ -723,21 +700,7 @@ func (k *kit) webSearch(t *testing.T) {
 		},
 	}}
 	s := ext.Generate(context.Background(), setup.Account, req)
-	defer s.Close()
-	evs := collect(t, s)
-	last := evs[len(evs)-1]
-	if last.Type != llm.EventFinish {
-		t.Fatalf("ended with %s: %v", last.Type, last.Error)
-	}
-	var text strings.Builder
-	for _, ev := range evs {
-		if ev.Type == llm.EventTextDelta {
-			text.WriteString(ev.Delta)
-		}
-	}
-	if text.String() != ReplyText {
-		t.Errorf("text = %q, want %q", text.String(), ReplyText)
-	}
+	checkTextReply(t, s, "")
 }
 
 func (k *kit) codeExecution(t *testing.T) {
@@ -755,21 +718,7 @@ func (k *kit) codeExecution(t *testing.T) {
 	}}
 	req.Options.ToolChoice = &llm.ToolChoice{Mode: llm.ToolChoiceCodeExecution, Name: "code_execution"}
 	s := ext.Generate(context.Background(), setup.Account, req)
-	defer s.Close()
-	evs := collect(t, s)
-	last := evs[len(evs)-1]
-	if last.Type != llm.EventFinish {
-		t.Fatalf("ended with %s: %v", last.Type, last.Error)
-	}
-	var text strings.Builder
-	for _, ev := range evs {
-		if ev.Type == llm.EventTextDelta {
-			text.WriteString(ev.Delta)
-		}
-	}
-	if text.String() != ReplyText {
-		t.Errorf("text = %q, want %q", text.String(), ReplyText)
-	}
+	checkTextReply(t, s, "")
 }
 
 func (k *kit) startHang(t *testing.T, ext *host.Extension, ctx context.Context) (*host.Stream, Setup) {
@@ -1178,21 +1127,7 @@ func (k *kit) lease(t *testing.T) {
 	}
 	t.Run("generates", func(t *testing.T) {
 		s := ext.Generate(context.Background(), leased, request(false))
-		defer s.Close()
-		evs := collect(t, s)
-		last := evs[len(evs)-1]
-		if last.Type != llm.EventFinish {
-			t.Fatalf("a generate call with the lease ended with %s: %v", last.Type, last.Error)
-		}
-		var text strings.Builder
-		for _, ev := range evs {
-			if ev.Type == llm.EventTextDelta {
-				text.WriteString(ev.Delta)
-			}
-		}
-		if text.String() != ReplyText {
-			t.Errorf("text = %q, want %q", text.String(), ReplyText)
-		}
+		checkTextReply(t, s, "a generate call with the lease ")
 	})
 }
 
