@@ -86,7 +86,7 @@ function el(tag, attrs = {}, ...children) {
 }
 
 const app = document.getElementById("app");
-const show = (...nodes) => app.replaceChildren(...nodes);
+const show = (...nodes) => app.replaceChildren(...nodes.filter((node) => node !== null));
 const errorText = (e) => (e && typeof e === "object" && "message" in e ? e.message : String(e));
 const when = (ms) => (typeof ms === "number" ? new Date(ms).toLocaleString() : t.noTime);
 const size = (n) =>
