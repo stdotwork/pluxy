@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
 	"slices"
 	"strings"
 	"testing"
@@ -802,6 +804,31 @@ func TestClientToolSearch(t *testing.T) {
 			loaded := outputItem(t, aggregate(t, next, replyEvents(tg, next, "mcp__cal__create_event", `{}`)))
 			wantFields(t, "loaded", loaded, map[string]any{"type": "function_call", "name": "create_event", "namespace": "mcp__cal__"})
 		})
+	}
+}
+
+func TestToolSearchApproximationsDoNotHideDroppedCandidates(t *testing.T) {
+	req := parse(t, `{"model":"m","tools":[`+clientSearch+`],"input":"go"}`)
+	for _, n := range []int{llm.MaxLosses, llm.MaxLosses + 1} {
+		w := openairesponses.NewStreamWriter(io.Discard, req)
+		write := func(ev llm.Event) {
+			t.Helper()
+			if err := w.Write(ev); err != nil {
+				t.Fatal(err)
+			}
+		}
+		write(llm.Event{Type: llm.EventResponseStart, Response: &llm.ResponseInfo{ID: "r", Model: "m", Format: llm.FormatOpenAIChat}})
+		for i := range n {
+			write(llm.Event{Type: llm.EventItemStart, Index: i, Item: &llm.ItemStart{Kind: llm.ItemToolCall, CallID: fmt.Sprintf("call_%d", i), Name: "tool_search"}})
+			write(llm.Event{Type: llm.EventToolInputDelta, Index: i, Delta: "[]"})
+			write(llm.Event{Type: llm.EventItemEnd, Index: i})
+		}
+		write(llm.Event{Type: llm.EventCandidate, Candidate: &llm.CandidateEvent{Index: 1, Kind: llm.CandidateTextDelta, Delta: "extra"}})
+		write(llm.Event{Type: llm.EventFinish, Finish: &llm.Finish{Reason: llm.FinishToolCalls}})
+		tr := llm.Translation{Losses: w.Losses()}
+		if len(tr.Losses) != llm.MaxLosses+1 || tr.Losses[llm.MaxLosses-1].Kind != llm.LossApproximated || !slices.Equal(tr.DroppedPaths(), []string{"..."}) {
+			t.Errorf("after %d calls got %d losses with drops %v, want a drop at ...", n, len(tr.Losses), tr.DroppedPaths())
+		}
 	}
 }
 
