@@ -676,11 +676,10 @@ func trimLog(log string, bodies, remote bool) string {
 		b.WriteString(line)
 	}
 	flush()
-	s := b.String()
-	if !bodies && len(s) > maxLogBody*4 {
-		s = s[:maxLogBody*4] + "\n[cut]\n"
+	if !bodies {
+		return cutText(b.String(), maxLogBody*4, "\n[cut]\n")
 	}
-	return s
+	return b.String()
 }
 
 func clients(c *session, _ arguments) (any, error) {

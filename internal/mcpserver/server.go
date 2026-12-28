@@ -14,6 +14,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode/utf8"
 
 	"github.com/stdotwork/pluxy/internal/agenttools"
 	"github.com/stdotwork/pluxy/internal/buildinfo"
@@ -334,15 +335,22 @@ func (s *Server) call(ctx context.Context, t tool, a arguments, meta map[string]
 	if err != nil {
 		return failed(err)
 	}
-	text := string(b)
-	if len(text) > maxText {
-		text = text[:maxText] + " [cut: narrow the question, such as with provider or limit]"
-	}
+	text := cutText(string(b), maxText, " [cut: narrow the question, such as with provider or limit]")
 	result := map[string]any{"content": []any{map[string]any{"type": "text", "text": text}}, "isError": false}
 	if len(b) <= maxText {
 		result["structuredContent"] = json.RawMessage(b)
 	}
 	return result
+}
+
+func cutText(s string, limit int, marker string) string {
+	if len(s) <= limit {
+		return s
+	}
+	for limit > 0 && !utf8.RuneStart(s[limit]) {
+		limit--
+	}
+	return s[:limit] + marker
 }
 
 func failed(err error) map[string]any {
