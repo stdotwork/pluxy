@@ -107,6 +107,7 @@ export function FailedRequests(props: { save: (name: string, content: string) =>
   }, [props.open?.n]);
 
   const close = () => {
+    asked.current++;
     if (view?.trace && location.hash === traceLogAddress(view.trace) && cameFromRequest(location.hash))
       return history.back();
     setView(undefined);

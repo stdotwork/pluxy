@@ -148,6 +148,87 @@
     min-width: 0;
   }
 
+  .device-shortcuts,
+  .device-failures {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: calc(var(--s) * 2);
+    font-size: var(--px-font-size-small);
+  }
+
+  @container devices (width > 860px) {
+    .device-shortcuts > .b-button + .dnet-caption {
+      margin-inline-start: auto;
+    }
+  }
+
+  .device-shortcuts:empty {
+    display: none;
+  }
+
+  .device-shortcuts .b-button {
+    max-width: 100%;
+  }
+
+  .device-shortcuts .b-button .icon,
+  .device-running .icon {
+    display: inline-block;
+    margin-inline-start: var(--s);
+    vertical-align: -2px;
+    color: var(--px-color-accent);
+  }
+
+  .device-running {
+    min-height: 32px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+  }
+
+  .device-running:hover {
+    text-decoration: underline;
+  }
+
+  .device-running:focus-visible {
+    outline: 2px solid var(--px-color-focus);
+    outline-offset: 3px;
+  }
+
+  .device-failures {
+    justify-content: space-between;
+  }
+
+  .device-update-one {
+    display: grid;
+    justify-items: start;
+    gap: calc(var(--s) * 2);
+  }
+
+  .device-routes .dpane-user {
+    flex-basis: max-content;
+  }
+
+  .device-routes .dpane-main {
+    white-space: normal;
+  }
+
+  .device-routes .dpane-links {
+    gap: calc(var(--s) * 2);
+  }
+
+  .devices-split .dpane-section + .dpane-section {
+    border-top: var(--px-shape-border) solid var(--px-color-border);
+    padding-top: calc(var(--s) * 3);
+  }
+
+  .devices-split .dpane {
+    gap: calc(var(--s) * 4);
+  }
+
   .device-updates {
     display: flex;
     align-items: start;
@@ -156,7 +237,7 @@
   }
 
   .device-updates details {
-    flex: 1 1 14rem;
+    flex: 1 1 10rem;
     min-width: 0;
   }
 
@@ -285,6 +366,15 @@
   @container devices (max-width: 560px) {
     .devices-overview {
       padding: calc(var(--s) * 3);
+      gap: calc(var(--s) * 3);
+    }
+
+    .device-shortcuts {
+      column-gap: var(--s);
+    }
+
+    .device-shortcuts .b-button {
+      padding-inline: calc(var(--s) * 2);
     }
 
     .devices-figures {

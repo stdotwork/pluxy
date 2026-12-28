@@ -48,6 +48,17 @@ describe("form from the files", () => {
     ...more,
   });
 
+  test("a second import updates a new model and preserves a legacy model without edit markers", () => {
+    const form = { ...fresh(), models: [model("legacy", { display_name: "Mine" })] };
+    const first = withAccountModels(form, [model("new"), model("legacy")], []);
+    const second = withAccountModels(
+      first,
+      [model("new", { display_name: "Latest" }), model("legacy", { display_name: "Changed" })],
+      [],
+    );
+    expect(second.models.map((m) => m.display_name)).toEqual(["Latest", "Mine"]);
+  });
+
   test("the account's models come first, with their entries, and the person's edits stay", () => {
     const form = {
       ...fresh(),

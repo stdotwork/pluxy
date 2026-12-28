@@ -48,23 +48,28 @@ export function useNeedsYou(api: Api, events: EventHub, active: boolean): number
   return count;
 }
 
-export function useAsking(api: Api, events: EventHub, active: boolean): number {
+export function useDeviceSummary(api: Api, events: EventHub, active: boolean) {
+  const [hasDevices, setHasDevices] = useState(false);
   const [count, setCount] = useState(0);
   const [following, setFollowing] = useState(false);
   const asked = useRef(0);
   const read = useCallback(async () => {
     const n = ++asked.current;
     const r = await api.devices();
-    if (n === asked.current && r.body) setCount(r.body.requests?.length ?? 0);
+    if (n === asked.current && r.body) {
+      setCount(r.body.requests?.length ?? 0);
+      setHasDevices(!!r.body.devices?.length);
+    }
   }, [api]);
   useEffect(() => {
     if (!active) {
       asked.current++;
+      setHasDevices(false);
       return setCount(0);
     }
     void read();
     return events.subscribe([DEVICE_ASKED, DEVICES_CHANGED], () => void read(), setFollowing);
   }, [active, events, read]);
   usePoll(read, POLL_MS, active && !following);
-  return count;
+  return { asking: count, hasDevices };
 }

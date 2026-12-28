@@ -1,16 +1,18 @@
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import {
   COMPUTERS_RUNNING,
   type ComputersRunning,
   type ComputersTraffic,
   DEVICE_ASKED,
   DEVICES_CHANGED,
+  type Device,
   type DevicesReply,
   type HomeComputers,
   LINK_CHANGED,
   type LinkStatus,
 } from "../api/devices";
 import type { RunningRequest } from "../api/requests";
+import type { EventSignal } from "../events";
 import type { Reply } from "../host";
 import { type Privacy, usePrivacy } from "../privacy";
 import { useCoreEvents, useKit, useLoad, usePoll } from "../ui";
@@ -94,6 +96,12 @@ function usePendingUsage(view: DevicesView | undefined, loading: boolean) {
   return { count: sample && sample.view === view ? sample.count : view?.link.usage_pending, finished };
 }
 
+export function deviceUsageArrived(signal: EventSignal): boolean {
+  if (signal.kind !== "event" || signal.event.type !== DEVICES_CHANGED) return false;
+  const { data } = signal.event;
+  return typeof data === "object" && data !== null && "usage" in data && data.usage === true;
+}
+
 export function useDevices() {
   const { api } = useKit();
   const state = useLoad("devices", async (): Promise<Reply<DevicesView>> => {
@@ -106,7 +114,7 @@ export function useDevices() {
   const pending = usePendingUsage(state.phase === "ready" ? data : undefined, state.loading);
   const followed = useCoreEvents(DEVICE_EVENTS, (signal) => {
     if (signal.kind === "event" && signal.event.type === "request.finished") pending.finished();
-    else state.reload();
+    else if (!deviceUsageArrived(signal)) state.reload();
   });
   usePoll(state.reload, followed ? REFRESH_MS : POLL_MS, !state.loading);
   if (!data || pending.count === data.link.usage_pending) return state;
@@ -120,10 +128,6 @@ const isRunning = (data: unknown): data is ComputersRunning =>
   typeof data.computer === "string" &&
   "running" in data &&
   Array.isArray(data.running);
-
-export function useTraffic(): ComputersTraffic | undefined {
-  return useTrafficRead().traffic;
-}
 
 export function useTrafficRead() {
   const { api } = useKit();
@@ -151,17 +155,81 @@ export function useTrafficRead() {
     countSoon();
   });
   usePoll(state.reload, followed ? TRAFFIC_MS : TRAFFIC_POLL_MS, !state.loading);
+  const reloadConnections = useCallback(
+    (joined: string[]) => {
+      setChanges((all) => {
+        const current = new Map(all);
+        for (const id of joined) current.delete(id);
+        return current;
+      });
+      state.reload();
+    },
+    [state.reload],
+  );
   const snapshot = state.data;
   const traffic =
     snapshot &&
     [...changes.values()]
       .filter((c) => c.at >= snapshot.startedAt)
       .reduce((traffic, c) => withRunning(traffic, c.change), snapshot.traffic);
-  return { traffic, staleAt: state.phase === "failed" ? state.at : undefined, countSoon };
+  return {
+    traffic,
+    staleAt: state.phase === "failed" ? state.at : undefined,
+    loading: state.loading,
+    countSoon,
+    snapshot,
+    reloadConnections,
+  };
 }
 
-export function useRunningElsewhere(): RunningRequest[] {
-  return runningElsewhere(useTraffic(), usePrivacy());
+function useConnectedTraffic(devices: readonly Device[] | undefined) {
+  const { traffic, staleAt, snapshot, reloadConnections, countSoon, loading } = useTrafficRead();
+  const previous = useRef<Map<string, string | undefined>>(undefined);
+  const [waiting, setWaiting] = useState<Set<string>>();
+  const online = new Map(devices?.filter((d) => d.online).map((d) => [d.id, d.since]));
+  useLayoutEffect(() => {
+    setWaiting(undefined);
+  }, [snapshot]);
+  useLayoutEffect(() => {
+    if (!devices) return;
+    const before = previous.current;
+    previous.current = online;
+    if (!before) return;
+    const joined = [...online.keys()].filter((id) => !before.has(id) || before.get(id) !== online.get(id));
+    if (!joined.length) return;
+    setWaiting((ids) => new Set([...(ids ?? []), ...joined]));
+    reloadConnections(joined);
+  }, [devices, reloadConnections]);
+  if (!traffic?.computers?.length) return { traffic, countSoon, loading };
+  const current = {
+    ...traffic,
+    computers: traffic.computers.map((c) => {
+      if (!c.computer || !c.running.length) return c;
+      if (staleAt === undefined && online.has(c.computer) && !waiting?.has(c.computer)) return c;
+      return { ...c, running: [] };
+    }),
+  };
+  return { traffic: current, countSoon, loading };
+}
+
+export function useTraffic(devices: readonly Device[] | undefined): ComputersTraffic | undefined {
+  const { traffic, countSoon, loading } = useConnectedTraffic(devices);
+  const queued = useRef(false);
+  useCoreEvents([DEVICES_CHANGED], (signal) => {
+    if (!deviceUsageArrived(signal)) return;
+    if (loading) queued.current = true;
+    else countSoon();
+  });
+  useEffect(() => {
+    if (loading || !queued.current) return;
+    queued.current = false;
+    countSoon();
+  }, [loading]);
+  return traffic;
+}
+
+export function useRunningElsewhere(devices: readonly Device[] | undefined): RunningRequest[] {
+  return runningElsewhere(useConnectedTraffic(devices).traffic, usePrivacy());
 }
 
 export function runningElsewhere(traffic: ComputersTraffic | undefined, p: Privacy): RunningRequest[] {

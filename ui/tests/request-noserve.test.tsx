@@ -1,4 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
+import { act } from "preact/test-utils";
 import { api } from "../kit/api";
 import type { Host, Method, Reply } from "../kit/host";
 import { aliasHref, modelsByAccount, NoServeHelp } from "../kit/pages/requestNoServe";
@@ -9,9 +10,12 @@ afterEach(restoreDom);
 
 const model = (id: string, accounts: string[]) => ({ id, upstream: id, extension: "x/y", accounts });
 
-async function mount(models: Reply<unknown>, editable = (_: string) => true) {
+async function mount(models: Reply<unknown> | (() => Reply<unknown>), editable = (_: string) => true) {
   const host: Host = {
-    call: async <T,>(_m: Method, path: string) => (path === "/models" ? models : { status: 404 }) as Reply<T>,
+    call: async <T,>(_m: Method, path: string) => {
+      if (path !== "/models") return { status: 404 };
+      return (typeof models === "function" ? models() : models) as Reply<T>;
+    },
     signedIn: () => true,
     signIn: async () => undefined,
     signOut: () => {},
@@ -82,12 +86,28 @@ test("an account set in the settings file links to its page, which says where to
   ]);
 });
 
-test("with no model served it says to add an account, and with the models unread it still says the fixes", async () => {
+test("with no model served it says to add an account", async () => {
   const none = await mount({ status: 200, body: { models: [] } });
   expect(none.text()).toContain("pluxy serves no models yet.");
   expect(links(none.root)).toEqual([["Add an account", "#/add-account"]]);
-  restoreDom();
-  const failed = await mount({ status: 502, error: { code: "bad_gateway", message: "down" } });
-  expect(failed.text()).not.toContain("These accounts serve:");
-  expect(failed.text()).toContain("add a model alias to an account");
+});
+
+test("an unreadable model list can be retried before recommending models", async () => {
+  let reply: Reply<unknown> = { status: 502, error: { code: "bad_gateway", message: "models unavailable" } };
+  const m = await mount(() => reply);
+  expect(m.text()).not.toContain("one of these");
+  expect(m.text()).toContain("models unavailable");
+  expect(m.text()).not.toContain("These accounts serve:");
+  expect(m.text()).toContain("add a model alias to an account");
+  expect(links(m.root)).toEqual([["Tools", "#/tools"]]);
+  reply = { status: 200, body: { models: [model("fake-gpt-1", ["a"])] } };
+  const retry = all(m.root, "button").find((b) => b.textContent === "Try again");
+  if (!retry) throw new Error("missing retry");
+  await act(async () => {
+    retry.dispatchEvent(new Event("click"));
+  });
+  await settle();
+  expect(m.text()).not.toContain("models unavailable");
+  expect(m.text()).toContain("fake-gpt-1");
+  expect(m.text()).toContain("one of these");
 });

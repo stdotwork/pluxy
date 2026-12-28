@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from "preact/hooks";
 import { Info } from "../../ui/kit/base";
+import type { Reply } from "../../ui/kit/host";
 import { strings } from "../../ui/kit/strings";
 import { Button, Choices, Notice, useAction, useKit, useLoad } from "../../ui/kit/ui";
 import {
@@ -93,26 +94,33 @@ function Wsl(props: { env: Environment; disabled?: boolean }) {
   const sel = env.selection?.wsl;
   const [distros, setDistros] = useState<{ distros: Distro[]; installed: boolean }>();
   const [distro, setDistro] = useState(sel?.distro);
-  const [users, setUsers] = useState<{ distro: string; users: WslUser[] }>();
+  const [users, setUsers] = useState<WslUser[]>();
   const detect = useAction(() => {});
-  const read = useAction(() => {});
-  const add = useAction(env.reload);
-  const wanted = useRef(distro);
+  const turn = useRef(0);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  async function run<T>(request: Promise<Reply<T>>, accept: (body: T) => void) {
+    const current = ++turn.current;
+    setBusy(true);
+    setError(undefined);
+    const r = await request;
+    if (current !== turn.current) return;
+    setBusy(false);
+    if (r.body) accept(r.body);
+    else setError(r.error?.message);
+  }
   const readUsers = (d: string) => {
     if (sel && sel.distro !== d) env.choose(null);
-    wanted.current = d;
     setDistro(d);
     setUsers(undefined);
-    read.run(async () => {
-      const r = await nativeReply<{ users: WslUser[] }>("program_call", {
+    run(
+      nativeReply<{ users: WslUser[] }>("program_call", {
         package: WSL_PACKAGE,
         op: "users",
         input: { distro: d },
-      });
-      if (wanted.current !== d) return { status: 200 };
-      if (r.body) setUsers({ distro: d, users: r.body.users });
-      return r;
-    });
+      }),
+      (body) => setUsers(body.users),
+    );
   };
   const listDistros = () =>
     detect.run(async () => {
@@ -126,10 +134,13 @@ function Wsl(props: { env: Environment; disabled?: boolean }) {
     });
   useEffect(() => {
     listDistros();
+    return () => {
+      turn.current++;
+    };
   }, []);
   const detectAll = () => {
     listDistros();
-    if (wanted.current) readUsers(wanted.current);
+    if (distro) readUsers(distro);
   };
 
   const listed = distros?.distros ?? [];
@@ -140,7 +151,7 @@ function Wsl(props: { env: Environment; disabled?: boolean }) {
       ...(sel ? [sel.distro] : []),
     ]),
   ];
-  const got = users && users.distro === distro ? usersInOrder(users.users) : undefined;
+  const got = users && usersInOrder(users);
   const knownUsers = env.records.filter((r) => r.distro === distro);
   const offered = got
     ? got.map((u) => ({
@@ -162,10 +173,10 @@ function Wsl(props: { env: Environment; disabled?: boolean }) {
   const pick = (user: string) => {
     if (!distro) return;
     if (!got) return env.choose({ wsl: { distro, user } });
-    add.run(async () => {
-      const r = await nativeReply<EnvRecord>("environment_add", { distro, user });
-      if (r.body) env.choose({ wsl: { distro, user } });
-      return r;
+    if (sel && sel.user !== user) env.choose(null);
+    run(nativeReply<EnvRecord>("environment_add", { distro, user }), () => {
+      env.choose({ wsl: { distro, user } });
+      env.reload();
     });
   };
   const nothing = distros && !detect.busy && names.length === 0;
@@ -197,18 +208,17 @@ function Wsl(props: { env: Environment; disabled?: boolean }) {
           <small class="hint">{t("startsDistro")}</small>
         </>
       )}
-      {read.error && <Notice tone="danger">{shown.text(read.error)}</Notice>}
       {distro && offered.length > 0 && (
         <Choices
           label={t("user")}
           value={sel && sel.distro === distro ? sel.user : undefined}
           choices={offered}
           onChange={pick}
-          disabled={props.disabled}
+          disabled={props.disabled || busy}
         />
       )}
-      {add.error && <Notice tone="danger">{shown.text(add.error)}</Notice>}
-      <Button onClick={detectAll} disabled={props.disabled || detect.busy || read.busy || add.busy}>
+      {error && <Notice tone="danger">{shown.text(error)}</Notice>}
+      <Button onClick={detectAll} disabled={props.disabled || detect.busy || busy}>
         {t("detect")}
       </Button>
     </>

@@ -61,6 +61,19 @@ func TestWhyTellsTheStoryOfARequest(t *testing.T) {
 	}
 }
 
+func TestWhyWrapsTheFullAccountName(t *testing.T) {
+	now := time.Now()
+	o := &overview{at: now}
+	e := usage.Event{Model: "gemini-3-pro", Timestamp: now, AccountName: "Melbourne engineering team shared subscription for Infrastructure and Development Projects", Why: "round-robin"}
+	lines := o.whyLines(e, nil, 60)
+	for _, l := range lines {
+		if l.width() > 60 {
+			t.Errorf("line %q is %d columns wide", l.plain(), l.width())
+		}
+	}
+	mustContain(t, "why", strings.Join(strings.Fields(plainLines(lines)), " "), "Why "+e.AccountName)
+}
+
 func TestWhyFindsARequestByNumberTraceOrModel(t *testing.T) {
 	events := []usage.Event{{Seq: 1, ID: "20261225-aaaaaaaa", Model: "a"}, {Seq: 2, ID: "20261225-bbbbbbbb", Model: "b", Failed: true}, {Seq: 3, ID: "20261225-cccccccc", Model: "a"}}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

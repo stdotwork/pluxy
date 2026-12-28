@@ -12,6 +12,28 @@
     margin: 0;
   }
 
+  .sharing-preview {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: calc(var(--s) * 2);
+    padding: calc(var(--s) * 3);
+    background: var(--px-color-card);
+    border: var(--px-shape-border) solid var(--px-color-card-border);
+    border-radius: var(--px-shape-radius-card);
+    overflow-wrap: anywhere;
+  }
+
+  .sharing-preview > div {
+    flex: 1 1 16rem;
+    min-width: 0;
+  }
+
+  .sharing-preview > div > div {
+    margin-block-start: var(--s);
+    font-size: var(--px-font-size-small);
+  }
+
   .provider-tiles {
     margin: 0;
     padding: 0;

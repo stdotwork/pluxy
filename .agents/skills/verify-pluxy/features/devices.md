@@ -37,7 +37,10 @@ Check **device-2** with `account list` and `key list`. It should have **chatgpt*
 
 To test a lost connection, use the lab's control address, which `pv up-linked` prints:
 `curl -X POST <control>/home/stop`, then `/home/start`. Between the two, the device's `link status`
-says `offline` and what to check. Its requests count once after it reconnects.
+says `offline` and what to check. In **Devices** on the linked computer, choose **Reconnect now**
+while the home is down. Check that it still shows offline and that a second click is unavailable
+for a few seconds. Start the home, then choose **Reconnect now** again if it is still offline.
+Check that the warning clears, `link status` shows the same home online and its requests count once.
 
 To prove a move or a lost home, use **Make this pluxy your home** on a device and **Move your home** on the
 home, then paste the join code on the rest. On one computer, make the code with

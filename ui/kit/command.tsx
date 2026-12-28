@@ -118,7 +118,11 @@ export function CommandMenu(props: CommandMenuProps) {
   const close = () => {
     const back = from.current;
     if (back instanceof HTMLElement && back.isConnected && back !== document.body) back.focus();
-    else document.querySelector<HTMLElement>('[data-part="search"]')?.focus();
+    else {
+      document
+        .querySelector<HTMLButtonElement>('button[data-part="search"], [data-part="tabbar-more"]')
+        ?.focus();
+    }
     props.onClose();
   };
 
@@ -349,10 +353,11 @@ export function CommandMenu(props: CommandMenuProps) {
   const nothing = flat.length === 0 && !waiting;
 
   return (
+    // biome-ignore lint/a11y/noStaticElementInteractions lint/a11y/useKeyWithClickEvents: the backdrop handles outside clicks only. Escape closes Search from the field.
     <div
       class="command-backdrop"
       data-part="command-backdrop"
-      onPointerDown={(e) => {
+      onClick={(e) => {
         if (e.target === e.currentTarget) close();
       }}
     >

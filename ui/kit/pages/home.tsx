@@ -92,7 +92,13 @@ const t = strings("home", {
 });
 
 export const HOME_POLL_MS = 60_000;
-export const HOME_EVENTS = ["account.changed", "core.started", "quota.updated", "request.finished"] as const;
+export const HOME_EVENTS = [
+  "account.changed",
+  "core.started",
+  "quota.updated",
+  "request.finished",
+  "outage.changed",
+] as const;
 export const EVENT_SETTLE_MS = 250;
 export const QUOTA_AFTER_MS = 1_000;
 export const COUNTS_AFTER_MS = 10_000;
@@ -101,6 +107,7 @@ export const LATEST_READ = 40;
 interface Round {
   accounts: Read<Account[]>;
   status: Read<Status>;
+  outages: Read<Outage[]>;
   usage: Read<UsageSummary>;
   today: Read<UsageSummary>;
   latest: Read<UsageEvent[]>;
@@ -109,6 +116,7 @@ interface Round {
 const LOADING: Round = {
   accounts: { phase: "loading" },
   status: { phase: "loading" },
+  outages: { phase: "loading" },
   usage: { phase: "loading" },
   today: { phase: "loading" },
   latest: { phase: "loading" },
@@ -123,50 +131,89 @@ function settle<T, B>(prev: Read<T>, r: Reply<B>, pick: (body: B) => T): Read<T>
 const unreachable = (): Reply<never> => ({ status: 0, error: { code: "unreachable", message: "" } });
 
 type Part = keyof Round;
-const PARTS: readonly Part[] = ["accounts", "status", "usage", "today", "latest"];
+const ACCOUNT_PARTS = ["accounts", "status", "usage", "today", "latest"] as const;
+const PARTS: readonly Part[] = [...ACCOUNT_PARTS, "outages"];
+
+interface PendingRead {
+  done: Promise<boolean>;
+  next?: Promise<boolean>;
+}
+
+function readInTurn(
+  pending: Partial<Record<Part, PendingRead>>,
+  part: Part,
+  load: () => Promise<boolean>,
+  progress?: () => void,
+): Promise<boolean> {
+  const start = () => {
+    const current: PendingRead = { done: load() };
+    pending[part] = current;
+    void current.done.then(() => {
+      if (!current.next) delete pending[part];
+    });
+    return current.done;
+  };
+  const active = pending[part];
+  if (!active) return start();
+  if (progress) void active.done.then(progress);
+  active.next ??= active.done.then(start);
+  return active.next;
+}
 
 function useRound() {
   const { api, unauthorized } = useKit();
   const [round, setRound] = useState<Round>(LOADING);
-  const inflight = useRef<Promise<RefreshOutcome>>(undefined);
+  const pending = useRef<Partial<Record<Part, PendingRead>>>({});
+  const timers = useRef<Partial<Record<Part, ReturnType<typeof setTimeout>>>>({});
+  const settling = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const counts = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const fromDevices = useRef(false);
+  const nextCounts = useRef(0);
+  const missed = useRef(false);
+  const finishedDuringOutageRead = useRef(false);
   const live = useRef(true);
   useEffect(() => {
     live.current = true;
     return () => {
       live.current = false;
+      clearTimeout(settling.current);
+      clearTimeout(counts.current);
+      for (const timer of Object.values(timers.current)) clearTimeout(timer);
     };
   }, []);
-  const asked = useRef<Partial<Record<Part, Promise<boolean>>>>({});
   const readParts = useCallback(
-    async (parts: readonly Part[]): Promise<RefreshOutcome> => {
-      let refused = false;
+    async (parts: readonly Part[], progress?: () => void): Promise<RefreshOutcome> => {
       const read = <T,>(
         part: Part,
         ask: () => Promise<Reply<T>>,
         update: (prev: Round, r: Reply<T>) => Partial<Round>,
       ): Promise<boolean> => {
         if (!parts.includes(part)) return Promise.resolve(true);
-        const answer = answerWithin(ask(), READ_MS, t("readLate")).catch(unreachable);
-        const mine: Promise<boolean> = answer.then((reply) => {
-          if (!live.current || refused) return false;
-          const newest = asked.current[part];
-          if (newest && newest !== mine) return newest;
+        const load = async () => {
+          if (!live.current) return false;
+          if (part === "outages") finishedDuringOutageRead.current = false;
+          clearTimeout(timers.current[part]);
+          delete timers.current[part];
+          const reply = await answerWithin(ask(), READ_MS, t("readLate")).catch(unreachable);
+          if (!live.current) return false;
           if (reply.status === 401) {
-            refused = true;
+            live.current = false;
             unauthorized();
             return false;
           }
           setRound((prev) => ({ ...prev, ...update(prev, reply) }));
-          return problem(reply) === undefined;
-        });
-        asked.current[part] = mine;
-        return mine;
+          return problem(reply) === undefined && reply.body != null;
+        };
+        return readInTurn(pending.current, part, load, progress);
       };
-      const [accounts, status, usage, today, latest] = await Promise.all([
+      const [accounts, status, outages, usage, today, latest] = await Promise.all([
         read("accounts", api.accounts, (prev, r) => ({
           accounts: settle(prev.accounts, r, (b) => b.accounts ?? []),
         })),
         read("status", api.status, (prev, r) => ({ status: settle(prev.status, r, (b) => b) })),
+        read("outages", api.outages, (prev, r) => ({
+          outages: settle(prev.outages, r, (b) => b.outages ?? []),
+        })),
         read(
           "usage",
           () => api.usage(trendQuery(Date.now())),
@@ -185,49 +232,44 @@ function useRound() {
           }),
         ),
       ]);
-      const unread = unreadParts({ accounts, status, usage, today, latest });
+      const unread = unreadParts({ accounts, status, outages, usage, today, latest });
       answered(unread, parts);
       return unread;
     },
     [api, unauthorized],
   );
-  const counts = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const fromDevices = useRef(false);
-  const run = useCallback((): Promise<RefreshOutcome> => {
-    if (inflight.current) return inflight.current;
-    clearTimeout(counts.current);
-    counts.current = undefined;
-    fromDevices.current = false;
-    const p = readParts(PARTS).finally(() => {
-      inflight.current = undefined;
-    });
-    inflight.current = p;
-    return p;
-  }, [readParts]);
-  const again = useCallback(async () => {
-    await inflight.current;
-    return live.current && (await run());
-  }, [run]);
-  const answered = useRefreshSource("accounts", async (progress) => {
-    await inflight.current;
-    progress();
-    return again();
-  });
-  useEffect(() => {
-    void run();
-  }, [run]);
-  usePoll(run, HOME_POLL_MS);
-  const settling = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const quota = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const nextCounts = useRef(0);
-  useEffect(
-    () => () => {
+  const refresh = useCallback(
+    (parts: readonly Part[], progress?: () => void) => {
       clearTimeout(settling.current);
-      clearTimeout(quota.current);
+      settling.current = undefined;
       clearTimeout(counts.current);
+      counts.current = undefined;
+      fromDevices.current = false;
+      return readParts(parts, progress);
     },
-    [],
+    [readParts],
   );
+  const again = useCallback(() => {
+    missed.current = false;
+    return refresh(PARTS);
+  }, [refresh]);
+  const answered = useRefreshSource("accounts", (progress) => refresh(PARTS, progress), round.outages.at);
+  usePoll(again, HOME_POLL_MS);
+  useEffect(() => {
+    void again();
+    const shown = () => {
+      if (missed.current && document.visibilityState === "visible") void again();
+    };
+    document.addEventListener("visibilitychange", shown);
+    return () => document.removeEventListener("visibilitychange", shown);
+  }, [again]);
+  const soon = (part: "accounts" | "outages") => {
+    timers.current[part] ??= setTimeout(() => void readParts([part]), QUOTA_AFTER_MS);
+  };
+  useEffect(() => {
+    if (round.outages.data?.length && finishedDuringOutageRead.current) soon("outages");
+  }, [round.outages]);
+  const reloadOutages = () => void readParts(["outages"]);
   const readCounts = () => {
     counts.current = undefined;
     nextCounts.current = Date.now() + COUNTS_AFTER_MS;
@@ -242,16 +284,17 @@ function useRound() {
     counts.current = setTimeout(readCounts, Math.max(EVENT_SETTLE_MS, nextCounts.current - Date.now()));
   };
   useCoreEvents(HOME_EVENTS, (signal) => {
-    if (signal.kind !== "event" || document.visibilityState !== "visible") return;
-    const { type } = signal.event;
-    if (type === "quota.updated") {
-      quota.current ??= setTimeout(() => {
-        quota.current = undefined;
-        void readParts(["accounts"]);
-      }, QUOTA_AFTER_MS);
+    if (document.visibilityState !== "visible") {
+      missed.current = true;
       return;
     }
+    if (signal.kind === "resync") return void again();
+    const { type } = signal.event;
+    if (type === "outage.changed") return reloadOutages();
+    if (type === "quota.updated") return soon("accounts");
     if (type === "request.finished") {
+      if (round.outages.data?.length) soon("outages");
+      else if (pending.current.outages) finishedDuringOutageRead.current = true;
       const finished = finishedEvent(signal.event);
       if (finished)
         setRound((prev) => ({
@@ -264,10 +307,9 @@ function useRound() {
       counts.current ??= setTimeout(readCounts, COUNTS_AFTER_MS);
       return;
     }
-    clearTimeout(settling.current);
-    settling.current = setTimeout(() => void again(), EVENT_SETTLE_MS);
+    settling.current ??= setTimeout(() => void refresh(ACCOUNT_PARTS), EVENT_SETTLE_MS);
   });
-  return { round, run, again, deviceUsage };
+  return { round, again, deviceUsage, reloadOutages };
 }
 
 function useOnce() {
@@ -311,21 +353,6 @@ function useOnce() {
     return () => document.removeEventListener("visibilitychange", back);
   }, [readSetup]);
   return { setup, keys, packages, settings, readSettings, readPackages, readSetup };
-}
-
-function useOutages(): { list: Outage[]; reload: () => void } {
-  const { api } = useKit();
-  const read = useLoad("outages", api.outages);
-  const list = read.data?.outages ?? [];
-  const settling = useRef<ReturnType<typeof setTimeout>>(undefined);
-  useEffect(() => () => clearTimeout(settling.current), []);
-  useCoreEvents(["outage.changed", "request.finished"], (signal) => {
-    const counts = signal.kind === "event" && signal.event.type === "request.finished";
-    if (counts && list.length === 0) return;
-    clearTimeout(settling.current);
-    settling.current = setTimeout(read.reload, counts ? QUOTA_AFTER_MS : 0);
-  });
-  return { list, reload: read.reload };
 }
 
 function Skeleton() {
@@ -383,10 +410,10 @@ function NoAccounts(props: { setup?: Setup; children: ComponentChildren }) {
 export function HomePage() {
   const p = usePrivacy();
   const { api } = useKit();
-  const { round, again, deviceUsage } = useRound();
+  const { round, again, deviceUsage, reloadOutages } = useRound();
   const naming = useNaming(round.accounts.data);
   const { setup, keys, packages, settings, readSettings, readPackages, readSetup } = useOnce();
-  const outages = useOutages();
+  const outages = round.outages.data ?? [];
   const devices = useLoad("devices", api.devices);
   const link = useLoad("link", api.linkStatus);
   const { traffic, staleAt, countSoon } = useTrafficRead();
@@ -551,7 +578,7 @@ export function HomePage() {
     grouped.groups.needs.filter((a) => !saidOnce.has(a.id)),
     context,
   );
-  const down = new Set(outages.list.map((o) => o.provider));
+  const down = new Set(outages.map((o) => o.provider));
   const out =
     verdict.tone === "bad"
       ? []
@@ -570,8 +597,7 @@ export function HomePage() {
     setup?.found.clients ?? [],
     new Set((settings?.stale_clients ?? []).map((c) => c.id)),
   );
-  const reads = { accounts, status, usage, today, latest };
-  const stale = staleOf(Object.values(reads));
+  const stale = staleOf(Object.values(round));
   const config = status.data;
   const refusedConfig =
     config && config.desired.revision !== config.active.revision ? config.desired : undefined;
@@ -583,7 +609,7 @@ export function HomePage() {
       <SetupLaterCard accounts={list} status={status.data} />
       <div class="home" data-stale={stale ? "" : undefined}>
         {stale ? (
-          <StaleNotice of={failedReads(reads)} at={stale.at} error={stale.error} onRetry={again} />
+          <StaleNotice of={failedReads(round)} at={stale.at} error={stale.error} onRetry={again} />
         ) : (
           refusedConfig &&
           config && (
@@ -625,11 +651,7 @@ export function HomePage() {
           accounts={needs}
           out={out}
           tools={failing}
-          outages={
-            outages.list.length > 0 && (
-              <OutageLines outages={outages.list} reload={outages.reload} now={now} />
-            )
-          }
+          outages={outages.length > 0 && <OutageLines outages={outages} reload={reloadOutages} now={now} />}
           broken={
             broken.length > 0 &&
             broken.map((c) => <BrokenToolLine key={c.id} client={c} reload={readSetup} />)

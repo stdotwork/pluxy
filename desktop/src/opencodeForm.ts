@@ -23,8 +23,8 @@ export function metadataOf(m: ServedModel): Metadata {
   const output = m.max_output_tokens ?? 0;
   if (context > 0 && output > 0) out.limit = { context, output: Math.min(output, context) };
   const c = m.capabilities;
-  if (!c) return out;
-  out.reasoning = c.reasoning === true;
+  if (c?.reasoning === undefined) return out;
+  out.reasoning = c.reasoning;
   const efforts = [...new Set((c.reasoning_levels ?? []).filter((l) => EFFORTS.includes(l)))];
   if (out.reasoning && efforts.length > 0) out.efforts = efforts;
   return out;
@@ -76,7 +76,9 @@ export const attachmentDefault = (id: string) => ATTACHMENT_NAMES.some((n) => id
 export const withModels = (have: Model[], found: Model[]) => [
   ...have.map((h) => {
     const f = found.find((x) => x.id === h.id);
-    return f ? { ...h, ...metadata(f) } : h;
+    if (!f) return h;
+    const { efforts: _, ...withoutEfforts } = h;
+    return { ...(f.reasoning === false ? withoutEfforts : h), ...metadata(f) };
   }),
   ...found.filter((f, i) => !have.some((h) => h.id === f.id) && found.findIndex((g) => g.id === f.id) === i),
 ];

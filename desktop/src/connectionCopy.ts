@@ -77,7 +77,8 @@ export function fullAddress(text: string): string {
   } catch {
     return value;
   }
-  if (url.port) return `http://${value}`;
+  const authority = value.split(/[/?#\\]/, 1)[0] ?? "";
+  if (url.port || /:\d+$/.test(authority)) return `http://${value}`;
   if (!isPrivateName(url.hostname)) return `https://${value}`;
   url.port = DEFAULT_PORT;
   return url.origin;

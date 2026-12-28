@@ -1224,8 +1224,13 @@ func TestASwitchCannotUnlinkTheSameHomeLinkedAgainInTheSameSecond(t *testing.T) 
 	if _, err := p.node.UnlinkForSwitch(t.Context(), first.SwitchRevision); !errors.Is(err, ErrLinkChanged) {
 		t.Fatalf("a switch for the previous link returned %v", err)
 	}
+	if p.node.Reconnect(first.SwitchRevision) {
+		t.Fatal("a reconnect for the previous link was accepted")
+	}
 	allow.Store(true)
-	p.node.Nudge()
+	if !p.node.Reconnect(second.SwitchRevision) {
+		t.Fatal("a reconnect for the current link was refused")
+	}
 	eventually(t, "reconnected", func() bool { return online(p.node) })
 	if _, err := p.node.UnlinkForSwitch(t.Context(), second.SwitchRevision); !errors.Is(err, ErrLinkChanged) || !online(p.node) {
 		t.Fatalf("a switch after reconnecting returned %v", err)

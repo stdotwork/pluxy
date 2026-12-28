@@ -418,12 +418,78 @@ func TestStopDoesNotWaitForADeviceThatStoppedReading(t *testing.T) {
 	<-filled
 }
 
+func TestAnUnlinkFromASupersededHandshakeDoesNotDropTheNewAddress(t *testing.T) {
+	t.Parallel()
+	waiting, release, closed := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	old := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != connectPath {
+			describeHome(w, r)
+			return
+		}
+		ws, err := websocket.Accept(w, r, nil)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer ws.CloseNow()
+		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+		defer cancel()
+		var hello message
+		if err := wsjson.Read(ctx, ws, &hello); err != nil {
+			t.Error(err)
+			return
+		}
+		close(waiting)
+		select {
+		case <-release:
+		case <-ctx.Done():
+			return
+		}
+		if err := wsjson.Write(ctx, ws, message{Type: msgUnlinked, Reason: EndedByHome}); err != nil {
+			t.Error(err)
+			return
+		}
+		if _, _, err := ws.Read(ctx); err != nil && ctx.Err() == nil {
+			close(closed)
+		}
+	}))
+	t.Cleanup(old.Close)
+	p, m, at := linkedThrough(t, atHome)
+	m.lose(atHome)
+	m.put(atHome, old.Listener.Addr().String())
+	select {
+	case <-waiting:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the device did not greet its old home address")
+	}
+	m.put(atHome, "")
+	m.put(movedTo, at)
+	p.node.OnChange(sync.OnceFunc(func() {
+		close(release)
+		select {
+		case <-closed:
+		case <-time.After(2 * time.Second):
+			t.Error("the device did not finish reading the old reply")
+		}
+	}))
+	if _, err := p.node.Link(t.Context(), movedTo, ""); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "the device finishes reconnecting", func() bool {
+		return online(p.node) || p.node.Status().State == management.LinkNone
+	})
+	if inUse(p.node) != movedTo {
+		t.Fatalf("the device lost its new address after the old reply: %+v", p.node.Status())
+	}
+}
+
 func TestADeviceThatMissedUnlinkedBecauseTheHomeStoppedDropsTheHomeWhenItConnectsAgain(t *testing.T) {
 	t.Parallel()
 	for name, others := range map[string]bool{"the only device": false, "one of two devices": true} {
 		t.Run(name, func(t *testing.T) {
 			p := newPair(t)
 			p.approve(t, p.link(t).Match)
+			eventually(t, "the home has read the device's first report", func() bool { return list(t, p.home).Devices[0].Status != nil })
 			if others {
 				other := newNodeIn(t.TempDir(), Self{CoreID: strings.Repeat("3", 32), Name: "other"})
 				if _, err := other.Link(t.Context(), madeCode(t, p, 1).Join, ""); err != nil {

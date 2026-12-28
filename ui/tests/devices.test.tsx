@@ -24,7 +24,7 @@ import {
 import type { ClientKey } from "../kit/api/config";
 import type { NetworkMethod } from "../kit/api/network";
 import type { Gate } from "../kit/api/packages";
-import { useAsking } from "../kit/attention";
+import { useDeviceSummary } from "../kit/attention";
 import { Toasts } from "../kit/base/toasts";
 import { type CoreEvent, createEventHub } from "../kit/events";
 import { homeLinkStatus } from "../kit/homeLink";
@@ -172,6 +172,7 @@ function world(opts: {
   safeMode?: boolean;
   linkError?: { status: number; code: string; message: string; reason?: string };
   homeAnswers?: Promise<void>;
+  reconnect?: Promise<number>;
   linkOffline?: boolean;
   olderCodes?: boolean;
   codeError?: { status: number; code: string; message: string };
@@ -192,13 +193,12 @@ function world(opts: {
   unlink?: Promise<void>;
 }) {
   Object.defineProperty(globalThis, "location", { configurable: true, value: { hash: opts.hash ?? "" } });
+  const navigate = (_: unknown, __: string, url: string) => {
+    location.hash = url;
+  };
   Object.defineProperty(globalThis, "history", {
     configurable: true,
-    value: {
-      replaceState: (_: unknown, __: string, url: string) => {
-        location.hash = url;
-      },
-    },
+    value: { replaceState: navigate, pushState: navigate },
   });
   const calls: Call[] = [];
   const linkReads: Promise<LinkStatus | undefined>[] = [];
@@ -333,6 +333,8 @@ function world(opts: {
         state.devices = { ...state.devices, requests: [] };
         return reply<T>(204);
       }
+      if (method === "POST" && path.startsWith("/link/reconnect/"))
+        return reply<T>((await opts.reconnect) ?? 202);
       if (method === "POST" && path === "/link") {
         if (opts.homeAnswers) await opts.homeAnswers;
         if (opts.linkOffline) return reply<T>(0);
@@ -486,7 +488,7 @@ for (const signedOut of [false, true]) {
     });
     const Badge = () => {
       const [active, setActive] = useState(true);
-      const count = useAsking(w.api, w.events, active);
+      const { asking: count } = useDeviceSummary(w.api, w.events, active);
       return (
         <button type="button" onClick={() => setActive(false)}>
           {count}
@@ -1848,10 +1850,80 @@ test("a home shows Linking only while it takes requests or a join code is out", 
   expect(m.text()).toContain("LinkingJoin code for one computer");
 });
 
-test("reconnect guidance clears when a device gets back online", async () => {
-  const w = world({ devices: standalone(), link: { ...linked, connection: "offline" } });
+test("Reconnect now asks once for the saved home and waits for link status to show it online", async () => {
+  jest.useFakeTimers();
+  const retry = Promise.withResolvers<number>();
+  const link: LinkStatus = { ...linked, connection: "offline", reconnect_revision: "first" };
+  const w = world({ devices: standalone(), link, reconnect: retry.promise });
+  const m = await w.mount();
+  const reconnect = () => button(m.root, "Reconnect now");
+  const writes = () => w.calls.filter((c) => c.method !== "GET");
+  await w.emit("link.changed");
+  expect(writes()).toEqual([]);
+  await w.type(first(m.root, "input"), JOIN);
+  await w.click(reconnect());
+  expect(reconnect().disabled).toBe(true);
+  expect(m.text()).toContain("Requesting a retry…");
+  await w.click(reconnect());
+  await w.settle(async () => retry.resolve(202));
+  expect(m.text()).toContain("Retry requested");
+  expect(m.text()).toContain("Cannot reach server");
+  expect(first(m.root, "input").value).toBe(JOIN);
+  expect(reconnect().disabled).toBe(true);
+  await w.click(reconnect());
+  expect(writes()).toEqual([{ method: "POST", path: "/link/reconnect/first", body: undefined }]);
+  w.state.link = { ...link, connection: "connecting" };
+  await w.emit("link.changed");
+  expect(m.text()).toContain("Connecting…");
+  await w.settle(async () => {
+    jest.advanceTimersByTime(5000);
+  });
+  expect(reconnect().disabled).toBe(true);
+  w.state.link = link;
+  await w.emit("link.changed");
+  expect(reconnect().disabled).toBe(false);
+  w.state.link = linked;
+  await w.emit("link.changed");
+  expect(m.text()).not.toContain("Reconnect now");
+  expect(m.text()).not.toContain("Cannot reach server");
+});
+
+test("reconnect feedback stays with its link and never falls back to linking or unlinking", async () => {
+  const retry = Promise.withResolvers<number>();
+  const link: LinkStatus = { ...linked, connection: "offline", reconnect_revision: "old" };
+  const w = world({ devices: standalone(), link, reconnect: retry.promise });
+  const m = await w.mount();
+  await w.click(button(m.root, "Reconnect now"));
+  w.state.link = {
+    ...link,
+    reconnect_revision: "new",
+    home: { ...server, name: "studio" },
+  };
+  await w.emit("link.changed");
+  await w.settle(async () => retry.resolve(409));
+  expect(m.text()).toContain("Cannot reach studio");
+  expect(m.text()).not.toContain("The connection changed");
+  expect(button(m.root, "Reconnect now").disabled).toBe(false);
+  await w.click(button(m.root, "Reconnect now"));
+  expect(m.text()).toContain("The connection changed");
+  w.state.link = none;
+  await w.emit("link.changed");
+  expect(m.text()).not.toContain("Reconnect now");
+  expect(m.text()).not.toContain("The connection changed");
+  expect(w.calls.filter((c) => c.method !== "GET").map((c) => c.path)).toEqual([
+    "/link/reconnect/old",
+    "/link/reconnect/new",
+  ]);
+});
+
+test("an older core that supports switching homes shows automatic reconnect guidance only", async () => {
+  const w = world({
+    devices: standalone(),
+    link: { ...linked, connection: "offline", switch_revision: "first" },
+  });
   const m = await w.mount();
   expect(m.text()).toContain("pluxy keeps trying to reconnect");
+  expect(m.text()).not.toContain("Reconnect now");
   w.state.link = linked;
   await w.emit("link.changed");
   expect(nodeOf(m.root, "home").textContent).not.toContain("Offline");
@@ -2279,11 +2351,149 @@ test("a request a computer starts shows on the map at once, and is gone when it 
   expect(nodeOf(m.root, laptop.id).textContent).toContain("1 running");
   expect(dots()).toBe(1);
   expect(nodeOf(m.root, "provider:pluxy/codex").textContent).toContain("1 running");
-  await w.click(nodeOf(m.root, laptop.id));
+  await w.click(button(m.root, "1 running now"));
+  expect(location.hash).toBe(`#/devices/${laptop.id}`);
   expect(pane(m.root).textContent).toContain("gpt-5");
   await w.emit("computers.running", { computer: laptop.id, running: [] });
   expect(nodeOf(m.root, laptop.id).textContent).not.toContain("running");
   expect(pane(m.root).textContent).toContain("Nothing is running");
+});
+
+async function busyLaptop() {
+  jest.useFakeTimers();
+  const remote = { id: "there", started_at: EARLIER, model: "laptop-model", provider: "pluxy/codex" };
+  const local = { ...remote, id: "here", model: "home-model" };
+  const traffic = dayOf(trafficOf());
+  const w = world({ devices: home(laptop), traffic, accounts: [codexAccount] });
+  const m = await w.mount();
+  await w.emit("computers.running", { computer: "", running: [local] });
+  await w.emit("computers.running", { computer: laptop.id, running: [remote] });
+  await w.click(nodeOf(m.root, laptop.id));
+  const activity = () => attr(nodeOf(m.root, laptop.id), "aria-label");
+  const provider = () => nodeOf(m.root, "provider:pluxy/codex").textContent;
+  expect(pane(m.root).textContent).toContain("laptop-model");
+  expect(m.text()).toContain("2 running now");
+  expect(provider()).toContain("2 running");
+  w.state.devices = home({ ...laptop, online: false, since: undefined });
+  await w.emit("devices.changed", {});
+  return { w, m, remote, local, activity, provider };
+}
+
+test("an offline laptop loses its running work but keeps its request history and the home's work", async () => {
+  const { m, activity, provider } = await busyLaptop();
+  expect(activity()).toContain("Offline");
+  expect(activity()).toContain("30 requests");
+  expect(activity()).toContain("0 running now");
+  expect(pane(m.root).textContent).not.toContain("laptop-model");
+  expect(pane(m.root).textContent).toContain("30 requests");
+  expect(m.text()).toContain("1 running now");
+  expect(nodeOf(m.root, "here").textContent).toContain("1 running");
+  expect(provider()).toContain("1 running");
+  expect(provider()).toContain("20 requests");
+});
+
+test("a returning laptop cannot replay the old running list before or after a new report", async () => {
+  const { w, m, remote, local } = await busyLaptop();
+  const fresh = Promise.withResolvers<ComputersTraffic>();
+  w.trafficReads.push(fresh.promise);
+  w.state.devices = home({ ...laptop, since: new Date().toISOString() });
+  await w.emit("devices.changed", {});
+  expect(pane(m.root).textContent).not.toContain("laptop-model");
+  expect(m.text()).toContain("1 running now");
+  fresh.resolve({
+    ...dayOf(),
+    computers: [
+      trafficOf({ computer: "", running: [local], uses: [], requests: 0, hourly: Array(24).fill(0) }),
+      trafficOf({ running: [{ ...remote, id: "another", model: "fresh-model" }] }),
+    ],
+  });
+  await settle();
+  expect(pane(m.root).textContent).not.toContain("laptop-model");
+  expect(pane(m.root).textContent).toContain("fresh-model");
+  expect(m.text()).toContain("2 running now");
+});
+
+test("Devices recounts a burst of queued usage delivered after reconnect without another request", async () => {
+  jest.useFakeTimers();
+  const w = world({ devices: home({ ...laptop, online: false }), traffic: dayOf(trafficOf()) });
+  const m = await w.mount();
+  await w.emit("ready");
+  w.state.devices = home(laptop);
+  await w.emit("devices.changed", {});
+  expect(m.text()).toContain("30 requests since");
+  const reads = w.reads("/devices/traffic");
+  const status = w.reads("/devices");
+  w.trafficReads.push(
+    Promise.resolve(
+      dayOf(
+        trafficOf({
+          requests: 35,
+          hourly: [...Array(23).fill(0), 35],
+          uses: [{ provider: "pluxy/codex", requests: 35 }],
+        }),
+      ),
+    ),
+  );
+  for (let i = 0; i < 5; i++) await w.emit("devices.changed", { usage: true });
+  await w.settle(async () => {
+    jest.advanceTimersByTime(2000);
+  });
+  expect(m.text()).toContain("35 requests since");
+  expect(w.reads("/devices")).toBe(status);
+  expect(w.reads("/devices/traffic")).toBe(reads + 1);
+});
+
+test("queued usage during a slow traffic read waits for it before recounting once", async () => {
+  jest.useFakeTimers();
+  const w = world({ devices: home(laptop), traffic: dayOf(trafficOf()) });
+  const m = await w.mount();
+  await w.emit("ready");
+  const first = w.reads("/devices/traffic");
+  const pending = Promise.withResolvers<ComputersTraffic>();
+  w.trafficReads.push(pending.promise, Promise.resolve(dayOf(trafficOf({ requests: 33 }))));
+  const advance = () =>
+    w.settle(async () => {
+      jest.advanceTimersByTime(2000);
+    });
+  await w.emit("devices.changed", { usage: true });
+  await advance();
+  expect(w.reads("/devices/traffic")).toBe(first + 1);
+  for (let i = 0; i < 3; i++) {
+    await w.emit("devices.changed", { usage: true });
+    await advance();
+  }
+  expect(w.reads("/devices/traffic")).toBe(first + 1);
+  pending.resolve(dayOf(trafficOf({ requests: 31 })));
+  await settle();
+  await advance();
+  expect(w.reads("/devices/traffic")).toBe(first + 2);
+  expect(m.text()).toContain("33 requests since");
+});
+
+test("running requests open a live list when they span computers", async () => {
+  const second = deviceN(2);
+  const w = world({
+    devices: home(laptop, second),
+    traffic: dayOf(trafficOf(), trafficOf({ computer: second.id })),
+  });
+  const m = await w.mount();
+  for (const computer of [laptop.id, second.id])
+    await w.emit("computers.running", {
+      computer,
+      running: [{ id: "r", started_at: EARLIER, provider: "pluxy/codex" }],
+    });
+  await w.click(button(m.root, "2 running now"));
+  expect(location.hash).toBe("#/devices?show=running");
+  const rows = () =>
+    all(m.root, "button")
+      .filter((b) => attr(b, "class") === "dlist-row")
+      .map((r) => attr(r, "data-computer"));
+  expect(rows()).toEqual([second.id, laptop.id]);
+  await w.emit("computers.running", { computer: second.id, running: [] });
+  expect(rows()).toEqual([laptop.id]);
+  await w.emit("computers.running", { computer: laptop.id, running: [] });
+  expect(rows()).toEqual([]);
+  expect(m.text()).toContain("Running now 0");
 });
 
 test("a failed traffic recount cannot bring back a finished request", async () => {
@@ -2392,6 +2602,8 @@ test("opening a computer keeps it in the address, and its details hold the every
   ])
     expect(text).toContain(part);
   expect(all(pane(m.root), "a").map((a) => attr(a, "href"))).toEqual([
+    `#/requests?provider=pluxy%2Fcodex&device=${laptop.id}&since=${encodeURIComponent(EARLIER)}`,
+    `#/requests?provider=pluxy%2Fclaude&device=${laptop.id}&since=${encodeURIComponent(EARLIER)}`,
     `#/requests?device=${laptop.id}`,
     `#/usage?device=${laptop.id}`,
   ]);
@@ -2613,6 +2825,14 @@ test("a provider links to the computer's requests and failures since the start o
     ),
   });
   const m = await w.mount();
+  await w.click(nodeOf(m.root, laptop.id));
+  const fromComputer = requestLinks(m.root).map((a) => attr(a, "href"));
+  expect(fromComputer).toContain(
+    `#/requests?failed=1&provider=pluxy%2Fcodex&device=${laptop.id}&since=${encodeURIComponent(EARLIER)}`,
+  );
+  expect(fromComputer).toContain(
+    `#/requests?provider=pluxy%2Fclaude&device=${laptop.id}&since=${encodeURIComponent(EARLIER)}`,
+  );
   await w.click(nodeOf(m.root, "provider:pluxy/codex"));
   const scope = `provider=pluxy%2Fcodex&device=${laptop.id}&since=${encodeURIComponent(EARLIER)}`;
   expect(requestLinks(m.root).map((a) => [a.textContent, attr(a, "href")])).toEqual([
@@ -2806,7 +3026,8 @@ test("past eight computers the map groups the quiet ones, and a list with filter
   const rows = () => all(m.root, "button").filter((b) => attr(b, "class") === "dlist-row");
   expect(nodes(m.root).length).toBe(8);
   expect(nodeOf(m.root, "more").textContent).toContain("7 more computers");
-  expect(nodeOf(m.root, "more").textContent).toContain("6 online");
+  expect(nodeOf(m.root, "more").textContent).toContain("7 online");
+  expect(nodeOf(m.root, deviceN(5).id).textContent).toContain("Offline");
   expect(nodeOf(m.root, lackingBox.id)).toBeDefined();
   await w.click(nodeOf(m.root, "more"));
   expect(rows().length).toBe(14);
@@ -3635,6 +3856,7 @@ test("reconnecting leaves the previous report readable until a new one confirms 
   w.state.devices = home({ ...d, status: { ...status, reported_at: since } });
   await w.emit("devices.changed");
   expect(pane(m.root).textContent).not.toContain("Before reconnect");
+  expect(m.text()).toContain("Check extension");
   expect(m.text()).toContain("Needs attention 1");
   w.state.devices = home({ ...d, online: false, since: undefined });
   await w.emit("devices.changed");

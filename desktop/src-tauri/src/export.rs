@@ -4,9 +4,11 @@ use std::path::{Path, PathBuf};
 
 pub const MAX_BYTES: usize = 64 << 20;
 const MAX_TRIES: u32 = 1000;
+const MAX_NAME: usize = 200;
 
 pub fn file_name(name: &str) -> String {
-    let replaced: String = name
+    let trim = |c: char| c == '.' || c.is_whitespace();
+    let mut out: String = name
         .chars()
         .map(|c| {
             let special = matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|')
@@ -19,20 +21,22 @@ pub fn file_name(name: &str) -> String {
                 c
             }
         })
+        .skip_while(|&c| trim(c))
+        .take(MAX_NAME)
         .collect();
-    let mut out = replaced
-        .trim_start_matches(|c: char| c == '.' || c.is_whitespace())
-        .trim_end_matches(|c: char| c == '.' || c.is_whitespace())
-        .to_string();
-    while out.len() > 200 {
-        out.pop();
-    }
+    let shorten = |s: &mut String| {
+        while s.len() > MAX_NAME {
+            s.pop();
+        }
+        s.truncate(s.trim_end_matches(trim).len());
+    };
+    shorten(&mut out);
     if out.is_empty() {
         return "file".into();
     }
-    let device = crate::windows_names::windows_device(&out);
-    if device {
+    if crate::windows_names::windows_device(&out) {
         out.insert(0, '_');
+        shorten(&mut out);
     }
     out
 }
@@ -104,6 +108,18 @@ mod tests {
         assert_eq!(file_name("com0.txt"), "com0.txt");
         assert_eq!(file_name("common.json"), "common.json");
         assert!(file_name(&"x".repeat(500)).len() <= 200);
+    }
+
+    #[test]
+    fn shortening_a_name_does_not_leave_a_trailing_dot_or_space() {
+        let stem = "x".repeat(199);
+        for suffix in [".json", " report"] {
+            assert_eq!(file_name(&format!("{stem}{suffix}")), stem);
+        }
+        let stem = "é".repeat(98);
+        assert_eq!(file_name(&format!("{stem}. .界")), stem);
+        let stem = format!("NUL.{}", "x".repeat(194));
+        assert_eq!(file_name(&format!("{stem}.ax")), format!("_{stem}"));
     }
 
     #[test]

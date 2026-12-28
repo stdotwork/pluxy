@@ -72,6 +72,28 @@ func TestScanSignInsOnMacSeesClaudeCodeSignedInWithoutItsFile(t *testing.T) {
 	}
 }
 
+func TestScanSignInsHidesAParkedFileOnlyWithinTheLimit(t *testing.T) {
+	home := t.TempDir()
+	path := filepath.Join(home, ".codex", "auth.json")
+	const parked = `{"auth_mode":"apikey","tokens":{}}`
+	data := parked + strings.Repeat(" ", signInFileMax-len(parked))
+	writeTestFile(t, path, data)
+	if got := scanSignIns(home); len(got) != 0 {
+		t.Errorf("scan listed a parked file at the limit: %+v", got)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeTestFile(t, path, data+" ")
+	if signInFileParked(path, info.Size()) {
+		t.Error("treated a file that grew past the limit as parked")
+	}
+	if got := scanSignIns(home); len(got) != 1 || got[0].From != "codex" || !got[0].Movable {
+		t.Errorf("scan of an oversized file = %+v, want Codex listed as movable", got)
+	}
+}
+
 func TestScanSignInsOnMacFollowsALinkedClaudeConfig(t *testing.T) {
 	home := t.TempDir()
 	target := filepath.Join(t.TempDir(), "claude.json")

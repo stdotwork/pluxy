@@ -2,7 +2,7 @@ use crate::config::{self, Doc};
 use crate::{config_folder, config_in, Var};
 use pluxy_program::Error;
 use pluxy_setup::{apply_agent_tools, clear_agent_tools, require_folder, AgentTools};
-use pluxy_transactions::{merge_lists, Merge, Pin, Vault};
+use pluxy_transactions::{jsonc, merge_lists, Merge, Pin, Vault};
 use serde_json::{json, Map, Value};
 use std::path::PathBuf;
 
@@ -126,24 +126,14 @@ impl Merge for Lists {
         applied: Option<&[u8]>,
         current: Option<&[u8]>,
     ) -> Result<Option<Vec<u8>>, Error> {
-        let doc = current.map(|c| config::parse(Some(c))).transpose()?;
-        if current == applied {
-            return Ok(original.map(<[u8]>::to_vec));
-        }
-        let Some(doc) = doc else {
-            return Ok(None);
-        };
-        let value = |b: Option<&[u8]>| -> Result<Option<Value>, Error> {
-            b.map(|b| config::parse(Some(b)).map(|d| Value::Object(d.value)))
-                .transpose()
-        };
-        let (o, a) = (value(original)?, value(applied)?);
-        let c = Value::Object(doc.value.clone());
-        match merge_lists(o.as_ref(), a.as_ref(), Some(&c)) {
-            None => Ok(None),
-            Some(Value::Object(want)) => Ok(Some(doc.edit(&want))),
-            Some(_) => Err(Error::internal("the merged config is not an object")),
-        }
+        jsonc::merge(
+            config::parse,
+            merge_lists,
+            "the merged config is not an object",
+            original,
+            applied,
+            current,
+        )
     }
 }
 

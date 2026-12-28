@@ -80,10 +80,15 @@ const KEPT_TOGETHER = [
 ] as const;
 
 function renewed(have: Model | undefined, found: Model): Model {
-  if (!have) return found;
+  if (!have) return { ...found, edited: [] };
   const kept = KEPT_TOGETHER.filter((fields) => !have.edited || fields.some((f) => have.edited?.includes(f)));
   const own = Object.fromEntries(kept.flat().map((f) => [f, have[f]]));
-  return { ...found, ...own, ...(have.system_prompt ? { system_prompt: have.system_prompt } : {}) };
+  return {
+    ...found,
+    ...own,
+    edited: have.edited,
+    ...(have.system_prompt ? { system_prompt: have.system_prompt } : {}),
+  };
 }
 
 export function withAccountModels(form: Form, found: readonly Model[], account: readonly CodexModel[]): Form {
@@ -104,7 +109,7 @@ export const connectInput = (form: Form, createFolder?: unknown) => ({
   model: form.model.trim(),
   approval_model: form.approval,
   agents: form.agents,
-  models: form.models.map(({ system_prompt_chars: _, system_prompt, ...m }) => ({
+  models: form.models.map(({ edited: _edited, system_prompt_chars: _, system_prompt, ...m }) => ({
     ...m,
     ...(system_prompt?.trim() ? { system_prompt: system_prompt.trim() } : {}),
   })),

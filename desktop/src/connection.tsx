@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState } from "preact/hooks";
 import { Info, StateChip } from "../../ui/kit/base";
 import { Button as Control } from "../../ui/kit/base/button";
 import { Icon } from "../../ui/kit/icons";
-import { strings } from "../../ui/kit/strings";
+import { rich, strings } from "../../ui/kit/strings";
 import { Button, Notice, PageHead, useCopy, useKit } from "../../ui/kit/ui";
 import { ConnectForm } from "./connectForm";
 import {
@@ -12,6 +12,7 @@ import {
   needsSeparateProgram,
   noAnswer,
   PANE,
+  type Pane,
   paneOf,
   plainError,
   stateHeading,
@@ -170,6 +171,16 @@ export function useConnectionActions(props: { connection: Connection; onChange: 
   return { busy, asked, problem, run, label };
 }
 
+export function paneLines(pane: Pane, className?: string) {
+  return pane.lines.map((line) => (
+    <p key={line} class={className}>
+      {line === PANE.missingWithProgram && pane.mono
+        ? rich(line, { path: <code class="mono">{pane.mono}</code> })
+        : line}
+    </p>
+  ));
+}
+
 function Now(props: { connection: Connection; onChange: (c: Connection) => void }) {
   const c = props.connection;
   const { host } = useKit();
@@ -219,15 +230,7 @@ function Now(props: { connection: Connection; onChange: (c: Connection) => void 
             </div>
           )}
         </div>
-        {!!pane?.lines.length && (
-          <div class="where-notes">
-            {pane.lines.map((line) => (
-              <p key={line} class="where-line">
-                {line}
-              </p>
-            ))}
-          </div>
-        )}
+        {!!pane?.lines.length && <div class="where-notes">{paneLines(pane, "where-line")}</div>}
         {pane?.details && (
           <details class="where-details">
             <summary>{t("details")}</summary>

@@ -38,6 +38,7 @@ import {
 import type { Windows } from "../kit/parts/hooks";
 import { expireWindows, forgetWindows } from "../kit/parts/hooks";
 import { accountStatus } from "../kit/parts/status";
+import { createRefreshHub, RefreshContext } from "../kit/refresh";
 import { clockText, formatTime } from "../kit/time";
 import { type Kit, KitContext } from "../kit/ui";
 import { all, button, type FakeNode, mountIn, restoreDom, settle } from "./fakeDom";
@@ -435,6 +436,7 @@ beforeEach(() => {
 
 afterEach(() => {
   restoreDom();
+  if (jest.isFakeTimers()) jest.useRealTimers();
   forgetWindows();
   for (const [name, had] of [
     ["location", hadLocation],
@@ -488,10 +490,15 @@ const asked = {
 const noEvents = ok({ events: [], next: 0, more: false, lost: false });
 
 interface Round {
-  accounts: Reply<unknown>;
+  accounts: Reply<unknown> | Promise<Reply<unknown>>;
   status: Reply<unknown>;
   usage: Reply<unknown> | Promise<Reply<unknown>>;
   events: Reply<unknown> | Promise<Reply<unknown>>;
+}
+
+async function advance(ms: number) {
+  await act(async () => void jest.advanceTimersByTime(ms));
+  await settle();
 }
 
 async function mount(
@@ -503,6 +510,7 @@ async function mount(
     patch?: Reply<unknown>;
     slot?: Reply<unknown>;
     quota?: Reply<unknown>;
+    outages?: () => Reply<unknown> | Promise<Reply<unknown>>;
     packages?: unknown[];
     unauthorized?: () => void;
     settings?: () => Reply<unknown>;
@@ -522,6 +530,7 @@ async function mount(
       if (method === "GET" && path === "/accounts") round++;
       const now = rounds[Math.min(round, rounds.length - 1)];
       if (method === "GET" && path === "/accounts") return now?.accounts ?? hiccup;
+      if (path === "/outages") return once.outages?.() ?? ok({ outages: [] });
       if (method === "GET" && path === "/status") return now?.status ?? hiccup;
       if (method === "GET" && path.startsWith("/usage/events")) return now?.events ?? hiccup;
       if (method === "GET" && path.startsWith("/usage")) return now?.usage ?? hiccup;
@@ -596,14 +605,18 @@ async function mount(
     extensionsChanged: () => {},
     events: createEventHub(host),
   } as unknown as Kit;
+  const hub = createRefreshHub();
   const page = await mountIn(
     <KitContext.Provider value={kit}>
-      <HomePage />
+      <RefreshContext.Provider value={hub}>
+        <HomePage />
+      </RefreshContext.Provider>
     </KitContext.Provider>,
   );
   await settle();
   return {
     ...page,
+    hub,
     calls,
     prefs,
     emit: async (event: Omit<CoreEvent, "id" | "at">) => {
@@ -1002,7 +1015,7 @@ describe("the page", () => {
   test("a slow usage summary holds back neither the accounts nor the requests", async () => {
     const usage = Promise.withResolvers<Reply<unknown>>();
     const page = await mount([{ ...good, usage: usage.promise, events: eventsOf(request(9)) }]);
-    expect(parts(page.root, "home-provider")[0]?.textContent).toContain("2 ready");
+    expect(parts(page.root, "home-provider")[0]?.textContent).toContain("Claude2 ready");
     expect(requestsOf(page.root)).toContain("opus");
     expect(figure(page.root, "requests")).toBeUndefined();
     await act(async () => {
@@ -1023,22 +1036,16 @@ describe("the page", () => {
         { ...good, usage: summary(9) },
       ]);
       const requests = () => figure(page.root, "requests")?.[0];
-      const pass = async (ms: number) => {
-        await act(async () => {
-          jest.advanceTimersByTime(ms);
-        });
-        await settle();
-      };
-      await pass(READ_MS);
+      await advance(READ_MS);
       expect(requests()).toBeUndefined();
-      await pass(HOME_POLL_MS - READ_MS);
+      await advance(HOME_POLL_MS - READ_MS);
       expect(requests()).toBe("5");
       await act(async () => {
         usage.resolve(summary(1));
       });
       await settle();
       expect(requests()).toBe("5");
-      await pass(HOME_POLL_MS);
+      await advance(HOME_POLL_MS);
       expect(requests()).toBe("9");
     } finally {
       jest.useRealTimers();
@@ -1489,18 +1496,13 @@ describe("the page", () => {
       const round = { ...good, usage: summary(4, 1), events: eventsOf(request(4)) };
       const page = await mount([round]);
       const calls = (path: string) => page.calls.filter((c) => c.startsWith(`GET /${path}`)).length;
-      const advance = async (ms: number) => {
-        await act(async () => {
-          jest.advanceTimersByTime(ms);
-        });
-        await settle();
-      };
       await page.emit({ type: "ready" });
-      const traffic = calls("devices/traffic");
+      expect(calls("status")).toBe(2);
+      page.calls.length = 0;
       await page.emit({ type: "devices.changed", data: {} });
       await advance(COUNTS_AFTER_MS);
-      expect(calls("usage?")).toBe(2);
-      expect(calls("usage/events")).toBe(1);
+      expect(calls("usage?")).toBe(0);
+      expect(calls("usage/events")).toBe(0);
       round.usage = summary(7, 2);
       round.events = eventsOf(request(7, { device: desk.id, device_name: desk.name }));
       for (let i = 0; i < 5; i++) await page.emit({ type: "devices.changed", data: { usage: true } });
@@ -1508,24 +1510,74 @@ describe("the page", () => {
       expect(figure(page.root, "requests")?.[0]).toBe("7");
       expect(figure(page.root, "failed")?.[0]).toBe("2");
       expect(requestRows(page.root)[0]?.[1]).toBe("#/requests?trace=r7");
-      expect(calls("devices/traffic")).toBe(traffic + 1);
-      expect(calls("usage?")).toBe(4);
-      expect(calls("usage/events")).toBe(2);
-      expect(calls("status")).toBe(1);
+      expect(calls("devices/traffic")).toBe(1);
+      expect(calls("usage?")).toBe(2);
+      expect(calls("usage/events")).toBe(1);
+      expect(calls("status")).toBe(0);
       await page.emit({ type: "request.finished", data: request(8) });
       await page.emit({ type: "devices.changed", data: { usage: true } });
       round.usage = summary(9, 2);
       round.events = eventsOf(request(9, { device: desk.id, device_name: desk.name }), request(8));
       await advance(2_000);
-      expect(calls("usage?")).toBe(4);
+      expect(calls("usage?")).toBe(2);
       await advance(COUNTS_AFTER_MS);
-      expect(calls("usage?")).toBe(6);
-      expect(calls("usage/events")).toBe(3);
+      expect(calls("usage?")).toBe(4);
+      expect(calls("usage/events")).toBe(2);
       expect(figure(page.root, "requests")?.[0]).toBe("9");
       expect(requestRows(page.root)[0]?.[1]).toBe("#/requests?trace=r9");
     } finally {
       jest.useRealTimers();
     }
+  });
+
+  test("an ongoing outage updates during continuous failures and clears on recovery", async () => {
+    jest.useFakeTimers();
+    const since = new Date().toISOString();
+    const outage = (failed_requests: number) =>
+      ok({
+        outages: [
+          {
+            provider: claude,
+            since,
+            last_failed: since,
+            next_try: since,
+            accounts: ["work-1"],
+            failed_requests,
+            others_work: true,
+          },
+        ],
+      });
+    const first = Promise.withResolvers<Reply<unknown>>();
+    let reply: Reply<unknown> | Promise<Reply<unknown>> = first.promise;
+    const page = await mount([good], { outages: () => reply });
+    const line = () => parts(page.root, "home-outage")[0]?.textContent;
+    const reads = () => page.calls.filter((c) => c === "GET /outages").length;
+    await page.emit({ type: "request.finished", data: request(2, { failed: true, status: 503 }) });
+    reply = outage(2);
+    first.resolve(outage(1));
+    await settle();
+    await advance(QUOTA_AFTER_MS);
+    expect(line()).toContain("2 requests failed");
+    const slow = Promise.withResolvers<Reply<unknown>>();
+    reply = slow.promise;
+    for (let i = 3; i <= 14; i++) {
+      await page.emit({ type: "request.finished", data: request(i, { failed: true, status: 503 }) });
+      await advance(250);
+    }
+    expect(reads()).toBe(3);
+    reply = outage(14);
+    slow.resolve(outage(6));
+    await settle();
+    expect(line()).toContain("14 requests failed");
+    expect(reads()).toBe(4);
+    await page.emit({ type: "request.finished", data: request(15) });
+    reply = ok({ outages: [] });
+    await page.emit({ type: "outage.changed", data: { over: true, answered: true, provider: claude } });
+    await advance(0);
+    expect(line()).toBeUndefined();
+    await page.emit({ type: "request.finished", data: request(16) });
+    await advance(QUOTA_AFTER_MS);
+    expect(reads()).toBe(5);
   });
 
   test("a tool failing now is named above the accounts, and its next answer clears it without a reload", async () => {
@@ -1662,7 +1714,7 @@ describe("an account that is out", () => {
       await new Promise((r) => setTimeout(r, EVENT_SETTLE_MS + 20));
     });
     await settle();
-    expect(row().textContent).toContain("2 ready");
+    expect(row().textContent).toContain("Claude2 ready");
     expect(page.calls.filter((c) => c === "GET /accounts")).toHaveLength(2);
   });
 
@@ -1699,6 +1751,96 @@ describe("an account that is out", () => {
     const page = await mount([good]);
     const row = parts(page.root, "home-provider")[0] as FakeNode;
     expect(attr(row, "href")).toBe(`#/accounts?provider=${encodeURIComponent(claude)}`);
+  });
+
+  test("slow accounts appear during continuous quota changes, then catch up once", async () => {
+    jest.useFakeTimers();
+    const first = Promise.withResolvers<Reply<unknown>>();
+    const next = Promise.withResolvers<Reply<unknown>>();
+    const page = await mount([
+      { ...good, accounts: first.promise },
+      { ...good, accounts: next.promise },
+    ]);
+    const row = () => parts(page.root, "home-provider")[0]?.textContent;
+    const reads = () => page.calls.filter((c) => c === "GET /accounts").length;
+    for (let i = 0; i < 3; i++) {
+      await page.emit({ type: "quota.updated", data: {} });
+      await advance(QUOTA_AFTER_MS);
+    }
+    expect(page.text()).toContain("Checking pluxy…");
+    expect(reads()).toBe(1);
+    first.resolve(outRound().accounts);
+    await settle();
+    expect(row()).toContain("1 of 2 ready");
+    expect(reads()).toBe(2);
+    next.resolve(backRound().accounts);
+    await advance(QUOTA_AFTER_MS);
+    expect(row()).toContain("Claude2 ready");
+    expect(reads()).toBe(2);
+  });
+
+  test("Refresh waits for a fresh account list, reports failure and catches up after lost events", async () => {
+    jest.useFakeTimers();
+    const slow = Promise.withResolvers<Reply<unknown>>();
+    const page = await mount(
+      [outRound(), { ...good, accounts: slow.promise }, { ...good, accounts: hiccup }, backRound()],
+      { settings: () => ok({}), packages: [], keys: [], traffic: { computers: [] } },
+    );
+    await page.emit({ type: "quota.updated", data: {} });
+    await advance(QUOTA_AFTER_MS);
+    await page.emit({ type: "quota.updated", data: {} });
+    await act(async () => void page.hub.refresh());
+    await advance(QUOTA_AFTER_MS);
+    expect(page.hub.state()).toMatchObject({ phase: "running" });
+    slow.resolve(outRound().accounts);
+    await settle();
+    expect(page.hub.state()).toMatchObject({
+      phase: "failed",
+      unread: [{ what: "accounts" }],
+    });
+    expect(parts(page.root, "home-provider")[0]?.textContent).toContain("1 of 2 ready");
+    await page.emit({ type: "quota.updated", lost: 1 });
+    await advance(QUOTA_AFTER_MS);
+    expect(parts(page.root, "home-provider")[0]?.textContent).toContain("Claude2 ready");
+    expect(page.calls.filter((c) => c === "GET /accounts")).toHaveLength(4);
+    expect(page.hub.state()).toMatchObject({ phase: "idle", unread: [] });
+  });
+
+  test("returning to Overview catches up on quota changes missed in a hidden tab", async () => {
+    jest.useFakeTimers();
+    const page = await mount([outRound(), backRound()]);
+    page.document.visibilityState = "hidden";
+    page.document.dispatch("visibilitychange");
+    await page.emit({ type: "quota.updated", data: {} });
+    await advance(QUOTA_AFTER_MS);
+    expect(page.calls.filter((c) => c === "GET /accounts")).toHaveLength(1);
+    page.document.visibilityState = "visible";
+    page.document.dispatch("visibilitychange");
+    await settle();
+    expect(parts(page.root, "home-provider")[0]?.textContent).toContain("Claude2 ready");
+    page.document.visibilityState = "hidden";
+    page.document.dispatch("visibilitychange");
+    await page.emit({ type: "quota.updated", data: {} });
+    await advance(HOME_POLL_MS);
+    page.document.visibilityState = "visible";
+    page.document.dispatch("visibilitychange");
+    await settle();
+    expect(page.calls.filter((c) => c === "GET /accounts")).toHaveLength(3);
+  });
+
+  test("leaving Overview drops queued reads even when the previous reply arrives late", async () => {
+    jest.useFakeTimers();
+    const slow = Promise.withResolvers<Reply<unknown>>();
+    const page = await mount([{ ...good, accounts: slow.promise }]);
+    await page.emit({ type: "quota.updated", data: {} });
+    await advance(QUOTA_AFTER_MS);
+    await page.emit({ type: "outage.changed", data: {} });
+    await page.unmount();
+    const calls = page.calls.length;
+    slow.resolve(good.accounts);
+    await advance(HOME_POLL_MS);
+    expect(page.calls).toHaveLength(calls);
+    expect(page.calls.filter((c) => c === "GET /accounts")).toHaveLength(1);
   });
 
   test("a new quota reading reads the accounts again, and a finished request the week's counts, each once a burst", async () => {

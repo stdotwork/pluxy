@@ -87,6 +87,8 @@ function world(
       calls.push(call);
       const given = init.reply?.(call);
       if (given) return given;
+      if (method === "GET" && path === "/devices") return sharing([]);
+      if (method === "GET" && path === "/link") return local;
       if (method === "GET" && path === "/login-methods")
         return (methods.length > 1 ? methods.shift() : methods[0]) as Reply<unknown>;
       if (method === "GET" && path === "/accounts") return ok({ accounts: init.accounts ?? [] });
@@ -202,6 +204,103 @@ const advance = async (ms: number) => {
   });
   await settle();
 };
+
+const computer = (name: string, limited_to?: string[]) => ({
+  id: name,
+  name,
+  match: "amber-otter-maple",
+  linked_at: "2026-12-01T12:00:00Z",
+  online: name !== "Travel",
+  limited_to,
+});
+const computers = [computer("Studio"), computer("Travel"), computer("Desk", ["work"]), computer("Lab", [])];
+const sharing = (devices = computers) =>
+  ok({ devices, accounts: [], requests: [], linking: { open: false }, addresses: [], reachable: false });
+const local = ok({ state: "none", core_id: "abc", name: "Home" });
+
+test("before choosing a method and entering a key, sharing names only computers set to receive new accounts", async () => {
+  const pending = deferred<Reply<unknown>>();
+  const w = world({ reply: (c) => (c.path === "/devices" ? pending.promise : undefined) });
+  const page = await w.mount(<AddAccountPage />);
+  expect(page.text()).toContain("Checking account sharing");
+  expect(choosingService(page.root)).toBe(false);
+  await click(must(labelled(page.root, "Continue without checking"), "continue while checking"));
+  expect(choosingService(page.root)).toBe(true);
+  expect(page.text()).toContain("Checking account sharing");
+  pending.resolve(sharing());
+  await settle();
+  const check = () => {
+    expect(page.text()).toContain("2 of 4 linked computers");
+    expect(page.text()).toContain("Studio");
+    expect(page.text()).toContain("Travel");
+    expect(page.text()).not.toContain("Desk");
+    expect(page.text()).not.toContain("Lab");
+    const manage = must(
+      all(page.root, "a").find((a) => a.textContent === "Manage sharing"),
+      "manage",
+    );
+    expect(attr(manage, "href")).toBe("#/devices?view=list");
+  };
+  check();
+  await click(must(tile(page.root, "Claude"), "Claude"));
+  check();
+  await click(start(page.root, "API key"));
+  check();
+  expect(field(page.root, "API key")).toBeDefined();
+  expect(w.changes()).toEqual([]);
+  await page.unmount();
+});
+
+test("sharing updates in place and discards stale names when the settings cannot be checked", async () => {
+  jest.useFakeTimers();
+  let reply: Reply<unknown> | Promise<Reply<unknown>> = sharing();
+  const w = world({ reply: (c) => (c.path === "/devices" ? reply : undefined) });
+  const page = await w.mount(<AddAccountPage />);
+  await begin(page.root, "API key");
+  const input = field(page.root, "API key");
+  expect(page.text()).toContain("Travel");
+  const pending = deferred<Reply<unknown>>();
+  reply = pending.promise;
+  await advance(5000);
+  expect(page.text()).not.toContain("Travel");
+  expect(page.text()).toContain("Checking account sharing");
+  expect(field(page.root, "API key")).toBe(input);
+  pending.resolve(failure(503, "offline", "unreachable"));
+  await settle();
+  expect(page.text()).not.toContain("Travel");
+  expect(page.text()).toContain("Could not check account sharing.");
+  reply = sharing([computer("Desk", [])]);
+  await click(must(labelled(page.root, "Try again"), "retry sharing"));
+  expect(page.text()).toContain("No linked computer is set to receive new accounts.");
+  expect(field(page.root, "API key")).toBe(input);
+  expect(w.changes()).toEqual([]);
+  await page.unmount();
+});
+
+test("private mode keeps the sharing count without naming computers", async () => {
+  const w = world({ privacy: true, reply: (c) => (c.path === "/devices" ? sharing() : undefined) });
+  const page = await w.mount(<AddAccountPage />);
+  expect(page.text()).toContain("2 of 4 linked computers");
+  for (const d of computers) expect(page.text()).not.toContain(d.name);
+  await page.unmount();
+});
+
+test("a standalone computer has no sharing notice and a linked one defers to its home", async () => {
+  const page = await world().mount(<AddAccountPage />);
+  expect(withAttr(page.root, "data-part", "sharing-preview")).toHaveLength(0);
+  await page.unmount();
+  const w = world({
+    reply: (c) => {
+      if (c.path === "/devices") return sharing();
+      if (c.path === "/link")
+        return ok({ state: "linked", core_id: "abc", name: "This computer", home: { name: "Home" } });
+    },
+  });
+  const linked = await w.mount(<AddAccountPage />);
+  expect(linked.text()).toContain("your home");
+  expect(linked.text()).not.toContain("Travel");
+  await linked.unmount();
+});
 
 test("a provider is named as AccountRow names it, never by its package ID, and given providers show alone, in order", () => {
   const all3 = groupMethods(EXTENSIONS);

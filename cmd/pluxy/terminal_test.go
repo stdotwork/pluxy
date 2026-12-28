@@ -146,6 +146,43 @@ func TestAccountsAnswerToTheirNames(t *testing.T) {
 	}
 }
 
+func TestUseRanksOnlyAccountsThatTakeRequests(t *testing.T) {
+	f := newPeopleCore(t,
+		person("retired", "Retired", "gemini", func(a *management.Account) { a.Disabled, a.Priority = true, 20 }),
+		person("office", "Office", "gemini", func(a *management.Account) { a.Priority = 10 }),
+		person("research", "Research", "gemini", func(a *management.Account) { a.Priority = 10 }),
+		person("check", "Check only", "gemini", func(a *management.Account) { a.QuotaOnly, a.Priority = true, 5 }),
+		person("home", "Home", "gemini"),
+		person("production", "Production", "gemini", func(a *management.Account) { a.Kind = "service_account" }),
+		person("team", "Team", "custom", func(a *management.Account) { a.Kind = "enterprise_login" }),
+		person("personal", "Personal", "gemini", func(a *management.Account) { a.Kind = "api_key" }))
+	out, errOut, code := f.run("use")
+	if code != exitOK || errOut != "" {
+		t.Fatalf("use: exit %d, %s%s", code, out, errOut)
+	}
+	said := strings.Join(strings.Fields(out), " ")
+	mustContain(t, "use", said, "Gemini subscriptions Retired", "1 Office", "1 Research", "2 Home",
+		"Gemini service accounts 1 Production", "Gemini API keys 1 Personal", "enterprise login 1 Team")
+}
+
+func TestUseDistinguishesLongAccountNames(t *testing.T) {
+	const prefix = "Melbourne and Tokyo engineering 日本開発チーム データサイエンス 機械学習 研究環境 "
+	f := newPeopleCore(t, person("office", prefix+"開発本部", "claude"), person("research", prefix+"技術本部", "claude"))
+	for _, width := range []int{60, 80} {
+		onTerminal(t, width)
+		out, errOut, code := f.run("use")
+		if code != exitOK || errOut != "" {
+			t.Fatalf("use: exit %d, %s%s", code, out, errOut)
+		}
+		mustContain(t, "use", out, "開発本部", "技術本部")
+		for _, row := range strings.Split(out, "\n") {
+			if textWidth(row) > width {
+				t.Errorf("at %d columns: %q is too wide", width, row)
+			}
+		}
+	}
+}
+
 func TestUsePutsAnAccountFirst(t *testing.T) {
 	f := newPeopleCore(t,
 		person("a", "Work", "claude", func(a *management.Account) { a.Priority = 20 }),

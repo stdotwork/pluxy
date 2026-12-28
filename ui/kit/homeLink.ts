@@ -73,12 +73,7 @@ export function homeLinkStatus(
 
 const POLL_MS = 15_000;
 
-export function useHomeLink(
-  host: Host,
-  events: EventHub,
-  signedIn: boolean,
-  hidden: boolean,
-): CoreStatus | undefined {
+export function useHomeLink(host: Host, events: EventHub, signedIn: boolean): LinkStatus | undefined {
   const [link, setLink] = useState<LinkStatus>();
   const [following, setFollowing] = useState(false);
   const asked = useRef(0);
@@ -97,5 +92,5 @@ export function useHomeLink(
     return events.subscribe([LINK_CHANGED], () => void read(), setFollowing);
   }, [signedIn, events, read]);
   usePoll(read, POLL_MS, signedIn && !following);
-  return homeLinkStatus(link, privacyMasks(hidden));
+  return link;
 }

@@ -191,31 +191,37 @@ func printUseOrder(x *invocation, accounts []management.Account) {
 	names := namedAccounts(accounts)
 	s := x.screen()
 	rows := [][]line{}
-	place, group := 0, ""
-	for i, a := range accounts {
+	place, priority, group := 0, 0, ""
+	for _, a := range accounts {
 		if g := a.Extension + " " + a.Kind; g != group {
 			group, place = g, 0
 			rows = append(rows, []line{{swatch(slotOf("provider", a.Extension), "● "), {text: providerTitle(a.Extension), tone: strong}, {text: "  " + groupWords(a), tone: quiet}}})
 		}
-		if place == 0 || accounts[i-1].Priority != a.Priority {
-			place++
+		var order line
+		if !a.Disabled && !a.QuotaOnly {
+			if place == 0 || priority != a.Priority {
+				place++
+				priority = a.Priority
+			}
+			order = toned(quiet, "  "+strconv.Itoa(place))
 		}
 		t, state := accountState(a, now)
-		order := toned(quiet, "  "+strconv.Itoa(place))
-		if a.Disabled || a.QuotaOnly {
-			order = text("")
-		}
 		rows = append(rows, []line{order, text(shownName(a)), toned(t, state), toned(quiet, "pluxy use "+quoteArg(handle(names, a.ID)))})
 	}
-	x.grid([]column{{}, {min: 10}, {}, {drop: 1}}, rows)
+	x.grid([]column{{}, {min: 10, wraps: true}, {}, {drop: 1}}, rows)
 	x.printf("%s\n", s.render(toned(quiet, "Accounts with the same number share the requests.")))
 }
 
 func groupWords(a management.Account) string {
-	if a.Kind == "api_key" {
+	switch a.Kind {
+	case "api_key":
 		return "API keys"
+	case "oauth":
+		return "subscriptions"
+	case "service_account":
+		return "service accounts"
 	}
-	return "subscriptions"
+	return strings.ReplaceAll(cmp.Or(a.Kind, "accounts"), "_", " ")
 }
 
 func runRefresh(x *invocation) error {

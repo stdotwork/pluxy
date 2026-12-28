@@ -136,6 +136,8 @@ type Node struct {
 	usageAhead     atomic.Int64
 	ended          *management.LinkEnded
 	cancelConn     context.CancelFunc
+	cancelSearch   context.CancelCauseFunc
+	tryFirst       string
 	onHome         func(home string)
 	onLeases       func(home string, accounts []json.RawMessage, keep []string)
 	online         *peer
@@ -772,6 +774,8 @@ func (n *Node) dropLocked(l *homeLink, ended management.LinkEnded) error {
 		n.cancelConn = nil
 	}
 	n.link, n.connection, n.lastErr, n.homeVer, n.trouble = nil, "", "", "", nil
+	n.cancelSearch = nil
+	n.tryFirst = ""
 	n.clockAhead = 0
 	n.usageAhead.Store(0)
 	n.online = nil
@@ -857,9 +861,11 @@ func (n *Node) run(ctx context.Context, l *homeLink) {
 		if ctx.Err() != nil {
 			return
 		}
+		if err == errAddressChanged {
+			continue
+		}
 		var gone *goneError
 		if errors.As(err, &gone) {
-			_ = n.drop(l, management.LinkEnded{Why: management.EndedUnlinkedByHome, Message: gone.why, MovedTo: gone.movedTo})
 			return
 		}
 		if online {
@@ -896,17 +902,42 @@ func (n *Node) run(ctx context.Context, l *homeLink) {
 }
 
 var errHomeSilent = errors.New("your home did not answer when this pluxy checked the connection")
+var errAddressChanged = errors.New("your home has a new address")
 
 type goneError struct{ why, movedTo string }
 
 func (e *goneError) Error() string { return e.why }
 
 func (n *Node) session(ctx context.Context, l *homeLink) (bool, error) {
+	dial, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	var first string
+	n.mu.Lock()
+	if n.link == l {
+		n.cancelSearch = cancel
+		first, n.tryFirst = n.tryFirst, ""
+	}
+	n.mu.Unlock()
+	online, err := n.tryHome(dial, l, first)
+	var gone *goneError
+	if errors.As(err, &gone) {
+		n.mu.Lock()
+		defer n.mu.Unlock()
+		if cause := context.Cause(dial); cause != nil {
+			return false, cause
+		}
+		_ = n.dropLocked(l, management.LinkEnded{Why: management.EndedUnlinkedByHome, Message: gone.why, MovedTo: gone.movedTo})
+	}
+	return online, err
+}
+
+func (n *Node) tryHome(ctx context.Context, l *homeLink, first string) (bool, error) {
 	s := n.search(ctx, l.HomeID, n.waysHome(l))
 	defer s.stop()
-	for r := s.next(); r != nil; r = s.next() {
+	for r := s.nextPreferring(first); r != nil; r = s.next() {
 		ws, hello, err := n.greet(ctx, l, r)
 		if gone := (*goneError)(nil); errors.As(err, &gone) {
+			r.close()
 			return false, err
 		}
 		if err != nil {
@@ -915,13 +946,18 @@ func (n *Node) session(ctx context.Context, l *homeLink) (bool, error) {
 			continue
 		}
 		s.stop()
-		n.noteTried(l, s.errs)
+		if err := n.finishSearch(ctx, l, s.errs); err != nil {
+			_ = ws.CloseNow()
+			return false, err
+		}
 		return true, n.stay(ctx, l, r, ws, hello)
 	}
 	for address, err := range s.errs {
 		s.errs[address] = connectError(err)
 	}
-	n.noteTried(l, s.errs)
+	if err := n.finishSearch(ctx, l, s.errs); err != nil {
+		return false, err
+	}
 	return false, s.failed(n.lastAddress(l))
 }
 

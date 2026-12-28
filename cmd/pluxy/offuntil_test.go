@@ -35,3 +35,27 @@ func TestFullestResetTakesTheLimitWithLeastLeft(t *testing.T) {
 		t.Error("no limits have a reset")
 	}
 }
+
+func TestFullestResetComparesAmountsBeforeRounding(t *testing.T) {
+	now := time.Unix(1000, 0)
+	daily := protocol.QuotaLimit{ID: "daily", Remaining: new(0.0), Limit: new(100.0), ResetsAt: 3000}
+	weekly := protocol.QuotaLimit{ID: "weekly", UsedPercent: new(95.0), ResetsAt: 4000}
+	hourly := protocol.QuotaLimit{ID: "hourly", Used: new(951.0), Limit: new(1000.0), ResetsAt: 2000}
+	for _, c := range []struct {
+		name   string
+		limits []protocol.QuotaLimit
+		want   int64
+	}{
+		{"remaining alone", []protocol.QuotaLimit{daily}, 3000},
+		{"nothing left", []protocol.QuotaLimit{weekly, daily}, 3000},
+		{"95.1 beats 95", []protocol.QuotaLimit{weekly, hourly}, 2000},
+		{"already reset", []protocol.QuotaLimit{weekly, {Remaining: new(0.0), Limit: new(100.0), ResetsAt: 1000}}, 4000},
+		{"zero limit", []protocol.QuotaLimit{weekly, {Used: new(3.0), Limit: new(0.0), ResetsAt: 5000}}, 4000},
+		{"unlimited", []protocol.QuotaLimit{weekly, {Unlimited: true, UsedPercent: new(100.0), ResetsAt: 5000}}, 4000},
+		{"explicit percent wins", []protocol.QuotaLimit{weekly, {UsedPercent: new(10.0), Remaining: new(0.0), Limit: new(100.0), ResetsAt: 5000}}, 4000},
+	} {
+		if got, ok := fullestReset(c.limits, now); !ok || got.Unix() != c.want {
+			t.Errorf("%s: reset at %v %v, want %d", c.name, got, ok, c.want)
+		}
+	}
+}

@@ -9,6 +9,7 @@ publish.workspace = true
 [dependencies]
 cap-std = "=4.0.3"
 getrandom = "0.4"
+jsonc-parser = { version = "0.34", optional = true, default-features = false, features = ["cst", "serde_json"] }
 pluxy-files = { path = "../files" }
 pluxy-program = { path = "../program" }
 serde = "1"
@@ -19,6 +20,7 @@ saphyr = { version = "0.4.0", optional = true }
 yaml-edit = { version = "0.3.6", default-features = false, optional = true }
 
 [features]
+jsonc = ["dep:jsonc-parser"]
 toml = ["dep:toml_edit"]
 yaml = ["dep:saphyr", "dep:yaml-edit"]
 test-hooks = []

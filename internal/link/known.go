@@ -236,8 +236,16 @@ func (n *Node) give(l *homeLink, r *route) error {
 	if err := n.file.SaveJSON(next); err != nil {
 		return err
 	}
+	changed := l.Address != next.Address
 	l.Address, l.Addresses, l.OnHomeNetwork = next.Address, next.Addresses, next.OnHomeNetwork
 	n.changed()
+	if changed {
+		n.tryFirst = next.Address
+		if n.cancelSearch != nil {
+			n.cancelSearch(errAddressChanged)
+			return nil
+		}
+	}
 	if !online {
 		select {
 		case n.nudge <- struct{}{}:
@@ -265,16 +273,20 @@ func (n *Node) lastAddress(l *homeLink) string {
 	return l.Address
 }
 
-func (n *Node) noteTried(l *homeLink, errs map[string]error) {
+func (n *Node) finishSearch(ctx context.Context, l *homeLink, errs map[string]error) error {
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	if n.link != l {
-		return
+	if n.link == l {
+		n.cancelSearch = nil
+	}
+	if n.link != l || ctx.Err() != nil {
+		return context.Cause(ctx)
 	}
 	n.trouble = map[string]string{}
 	for address, err := range errs {
 		n.trouble[address] = cleanTo(connectError(err).Error(), maxReason)
 	}
+	return nil
 }
 
 func (n *Node) addressViews(l *homeLink) []management.LinkAddress {

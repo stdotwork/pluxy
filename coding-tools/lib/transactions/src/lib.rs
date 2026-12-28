@@ -1,6 +1,8 @@
 mod b64;
 mod backups;
 mod folder;
+#[cfg(feature = "jsonc")]
+pub mod jsonc;
 mod merge;
 mod renew;
 mod target;

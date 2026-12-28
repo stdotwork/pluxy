@@ -1,7 +1,7 @@
 import { type Choice, Search, SegmentedControl } from "../base";
 import { usePrivacy } from "../privacy";
 import { strings } from "../strings";
-import { COMPUTER_FILTERS, type Computer, type ComputerFilter, passes } from "./computers";
+import { COMPUTER_FILTERS, type Computer, type ComputerFilter, needsUpdate, passes } from "./computers";
 import { accessSummary } from "./deviceAccess";
 import { ComputerTags, failedText, Hours, Problem, requestCount, StateLine, Tools } from "./devicesMap";
 
@@ -22,7 +22,9 @@ const t = strings("devicesList", {
   allAccounts: "All shared accounts",
   none: "No computer matches.",
   showAll: "Show all",
-  running: "{count} running",
+  active: "{count} running",
+  running: "Running now",
+  old: "Older pluxy",
   version: "pluxy {version}",
 });
 
@@ -48,7 +50,7 @@ export function ComputerList(props: {
       value === "offline" ||
       value === "attention" ||
       value === "failed" ||
-      computers.some((c) => c.state === value),
+      computers.some((c) => passes(c, value)),
   ).map(
     (value): Choice<ComputerFilter> => ({
       value,
@@ -120,21 +122,20 @@ export function ComputerList(props: {
                     {c.problem ? (
                       <Problem computer={c} />
                     ) : running > 0 ? (
-                      <span class="dnet-running">{t("running", { count: running })}</span>
+                      <span class="dnet-running">{t("active", { count: running })}</span>
                     ) : null}
+                    {needsUpdate(c) && <span class="dnet-problem">{t("old")}</span>}
                   </span>
                   <span class="dlist-tools">
                     <Tools computer={c} />
                   </span>
-                  <span class="dlist-version" data-old={c.outdated ? "" : undefined}>
-                    {c.version && t("version", { version: c.version })}
-                  </span>
+                  <span class="dlist-version">{c.version && t("version", { version: c.version })}</span>
                   {c.traffic ? <Hours hourly={c.traffic.hourly} top={top} /> : <span class="dnet-hours" />}
                   <span class="dlist-count">
                     {c.traffic && (
                       <>
                         <strong>{requestCount(c.traffic.requests)}</strong>
-                        <span class="dnet-muted">{failedText(c)}</span>
+                        <span class="device-failed">{failedText(c)}</span>
                       </>
                     )}
                   </span>

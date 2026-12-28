@@ -368,6 +368,7 @@ func TestCLISetupSuggestsTheSwitch(t *testing.T) {
 		imports string
 		want    string
 	}{
+		{"spaces", importRow("~/my apps/config.yaml", true), `Next: pluxy switch cpa "~/my apps/config.yaml" brings`},
 		{"not switched", importRow("~/cliproxyapi/config.yaml", true), "Next: pluxy switch cpa ~/cliproxyapi/config.yaml brings that CLIProxyAPI setup across and takes its place on :8317"},
 		{"already switched", strings.TrimSuffix(importRow("~/cliproxyapi/config.yaml", true), "}") + `,"switched":{"at":"2026-11-20T08:30:05Z","address":":8317","before":"127.0.0.1:8330"}}`, ""},
 		{"already imported", strings.TrimSuffix(importRow("~/cliproxyapi/config.yaml", true), "}") + `,"last_import":{"at":"2026-11-20T08:30:05Z","brought":1,"changed":0,"not_brought":0}}`, ""},

@@ -315,6 +315,7 @@ export function useToolSetup<P extends ToolPreview>(o: {
   name: string;
   scan: string;
   env?: Environment;
+  importing?: boolean;
   selection: Record<string, unknown>;
   previewWith?: (found: SetupClient | undefined) => Record<string, unknown>;
   isDefault: boolean;
@@ -570,7 +571,8 @@ export function useToolSetup<P extends ToolPreview>(o: {
       if (r.body) setChosen(r.body.id);
       return failure(r);
     });
-  const busy = !!working || reading || outside;
+  const locked = !!working || outside || !!o.importing;
+  const busy = locked || reading;
   const blocked = connKnown && !core ? [t("noPluxy")] : [];
 
   return {
@@ -607,7 +609,9 @@ export function useToolSetup<P extends ToolPreview>(o: {
     isDefault: o.isDefault,
     working,
     busy,
-    locked: !!working || outside,
+    locked,
+    confirming: (!!working || outside) && working !== "key",
+    current: () => still(selected),
     setOutside,
     writable: addon === "on" && !busy && !!preview && !stale && !o.env?.pending,
     blocked,
@@ -954,7 +958,7 @@ export function ToolTop(props: {
     }
   }
   if (props.lines) lines.push(props.lines);
-  if (s.locked && s.working !== "key") lines.push(<p key="waiting">{t("waiting")}</p>);
+  if (s.confirming) lines.push(<p key="waiting">{t("waiting")}</p>);
   if (s.error) {
     lines.push(
       <Notice key="error" tone="danger">

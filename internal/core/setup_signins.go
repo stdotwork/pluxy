@@ -58,7 +58,7 @@ func scanSignInsOn(goos, home string) []management.SetupSignIn {
 		path := filepath.Join(append([]string{home}, f.path...)...)
 		info, err := os.Stat(path)
 		if err == nil && info.Mode().IsRegular() && info.Size() > 0 {
-			if b, err := private.ReadFile(path); f.importer != "" && err == nil && info.Size() <= signInFileMax && signInParked(b) {
+			if f.importer != "" && info.Size() <= signInFileMax && signInFileParked(path, info.Size()) {
 				continue
 			}
 			out = append(out, management.SetupSignIn{Provider: f.provider, From: f.from, Label: f.label, Movable: f.importer != ""})
@@ -109,6 +109,16 @@ func signInNotMovable(goos, from string) error {
 		return &editError{http.StatusConflict, "unsupported", "Claude Code keeps its sign-in in the macOS Keychain, which pluxy does not read: sign in to your Claude account in pluxy instead, with pluxy account add pluxy/claude or Add an account on the panel's Accounts page"}
 	}
 	return &editError{http.StatusConflict, "unsupported", fmt.Sprintf("pluxy cannot take %s's sign-in yet; sign in through pluxy instead", from)}
+}
+
+func signInFileParked(path string, size int64) bool {
+	f, err := private.Open(path)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	data, err := bounded.ReadAllSized(f, size, signInFileMax)
+	return err == nil && signInParked(data)
 }
 
 func signInParked(data []byte) bool {

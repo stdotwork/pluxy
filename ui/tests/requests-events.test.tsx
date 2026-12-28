@@ -94,6 +94,8 @@ const finished = {
 const logging = (on: boolean) => ok({ logs: { request_log: on } });
 
 function requestsAnswer(path: string): Answer {
+  if (path === "/devices/traffic") return ok({ since: finished.timestamp, hours: 24, computers: [] });
+  if (path === "/devices") return ok({ linking: { open: false }, devices: [], requests: [], accounts: [] });
   if (path === "/client-keys") return ok({ keys: [] });
   if (path === "/accounts") return ok({ accounts: [] });
   if (path === "/packages") return ok({ packages: [] });
@@ -248,6 +250,159 @@ test("a request that started during an old read of what is running appears once 
 
 const unavailable: Answer = { status: 503, body: { error: { code: "internal", message: "down" } } };
 
+async function linkedRequests(online = true) {
+  jest.useFakeTimers();
+  const started_at = new Date().toISOString();
+  const desk = {
+    id: "d".repeat(32),
+    name: "desk",
+    online: true,
+    match: "one-two-three",
+    linked_at: started_at,
+  };
+  const local = { id: "local", model: "local-model", started_at };
+  const remote = { id: "remote", model: "remote-model", started_at };
+  const day = { requests: 0, hourly: Array(24).fill(0), uses: [] };
+  const state = {
+    devices: [{ ...desk, online }],
+    running: [remote],
+    failed: "",
+    trafficReady: Promise.resolve(),
+  };
+  const page = await mountWith(
+    <RefreshFrame>
+      <RequestsPage />
+    </RefreshFrame>,
+    (path) => {
+      if (path === state.failed) return unavailable;
+      if (path === "/link") return ok({ core_id: "c".repeat(32), state: "none", name: "server" });
+      if (path === "/requests") return ok({ requests: [local] });
+      if (path === "/devices")
+        return ok({ linking: { open: false }, devices: state.devices, requests: [], accounts: [] });
+      if (path === "/devices/traffic")
+        return state.trafficReady.then(() =>
+          ok({
+            since: started_at,
+            hours: 24,
+            computers: [
+              { ...day, computer: "", running: [local] },
+              { ...day, computer: desk.id, name: desk.name, running: state.running },
+            ],
+          }),
+        );
+      return requestsAnswer(path);
+    },
+  );
+  const text = () => page.root.textContent;
+  if (online) expect(text()).toContain("remote-model");
+  else expect(text()).not.toContain("remote-model");
+  expect(text()).toContain("local-model");
+  return { ...page, text, state, desk, remote };
+}
+
+test("Requests offers this computer and follows linked computers before their first request", async () => {
+  const page = await linkedRequests();
+  await page.click("Computer");
+  const choices = () =>
+    all(page.root, "div")
+      .filter((el) => el.attributes.some((a) => a.name === "role" && a.value === "option"))
+      .map((el) => el.textContent);
+  expect(choices()).toEqual(["This computer", "desk"]);
+  page.state.devices = [{ ...page.desk, name: "studio" }];
+  await page.hear("devices.changed");
+  expect(choices()).toEqual(["This computer", "studio"]);
+});
+
+test("Requests keeps a former computer selectable with its name hidden", async () => {
+  const id = "d".repeat(32);
+  const link = Promise.withResolvers<Answer>();
+  const page = await mountWith(
+    <RequestsPage />,
+    (path) => {
+      if (path === "/link") return link.promise;
+      if (path.startsWith("/usage?"))
+        return ok({
+          enabled: true,
+          models: [],
+          series: [],
+          devices: [{ name: id, label: "Old laptop", total_requests: 5 }],
+        });
+      return requestsAnswer(path);
+    },
+    true,
+  );
+  await page.click("Computer");
+  expect(page.root.textContent).toContain("O***p");
+  expect(page.root.textContent).not.toContain("Old laptop");
+  expect(page.root.textContent).not.toContain(id);
+  link.resolve(ok({ core_id: "c".repeat(32), state: "none", name: "server" }));
+  await settle();
+  expect(page.root.textContent).toContain("This computer");
+});
+
+test("Requests discovers a computer coming online without a live event stream", async () => {
+  const page = await linkedRequests(false);
+  page.state.devices = [page.desk];
+  page.state.running = [{ ...page.remote, id: "new", model: "new-model" }];
+  await advance(6_000);
+  expect(page.text()).toContain("new-model");
+  await page.hear("ready");
+  page.reads.length = 0;
+  await advance(30_000);
+  expect(page.reads).not.toContain("/devices");
+});
+
+test("Requests retries a failed device read even with the event stream open", async () => {
+  const page = await linkedRequests();
+  page.state.failed = "/devices";
+  await page.hear("ready");
+  expect(page.text()).not.toContain("remote-model");
+  page.state.failed = "";
+  await advance(6_000);
+  expect(page.text()).toContain("remote-model");
+});
+
+for (const path of ["/devices/traffic", "/devices"]) {
+  test(`Requests hides stale linked work if ${path} fails and recovers on retry`, async () => {
+    const page = await linkedRequests();
+    page.state.failed = path;
+    await page.click("Refresh");
+    expect(page.text()).toContain("local-model");
+    expect(page.text()).not.toContain("remote-model");
+    page.state.failed = "";
+    page.state.running = [{ ...page.remote, id: "new", model: "new-model" }];
+    await page.click("Try again");
+    expect(page.text()).toContain("new-model");
+    expect(page.text()).not.toContain("remote-model");
+  });
+}
+
+for (const lost of ["offline", "unlinked"]) {
+  test(`Requests drops work from an ${lost} computer on the device change`, async () => {
+    const page = await linkedRequests();
+    page.state.devices = lost === "offline" ? [{ ...page.desk, online: false }] : [];
+    await page.hear("devices.changed", {});
+    expect(page.text()).toContain("local-model");
+    expect(page.text()).not.toContain("remote-model");
+  });
+}
+
+test("a reconnect waits for current work instead of replaying the last session", async () => {
+  const page = await linkedRequests();
+  page.state.devices = [{ ...page.desk, online: false }];
+  await page.hear("devices.changed", {});
+  page.state.running = [{ ...page.remote, id: "new", model: "new-model" }];
+  const read = Promise.withResolvers<void>();
+  page.state.trafficReady = read.promise;
+  page.state.devices = [page.desk];
+  await page.hear("devices.changed", {});
+  expect(page.text()).not.toContain("remote-model");
+  expect(page.text()).toContain("local-model");
+  read.resolve();
+  await settle();
+  expect(page.text()).toContain("new-model");
+});
+
 function requestPage(rows: (typeof finished)[], query: URLSearchParams) {
   const before = Number(query.get("before"));
   const matching = rows.filter((r) => !before || r.seq < before);
@@ -260,6 +415,33 @@ function requestPage(rows: (typeof finished)[], query: URLSearchParams) {
     lost: false,
   });
 }
+
+test("Requests catches up once when queued usage arrives after the device reconnects", async () => {
+  jest.useFakeTimers();
+  const device = "d".repeat(32);
+  const rows: Array<typeof finished & { device: string }> = [];
+  let reads = 0;
+  const page = await mountWith(<RequestsPage />, (path) => {
+    if (!path.startsWith("/usage/events")) return requestsAnswer(path);
+    reads++;
+    return requestPage(rows, new URL(path, "http://localhost").searchParams);
+  });
+  await page.hear("ready");
+  const before = reads;
+  await page.hear("devices.changed", {});
+  await advance(2000);
+  expect(reads).toBe(before);
+  expect(page.root.textContent).toContain("No recent requests");
+  for (let i = 1; i <= 5; i++) {
+    rows.unshift({ ...finished, device, seq: 7 + i, id: `trace-${7 + i}`, model: `queued-${i}` });
+    await page.hear("devices.changed", { usage: true });
+  }
+  await advance(2000);
+  expect(page.root.textContent).toContain("queued-5");
+  expect(page.root.textContent).toContain("queued-1");
+  expect(page.reads).not.toContain("/devices");
+  expect(reads).toBe(before + 1);
+});
 
 for (const action of ["Refresh", "reconnect", "Show older"]) {
   test(`Try again after ${action} repeats the failed read with the same filters`, async () => {
@@ -353,4 +535,177 @@ test("Nearby keeps the original request when more than a page arrived during a d
   rows.length = 0;
   await page.hear("ready");
   expect(page.root.textContent).toContain("No requests match");
+});
+
+const failed = (seq: number, error_code = "rate_limit") => ({
+  ...finished,
+  seq,
+  id: `trace-${seq}`,
+  model: `model-${seq}`,
+  failed: true,
+  status: 429,
+  error_code,
+});
+
+const failures = (...events: ReturnType<typeof failed>[]) =>
+  ok({ enabled: true, events, next: events.at(-1)?.seq ?? 0, more: false, lost: false });
+
+const causeCounts = ({ root }: Awaited<ReturnType<typeof mountWith>>) =>
+  all(root, "button").flatMap((b) =>
+    b.attributes.filter((a) => a.name === "data-reason").map((a) => [a.value, b.firstChild?.textContent]),
+  );
+
+test("queued usage during a slow failed-requests read needs just one follow-up for the rows and counts", async () => {
+  jest.useFakeTimers();
+  location.hash = "#/requests?failed=1";
+  let data: Answer | Promise<Answer> = failures(failed(7));
+  let reads = 0;
+  const page = await mountWith(<RequestsPage />, (path) => {
+    if (!path.startsWith("/usage/events")) return requestsAnswer(path);
+    reads++;
+    return data;
+  });
+  await page.hear("ready");
+  const first = reads;
+  const pending = Promise.withResolvers<Answer>();
+  data = pending.promise;
+  await page.hear("devices.changed", { usage: true });
+  await advance(2000);
+  expect(reads).toBe(first + 1);
+  data = failures(failed(9), failed(8), failed(7));
+  for (let i = 0; i < 3; i++) {
+    await page.hear("devices.changed", { usage: true });
+    await advance(2000);
+  }
+  expect(reads).toBe(first + 1);
+  pending.resolve(failures(failed(8), failed(7)));
+  await settle();
+  await advance(2000);
+  expect(reads).toBe(first + 2);
+  expect(page.root.textContent).toContain("model-9");
+  expect(causeCounts(page)).toEqual([["rate_limit", "3"]]);
+});
+
+test("the local filter counts a failure that finished before this computer was identified", async () => {
+  const here = "c".repeat(32);
+  location.hash = `#/requests?device=${here}&failed=1`;
+  const link = Promise.withResolvers<Answer>();
+  const page = await mountWith(<RequestsPage />, (path) => {
+    if (path === "/link") return link.promise;
+    return path.startsWith("/usage/events") ? failures(failed(7)) : requestsAnswer(path);
+  });
+  await page.hear("ready");
+  await page.hear("request.finished", { ...failed(8), device: "d".repeat(32) });
+  await page.hear("request.finished", failed(9));
+  link.resolve(ok({ core_id: here, state: "none", name: "server" }));
+  await settle();
+  expect(page.root.textContent).toContain("model-9");
+  expect(page.root.textContent).not.toContain("model-8");
+  expect(causeCounts(page)).toEqual([["rate_limit", "2"]]);
+});
+
+test("a pending cause count includes new failures once, even outside the selected reason", async () => {
+  location.hash = "#/requests?reason=rate_limit&since=2026-12-01T09:55:00Z";
+  const pending = Promise.withResolvers<Answer>();
+  const page = await mountWith(<RequestsPage />, (path) => {
+    if (!path.startsWith("/usage/events")) return requestsAnswer(path);
+    return path.includes("error_code=") ? failures(failed(7)) : pending.promise;
+  });
+  await page.hear("request.finished", failed(8));
+  await page.hear("request.finished", failed(9, "quota"));
+  await page.hear("request.finished", { ...failed(10), timestamp: "2026-12-01T09:54:00Z" });
+  pending.resolve(failures(failed(8), failed(7)));
+  await settle();
+  const rows = all(page.root, "tr")
+    .map((row) => row.textContent)
+    .join("");
+  expect(rows).toContain("model-8");
+  expect(rows).not.toContain("model-9");
+  expect(causeCounts(page)).toEqual([
+    ["rate_limit", "2"],
+    ["quota", "1"],
+  ]);
+});
+
+test("reconnecting during an old read keeps the requests that finished on either side of reconnect", async () => {
+  location.hash = "#/requests?failed=1";
+  const old = Promise.withResolvers<Answer>();
+  let data = old.promise;
+  const page = await mountWith(<RequestsPage />, (path) =>
+    path.startsWith("/usage/events") ? data : requestsAnswer(path),
+  );
+  const fresh = Promise.withResolvers<Answer>();
+  data = fresh.promise;
+  await page.hear("ready");
+  await page.hear("request.finished", failed(9));
+  fresh.resolve(failures(failed(8), failed(7)));
+  await settle();
+  old.resolve(failures(failed(7)));
+  await settle();
+  expect(page.root.textContent).toContain("model-8");
+  expect(page.root.textContent).toContain("model-9");
+  expect(causeCounts(page)).toEqual([["rate_limit", "3"]]);
+});
+
+test("a live failure cannot hide a missed failure while catching up", async () => {
+  location.hash = "#/requests?failed=1";
+  let data: Answer | Promise<Answer> = failures(failed(7));
+  const page = await mountWith(<RequestsPage />, (path) =>
+    path.startsWith("/usage/events") ? data : requestsAnswer(path),
+  );
+  const pending = Promise.withResolvers<Answer>();
+  data = pending.promise;
+  await page.hear("ready");
+  const reads = page.reads.filter((path) => path.startsWith("/usage/events"));
+  await page.hear("request.finished", failed(9));
+  pending.resolve(failures(failed(8), failed(7)));
+  await settle();
+  expect(page.root.textContent).toContain("model-8");
+  expect(page.root.textContent).toContain("model-9");
+  expect(causeCounts(page)).toEqual([["rate_limit", "3"]]);
+  expect(reads).toEqual(["/usage/events?before=0&limit=1000&failed=true"]);
+});
+
+test("a late error cannot undo the next successful reconnect", async () => {
+  location.hash = "#/requests?failed=1";
+  let data: Answer | Promise<Answer> = failures(failed(7));
+  const page = await mountWith(<RequestsPage />, (path) =>
+    path.startsWith("/usage/events") ? data : requestsAnswer(path),
+  );
+  const old = Promise.withResolvers<Answer>();
+  data = old.promise;
+  await page.hear("ready");
+  data = failures(failed(8), failed(7));
+  await page.hear("ready");
+  old.resolve(unavailable);
+  await settle();
+  expect(page.root.textContent).toContain("model-8");
+  expect(page.root.textContent).not.toContain("Try again");
+  expect(causeCounts(page)).toEqual([["rate_limit", "2"]]);
+  data = unavailable;
+  await page.hear("ready");
+  expect(causeCounts(page)).toEqual([["rate_limit", "2"]]);
+  data = failures(failed(9), failed(8), failed(7));
+  await page.click("Try again");
+  expect(page.root.textContent).toContain("model-9");
+  expect(causeCounts(page)).toEqual([["rate_limit", "3"]]);
+});
+
+test("Failed shows 50 rows and counts only the newest 1,000 failures as more arrive", async () => {
+  location.hash = "#/requests?failed=1";
+  const rows = Array.from({ length: 1000 }, (_, i) => failed(1000 - i));
+  const page = await mountWith(<RequestsPage />, (path) =>
+    path.startsWith("/usage/events")
+      ? requestPage(rows, new URL(path, "http://localhost").searchParams)
+      : requestsAnswer(path),
+  );
+  expect(page.root.textContent).toContain("model-951");
+  expect(page.root.textContent).not.toContain("model-950");
+  await page.hear("request.finished", failed(1001, "quota"));
+  expect(causeCounts(page)).toEqual([
+    ["rate_limit", "999"],
+    ["quota", "1"],
+  ]);
+  await page.click("Show older");
+  expect(page.root.textContent).toContain("model-950");
 });

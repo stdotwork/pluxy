@@ -79,6 +79,7 @@ async function mount(
     packages?: unknown[];
     get?: Record<string, unknown>;
     listLayout?: "table" | "cards";
+    hideNames?: boolean;
     onSetLayout?: (option: string, value: string | undefined) => void;
   } = {},
 ) {
@@ -142,7 +143,9 @@ async function mount(
   } as unknown as Kit;
   const page = await mountIn(
     <KitContext.Provider value={kit}>
-      <AccountsPage />
+      <PrivacyContext.Provider value={privacyMasks(!!more.hideNames)}>
+        <AccountsPage />
+      </PrivacyContext.Provider>
     </KitContext.Provider>,
   );
   const changes = () => calls.filter((c) => c.method !== "GET").map((c) => `${c.method} ${c.path}`);
@@ -429,6 +432,34 @@ test("Find an account matches a public ID and a provider's name, and says when n
   expect(page.text()).toContain('No account matches "nothing-like-it".');
   await click(button(page.root, "Clear search"));
   expect(rowNames(page.root)).toHaveLength(7);
+});
+
+test("search combines visible tags, service, name and state on the same account", async () => {
+  const list = reply(
+    account("backup", { tags: ["Atlas", "night shift"], source: "home" }),
+    account("spare", { tags: ["Atlas"], disabled: true }),
+    account("other", { tags: ["Atlas"], extension: "pluxy/gemini" }),
+    ...["a1", "a2", "a3", "a4"].map((id) => account(id)),
+  );
+  const page = await mount([list]);
+  const input = search(page.root);
+  if (!input) throw new Error("missing search");
+  await type(input, "  atLas    Claude ");
+  expect(rowNames(page.root)).toEqual(["backup", "spare"]);
+  expect(page.text()).toContain("2 of 6 shown");
+  await type(input, "shift claude ATL ready back");
+  expect(rowNames(page.root)).toEqual(["backup"]);
+  await type(input, "atlas spare ready");
+  expect(rows(page.root)).toHaveLength(0);
+  await page.unmount();
+
+  const hidden = await mount([list], { hideNames: true });
+  const masked = search(hidden.root);
+  if (!masked) throw new Error("missing search");
+  await type(masked, "atlas");
+  expect(rows(hidden.root)).toHaveLength(0);
+  await type(masked, "Claude");
+  expect(rows(hidden.root)).toHaveLength(6);
 });
 
 test("Select's Remove… skips accounts set in the settings file and says so; Turn off reaches them", async () => {

@@ -1,12 +1,15 @@
 import type { ServedModel } from "../api";
-import { LinkButton } from "../base";
-import { accountHref } from "../parts";
+import { Button, LinkButton } from "../base";
+import { accountHref, tryAgainWord } from "../parts";
 import { usePrivacy } from "../privacy";
 import { rich, strings } from "../strings";
-import { useKit, useLoad } from "../ui";
+import { Notice, useKit, useLoad } from "../ui";
 
 const t = strings("requests.noServe", {
   loading: "Reading the models pluxy serves…",
+  failed: "Could not read the models pluxy serves.",
+  fallback:
+    "Set your tool to a model pluxy serves, or add a model alias to an account. {tools} shows where to set the model.",
   serves: "These accounts serve:",
   more: "{models} and {count} more",
   addAlias: "Add an alias",
@@ -55,9 +58,14 @@ export function NoServeHelp(props: {
       </p>
     );
   }
+  const advice = !served.data
+    ? t("fallback")
+    : rows.some((r) => props.editable(props.idOf(r.account)))
+      ? t("fix", { model: p.text(props.model) })
+      : t("pick");
   return (
     <>
-      {rows.length > 0 && (
+      {served.data ? (
         <>
           <p>{t("serves")}</p>
           <ul class="request-served-models">
@@ -92,15 +100,15 @@ export function NoServeHelp(props: {
             })}
           </ul>
         </>
+      ) : (
+        <Notice tone="danger">
+          {t("failed")} {served.error && p.text(served.error)}{" "}
+          <Button size="small" disabled={served.loading} onClick={served.reload}>
+            {tryAgainWord()}
+          </Button>
+        </Notice>
       )}
-      <p class="request-next">
-        {rich(
-          rows.length && !rows.some((r) => props.editable(props.idOf(r.account)))
-            ? t("pick")
-            : t("fix", { model: p.text(props.model) }),
-          { tools: <a href="#/tools">{t("tools")}</a> },
-        )}
-      </p>
+      <p class="request-next">{rich(advice, { tools: <a href="#/tools">{t("tools")}</a> })}</p>
     </>
   );
 }

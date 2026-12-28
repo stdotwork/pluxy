@@ -81,21 +81,26 @@ func GoneKeys(a management.Account) string {
 }
 
 func LeftPercent(l protocol.QuotaLimit) (int, bool) {
-	if l.Unlimited {
-		return 0, false
-	}
-	var used float64
-	switch {
-	case l.UsedPercent != nil && !math.IsNaN(*l.UsedPercent) && !math.IsInf(*l.UsedPercent, 0):
-		used = *l.UsedPercent
-	case l.Used != nil && l.Limit != nil && *l.Limit > 0:
-		used = *l.Used / *l.Limit * 100
-	case l.Remaining != nil && l.Limit != nil && *l.Limit > 0:
-		used = (*l.Limit - *l.Remaining) / *l.Limit * 100
-	default:
+	used, ok := UsedPercent(l)
+	if !ok {
 		return 0, false
 	}
 	return WholeLeft(100 - used), true
+}
+
+func UsedPercent(l protocol.QuotaLimit) (float64, bool) {
+	switch {
+	case l.Unlimited:
+		return 0, false
+	case l.UsedPercent != nil && !math.IsNaN(*l.UsedPercent) && !math.IsInf(*l.UsedPercent, 0):
+		return *l.UsedPercent, true
+	case l.Used != nil && l.Limit != nil && *l.Limit > 0:
+		return *l.Used / *l.Limit * 100, true
+	case l.Remaining != nil && l.Limit != nil && *l.Limit > 0:
+		return (*l.Limit - *l.Remaining) / *l.Limit * 100, true
+	default:
+		return 0, false
+	}
 }
 
 func WholeLeft(left float64) int {

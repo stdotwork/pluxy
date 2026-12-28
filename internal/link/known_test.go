@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -244,6 +245,73 @@ func TestAPersonGivesADeviceItsHomesNewAddress(t *testing.T) {
 	}
 	restartNode(t, p, m.tune)
 	eventually(t, "the restarted device is online at the new address", func() bool { return inUse(p.node) == movedTo })
+}
+
+func TestANewHomeAddressInterruptsAStalledConnection(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct{ stall, want string }{
+		"checking the home":                   {WellKnown, movedTo},
+		"opening the connection":              {connectPath, movedTo},
+		"the new address refuses the upgrade": {connectPath, atHome},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			waiting, canceled := make(chan struct{}), make(chan struct{})
+			var tried atomic.Bool
+			var first, stopped sync.Once
+			old := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path != tc.stall {
+					describeHome(w, r)
+					return
+				}
+				first.Do(func() { close(waiting) })
+				<-r.Context().Done()
+				stopped.Do(func() { close(canceled) })
+			}))
+			t.Cleanup(old.Close)
+			p, m, at := linkedThrough(t, atHome)
+			newHome := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == WellKnown {
+					time.Sleep(2 * graceFor)
+				}
+				if r.URL.Path == connectPath {
+					tried.Store(true)
+					if tc.want == atHome {
+						w.WriteHeader(http.StatusServiceUnavailable)
+						return
+					}
+				}
+				p.serving.Load().ServeHTTP(w, r)
+			}))
+			t.Cleanup(newHome.Close)
+			m.lose(atHome)
+			m.put(atHome, old.Listener.Addr().String())
+			m.put(movedTo, newHome.Listener.Addr().String())
+			select {
+			case <-waiting:
+			case <-time.After(5 * time.Second):
+				t.Fatal("the device did not try the old address")
+			}
+			if tc.want == atHome {
+				m.put(atHome, at)
+			}
+			if _, err := p.node.Link(t.Context(), movedTo, ""); err != nil {
+				t.Fatal(err)
+			}
+			eventually(t, "the device is online at "+tc.want, func() bool { return inUse(p.node) == tc.want })
+			if !tried.Load() {
+				t.Fatal("the device skipped the new address")
+			}
+			select {
+			case <-canceled:
+			case <-time.After(2 * time.Second):
+				t.Fatal("the request at the old address is still running")
+			}
+			if d := list(t, p.home).Devices; len(d) != 1 || !d[0].Online {
+				t.Errorf("the home lists %+v, want one device online", d)
+			}
+		})
+	}
 }
 
 func TestAnAddressGivenToADeviceOnlineIsForItsNextConnection(t *testing.T) {

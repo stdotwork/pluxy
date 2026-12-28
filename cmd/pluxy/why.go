@@ -161,7 +161,9 @@ func (o *overview) whyLines(e usage.Event, models []string, width int) []line {
 	for _, l := range toned(quiet, strings.Join(facts, " · ")).wrap(width - 2) {
 		out = append(out, append(text("  "), l...))
 	}
-	section := func(title string) { out = append(out, nil, toned(strong, title)) }
+	section := func(title string) {
+		out = append(append(out, nil), toned(strong, title).wrap(width)...)
+	}
 	indented := func(l line) {
 		for _, p := range l.wrap(width - 2) {
 			out = append(out, append(text("  "), p...))

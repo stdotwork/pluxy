@@ -28,6 +28,7 @@ var noCommand = []string{
 	"GET /ui",
 	"GET /devices/traffic",
 	"GET /link/computers",
+	"POST /link/reconnect/{revision}",
 	"DELETE /link/switch/{revision}",
 	"POST /management-key/rotate",
 	"POST /setup/clients/{id}/models",
@@ -1362,13 +1363,13 @@ func TestCLIMessages(t *testing.T) {
 	if code := initConfig([]string{"-h"}, &initOut, &initErr, noEnv); code != exitOK || initErr.Len() != 0 || !strings.Contains(initOut.String(), "pluxy init") || strings.Contains(initOut.String(), "(default -1)") {
 		t.Errorf("init -h: code=%d out=%q err=%q", code, initOut.String(), initErr.String())
 	}
-	existing := filepath.Join(t.TempDir(), "config.json")
+	existing := filepath.Join(t.TempDir(), "my config.json")
 	if err := os.WriteFile(existing, []byte("{}"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	initOut.Reset()
 	initErr.Reset()
-	if code := initConfig([]string{"-config", existing, "-port", "0"}, &initOut, &initErr, noEnv); code != exitChange || !strings.Contains(initErr.String(), "pluxy serve -config "+existing) {
+	if code := initConfig([]string{"-config", existing, "-port", "0"}, &initOut, &initErr, noEnv); code != exitChange || !strings.Contains(initErr.String(), `pluxy serve -config "`+existing+`"`) {
 		t.Errorf("init existing: code=%d err=%q", code, initErr.String())
 	}
 }

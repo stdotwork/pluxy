@@ -1,7 +1,7 @@
 import type { ComponentChildren } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Device, DeviceLimited, DeviceRemoved, LentKey } from "../api/devices";
-import { Button } from "../base";
+import { Button, LinkButton } from "../base";
 import type { Reply } from "../host";
 import { Icon } from "../icons";
 import { accountHref, ProviderMark, providerColour, providerName } from "../parts";
@@ -17,8 +17,10 @@ import {
   failures,
   flowsOf,
   isOwnRow,
+  joinedTo,
   type Network,
   type ProviderNode,
+  providerPick,
   toolsOf,
 } from "./computers";
 import { Panel, Section } from "./detailPane";
@@ -32,7 +34,9 @@ import { runningFor, slug, useSeconds } from "./requestsRunning";
 import { ToolMark } from "./toolMark";
 
 const t = strings("devicePanel", {
-  back: "Back to the map",
+  providers: "Providers",
+  access: "Account access",
+  running: "{count} running",
   online: "Online",
   onlineSince: "Online, connected {time}",
   rename: "Rename",
@@ -48,7 +52,9 @@ const t = strings("devicePanel", {
   sibling: "Only your home can change this computer, or say which accounts it uses.",
   unknown:
     "Your home last reported this computer. Its status and activity will update when your home replies.",
-  never: "This computer has not connected yet. Run this command on it to check the link.",
+  never: "Finish linking on {name}. If pluxy is already running there, check its connection.",
+  reconnect: "Restore the home link",
+  connect: "Check the home link",
   day: "Recent requests",
   requests: { one: "{count} request", other: "{count} requests" },
   noRequests: "No recent requests reported.",
@@ -78,7 +84,8 @@ const t = strings("devicePanel", {
   joinedCode: "Join code {id}",
   joinedWords: "The words {match}",
   offline:
-    "Existing sign-ins may work until they expire. Usage may be incomplete. Run this command on it to check the link.",
+    "Wake {name} and make sure pluxy is running. If it stays offline, run this command there to find out why.",
+  delayed: "Existing sign-ins may work until they expire. Usage can catch up when the link returns.",
   noAccounts: "No accounts selected. Tick some below, or choose All accounts.",
   old: "This computer runs an older pluxy than your home. Update pluxy on it to get the same fixes there.",
   unlink: "Unlink",
@@ -281,12 +288,6 @@ export function Day(props: { computer: Computer; filter?: string }) {
       )}
       {props.filter && (
         <p class="dpane-links">
-          {failures(props.computer) > 0 && (
-            <a class="device-failed" href={requestsHref({ device: props.filter, failed: true, since })}>
-              {t("seeFailed")}
-              <Icon name="arrowUpRight" size={13} />
-            </a>
-          )}
           <a href={`#/requests?device=${encodeURIComponent(props.filter)}`}>
             {t("seeRequests")}
             <Icon name="arrowUpRight" size={13} />
@@ -368,8 +369,10 @@ function Trouble(props: { computer: Computer; reload: () => void }) {
     <>
       {c.state !== "online" && (
         <div class="notice" data-tone="muted" role="status">
-          <p>{t(c.state === "never" ? "never" : "offline")}</p>
+          <strong>{t(c.state === "never" ? "connect" : "reconnect")}</strong>
+          <p>{t(c.state === "never" ? "never" : "offline", { name: c.shown })}</p>
           <CommandLine command="pluxy link status" />
+          {c.state === "offline" && <p class="dpane-quiet">{t("delayed")}</p>}
         </div>
       )}
       <MissingProviders
@@ -420,6 +423,7 @@ export function ComputerPanel(props: {
   rows: readonly LentRow[];
   homeVersion?: string;
   hereFilter?: string;
+  pick: (id: string) => void;
   reload: () => void;
   removed: (r: DeviceRemoved) => void;
   close: () => void;
@@ -436,6 +440,23 @@ export function ComputerPanel(props: {
     const gone = await act(() => api.removeDevice(c.id));
     if (gone) props.removed(gone);
   };
+  const filter = c.here ? props.hereFilter : d?.id;
+  const failed = failures(c);
+  const urgent = c.problem?.kind === "health";
+  const choose = c.problem?.kind === "noAccounts";
+  const health = d?.status && (
+    <DeviceHealth
+      key={d.id}
+      device={d}
+      status={d.status}
+      rows={props.rows}
+      failed={failed > 0}
+      reload={props.reload}
+    />
+  );
+  const access = d && (
+    <Access key="access" device={d} name={c.shown} rows={props.rows} reload={props.reload} />
+  );
   const facts: [string, ComponentChildren][] = [];
   if (c.os) facts.push([t("system"), c.os]);
   if (c.version)
@@ -470,7 +491,21 @@ export function ComputerPanel(props: {
       ) : (
         <Trouble computer={c} reload={props.reload} />
       )}
+      {choose && access}
       {d && <UpdateOne computer={c} reload={props.reload} />}
+      {filter && failed > 0 && (
+        <div class="device-failures">
+          <strong class="device-failed">{t("failedRequests", { count: failed })}</strong>
+          <LinkButton
+            size="small"
+            icon="arrowUpRight"
+            href={requestsHref({ device: filter, failed: true, since: c.trafficSince })}
+          >
+            {t("seeFailed")}
+          </LinkButton>
+        </div>
+      )}
+      {urgent && health}
       {props.children}
       {c.here && !linked && <p class="dpane-quiet">{t("alone")}</p>}
       {c.here && c.isHome && linked && (
@@ -484,18 +519,15 @@ export function ComputerPanel(props: {
           <Running computer={c} told={sibling} />
         </Section>
       )}
-      <Day computer={c} filter={c.here ? props.hereFilter : d?.id} />
-      {d?.status && (
-        <DeviceHealth
-          key={d.id}
-          device={d}
-          status={d.status}
-          rows={props.rows}
-          failed={failures(c) > 0}
-          reload={props.reload}
-        />
-      )}
-      {d && <Access device={d} name={c.shown} rows={props.rows} reload={props.reload} />}
+      <ComputerProviders
+        computer={c}
+        network={props.network}
+        pick={props.pick}
+        hereFilter={props.hereFilter}
+      />
+      <Day computer={c} filter={filter} />
+      {!urgent && health}
+      {!choose && access}
       {facts.length > 0 && (
         <Section title={t("about")}>
           <Facts rows={facts} />
@@ -513,7 +545,78 @@ export function ComputerPanel(props: {
   );
 }
 
+function useTotals(hereFilter?: string) {
+  const { api } = useKit();
+  const settings = useLoad("settings", api.coreSettings);
+  useCoreEvents(["config.changed"], settings.reload);
+  const total = (c: Computer, flow: Flow, failed: boolean) => {
+    const since = c.trafficSince;
+    const device = c.here ? hereFilter : c.device?.id;
+    const label = failed ? t("failed", { count: flow.failed }) : t("requests", { count: flow.requests });
+    const className = failed ? "device-failed" : undefined;
+    if (!device || !since || !flow.requests || settings.phase !== "ready" || !settings.data?.usage.enabled)
+      return <span class={className}>{label}</span>;
+    return (
+      <a
+        class={className}
+        href={requestsHref({ provider: flow.provider, device, since, failed })}
+        aria-label={t("fromTo", {
+          total: failed ? t("failedRequests", { count: flow.failed }) : label,
+          computer: c.shown,
+          provider: providerName(flow.provider),
+        })}
+      >
+        {label}
+        <Icon name="arrowUpRight" size={13} />
+      </a>
+    );
+  };
+  return (c: Computer, flow: Flow) => (
+    <span class="dpane-links">
+      {flow.running.length > 0 && (
+        <span class="dnet-running">{t("running", { count: flow.running.length })}</span>
+      )}
+      {flow.requests > 0 && total(c, flow, false)}
+      {flow.failed > 0 && total(c, flow, true)}
+    </span>
+  );
+}
+
+function ComputerProviders(props: {
+  computer: Computer;
+  network: Network;
+  hereFilter?: string;
+  pick: (id: string) => void;
+}) {
+  const c = props.computer;
+  const totals = useTotals(props.hereFilter);
+  const flows = flowsOf(c).sort((a, b) => b.failed - a.failed || b.requests - a.requests);
+  const access = joinedTo(c, props.network.providers).filter((id) => !flows.some((f) => f.provider === id));
+  const providers = [
+    ...flows.map((flow) => ({ id: flow.provider, flow })),
+    ...access.map((id) => ({ id, flow: undefined })),
+  ];
+  if (!providers.length) return null;
+  return (
+    <Section title={t("providers")}>
+      <ul class="dpane-list device-routes">
+        {providers.map(({ id, flow }) => (
+          <li key={id} class="dpane-flow">
+            <button type="button" class="dpane-user" onClick={() => props.pick(providerPick(id))}>
+              <ProviderMark extension={id} size="small" />
+              <span class="dpane-main">{providerName(id)}</span>
+              <Icon name="chevron" size={13} />
+            </button>
+            {flow ? totals(c, flow) : <span class="dpane-quiet">{t("access")}</span>}
+          </li>
+        ))}
+      </ul>
+    </Section>
+  );
+}
+
 export function ProviderPanel(props: {
+  back: string;
   node: ProviderNode;
   hereFilter: string;
   network: Network;
@@ -521,9 +624,7 @@ export function ProviderPanel(props: {
   close: () => void;
 }) {
   const { node, network } = props;
-  const { api } = useKit();
-  const settings = useLoad("settings", api.coreSettings);
-  useCoreEvents(["config.changed"], settings.reload);
+  const totals = useTotals(props.hereFilter);
   const privacy = usePrivacy();
   const devices = network.computers.flatMap((c) => c.device ?? []);
   const sharing = (row: LentRow) => {
@@ -539,31 +640,9 @@ export function ProviderPanel(props: {
     })
     .sort((a, b) => b.flow.requests - a.flow.requests);
   const most = Math.max(1, ...users.map((u) => u.flow.requests));
-  const total = (c: Computer, flow: Flow, failed: boolean) => {
-    const since = c.trafficSince;
-    const device = c.here ? props.hereFilter : c.device?.id;
-    const label = failed ? t("failed", { count: flow.failed }) : t("requests", { count: flow.requests });
-    const className = failed ? "device-failed" : undefined;
-    if (!device || !since || !flow.requests || settings.phase !== "ready" || !settings.data?.usage.enabled)
-      return <span class={className}>{label}</span>;
-    return (
-      <a
-        class={className}
-        href={requestsHref({ provider: node.id, device, since, failed })}
-        aria-label={t("fromTo", {
-          total: failed ? t("failedRequests", { count: flow.failed }) : label,
-          computer: c.shown,
-          provider: providerName(node.id),
-        })}
-      >
-        {label}
-        <Icon name="arrowUpRight" size={13} />
-      </a>
-    );
-  };
   return (
     <Panel
-      back={t("back")}
+      back={props.back}
       name={providerName(node.id)}
       close={props.close}
       head={
@@ -587,10 +666,7 @@ export function ProviderPanel(props: {
                   <span class="dpane-main">{c.shown}</span>
                   <Icon name="chevron" size={13} />
                 </button>
-                <span class="dpane-links">
-                  {total(c, flow, false)}
-                  {flow.failed > 0 && total(c, flow, true)}
-                </span>
+                {totals(c, flow)}
                 <span class="dpane-bar" aria-hidden="true">
                   <span style={{ width: `${(flow.requests / most) * 100}%` }} />
                 </span>

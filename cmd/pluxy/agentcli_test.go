@@ -268,6 +268,10 @@ func TestAgentToolsReachCoreOnlyWhenAsked(t *testing.T) {
 		if len(got) != 1 || got[0].path != "/setup/clients/codex/connect" || got[0].body != want {
 			t.Errorf("tool connect codex %s sent %+v", flag, got)
 		}
+		_, errOut, code, calls := runRecording(t, `{"stale_clients":[{"id":"codex","can_connect":true}]}`, "tool", "connect", "--all", flag)
+		if code != exitUsage || !strings.Contains(errOut, "--agent-tools") || len(calls) != 0 {
+			t.Errorf("tool connect --all %s: exit %d, stderr %q, calls %+v", flag, code, errOut, calls)
+		}
 	}
 	reply := `{"client":{"id":"claude-code","name":"Claude Code","agent_tools":"off"},"files":[{"path":"~/.claude.json","change":"removed"}]}`
 	out, errOut, code, got := runRecording(t, reply, "tool", "agent-tools", "claude-code", "off")
