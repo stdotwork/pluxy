@@ -117,6 +117,9 @@ func TestInstallRefusesAnotherConfig(t *testing.T) {
 	if _, err := sd.Remove(ctx, "/b/config.json"); !errors.As(err, &other) {
 		t.Fatalf("Remove for another config: err = %v", err)
 	}
+	if err := sd.SetStarts(ctx, service.Unit{Config: "/b/config.json"}, false); !errors.As(err, &other) || !f.Enabled() {
+		t.Errorf("disable for another config: err = %v, enabled = %v", err, f.Enabled())
+	}
 	if _, err := os.Stat(sd.UnitPath()); err != nil {
 		t.Error("the refused remove took the unit file out")
 	}
@@ -215,6 +218,51 @@ func TestInstallSaysWhenSystemdReadsAnotherFile(t *testing.T) {
 		return strings.Contains(c, " start ") || strings.HasSuffix(c, " enable pluxy.service")
 	}) {
 		t.Errorf("enabled or started a unit systemd does not read from pluxy's file: %q", f.Calls())
+	}
+}
+
+func TestControlRefusesAnotherLoadedUnit(t *testing.T) {
+	ctx := t.Context()
+	f := servicetest.New(t.TempDir())
+	sd := f.Systemd()
+	if _, err := sd.Install(ctx, service.Unit{Program: "/p", Config: "/c.json"}); err != nil {
+		t.Fatal(err)
+	}
+	f.Fragment = "/etc/systemd/user/pluxy.service"
+	if err := sd.Control(ctx, "stop"); err == nil || !strings.Contains(err.Error(), f.Fragment) || f.Active() != "active" {
+		t.Errorf("stop: %v, active: %q", err, f.Active())
+	}
+}
+
+func TestDisableRefusesAnotherLoadedUnit(t *testing.T) {
+	ctx := context.Background()
+	f := servicetest.New(t.TempDir())
+	sd := f.Systemd()
+	want := service.Unit{Program: "/p", Config: "/c.json"}
+	if _, err := sd.Install(ctx, want); err != nil {
+		t.Fatal(err)
+	}
+	f.Fragment = "/etc/systemd/user/pluxy.service"
+	if err := sd.SetStarts(ctx, want, false); err == nil || !strings.Contains(err.Error(), f.Fragment) {
+		t.Errorf("disable: %v", err)
+	}
+	if _, err := sd.Remove(ctx, want.Config); err == nil || !strings.Contains(err.Error(), f.Fragment) {
+		t.Errorf("remove: %v", err)
+	}
+	if f.Active() != "active" || !f.Enabled() || !lingerOn(f) {
+		t.Errorf("changed another unit: %v", f.Calls())
+	}
+}
+
+func TestCheckWithoutSystemctl(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	t.Setenv("HOME", t.TempDir())
+	sd, err := service.NewSystemd(os.Getenv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := sd.Check(context.Background()); !errors.Is(err, service.ErrUnsupported) {
+		t.Errorf("Check = %v", err)
 	}
 }
 
