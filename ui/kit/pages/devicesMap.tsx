@@ -25,6 +25,7 @@ import {
   providerPick,
   toolsOf,
 } from "./computers";
+import { accessSummary } from "./deviceAccess";
 import { onThisComputer } from "./devices.helpers";
 import { Machine } from "./machine";
 import { slug } from "./requestsRunning";
@@ -45,6 +46,7 @@ const t = strings("devicesMap", {
   unknown: "Unknown",
   homeLink: "Home link",
   access: "Account access",
+  allAccounts: "All accounts",
   traffic: "Recent requests",
   without: {
     one: "1 request with no provider shown",
@@ -186,16 +188,23 @@ export function Tools(props: { computer: Pick<Computer, "traffic"> }) {
   );
 }
 
+function accountAccess(c: Computer) {
+  if (!c.device || (c.problem?.kind === "noAccounts" && c.state !== "offline")) return;
+  return accessSummary(c.device.limited_to) ?? t("allAccounts");
+}
+
 function ComputerText({ computer: c }: { computer: Computer }) {
   const running = c.traffic?.running.length ?? 0;
   const requests = c.traffic?.requests ?? 0;
   const failed = failedText(c);
   const problem = c.state !== "offline" && c.problem !== undefined;
+  const access = accountAccess(c);
   return (
     <span class="dnet-text">
       <span class="dnet-name">
         <strong>{c.shown}</strong>
         <ComputerTags computer={c} />
+        {access && <span class="dnet-tag">{access}</span>}
       </span>
       <span class="dnet-line">
         <span class="dnet-is" data-state={c.state}>
@@ -244,7 +253,9 @@ export function ComputerTags({ computer }: { computer: Computer }) {
 function aboutComputer(c: Computer, here: string): string {
   const state = t(c.isHome && c.state === "offline" ? "linkDown" : c.state);
   const problem = c.state !== "offline" && problemText(c);
-  const status = [state, problem, needsUpdate(c) && t("outdated")].filter(Boolean).join(", ");
+  const status = [state, accountAccess(c), problem, needsUpdate(c) && t("outdated")]
+    .filter(Boolean)
+    .join(", ");
   const text = c.traffic
     ? t("about", {
         name: c.shown,

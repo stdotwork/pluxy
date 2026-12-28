@@ -70,11 +70,22 @@ const t = strings("devicePanel", {
   about: "About",
   toolKeys: "Tool keys from home · {keys}",
   noKeys: "No tool keys from home.",
-  selected: "Accounts selected at home",
-  saved: "Saved here",
-  all: "Includes future accounts this home lends.",
-  chosen: "New accounts stay off until you tick them.",
-  group: "In {group}. Changing accounts here takes this computer out of the group.",
+  selected: "Accounts from home",
+  total: "{count} of {total} selected",
+  saveAccess: "Save access",
+  saved: "Saved at home",
+  previous: "Review previous selection",
+  all: "Includes every account this home shares, now and in the future.",
+  chosen: "New accounts stay off until you select them.",
+  include: "New accounts will be included automatically.",
+  exclude: "New accounts will stay off until you select them.",
+  group: "In the {group} group.",
+  leaving: "This computer leaves {group} when you save.",
+  later: "Changes take effect when it reconnects.",
+  first: "Changes take effect when it connects.",
+  stale: "Account access changed. Cancel to see the latest selection.",
+  retry: "Try again",
+  failedSave: "Couldn’t save account access.",
   system: "System",
   version: "pluxy",
   versionOld: "{version}, older than your home's {home}",
@@ -86,7 +97,8 @@ const t = strings("devicePanel", {
   offline:
     "Wake {name} and make sure pluxy is running. If it stays offline, run this command there to find out why.",
   delayed: "Existing sign-ins may work until they expire. Usage can catch up when the link returns.",
-  noAccounts: "No accounts selected. Tick some below, or choose All accounts.",
+  noAccounts: "No accounts selected. Tick some above, or choose All accounts.",
+  removeAll: "This computer will get no accounts from home.",
   old: "This computer runs an older pluxy than your home. Update pluxy on it to get the same fixes there.",
   unlink: "Unlink",
   unlinkQuestion: "Unlink {name}? It stops using this pluxy's accounts at once.",
@@ -320,27 +332,94 @@ export function KeysLeft(props: { name: string; keys: readonly LentKey[] }) {
 
 function Access(props: { device: Device; name: string; rows: readonly LentRow[]; reload: () => void }) {
   const { api } = useKit();
-  const { device: d } = props;
+  const { device, rows } = props;
   const privacy = usePrivacy();
-  const { error, busy, act, status } = useAct(props.reload);
-  const [keys, setKeys] = useState<LentKey[]>([]);
-  const set = async (accounts: string[] | null) => {
-    const done = await act<DeviceLimited>(() => api.limitDevice(d.id, accounts));
-    if (done) setKeys(done.keys ?? []);
+  const { error, busy, act, clear } = useAct(props.reload);
+  const [saved, setSaved] = useState<{ before: Device; result: DeviceLimited; base: string }>();
+  const [draft, setDraft] = useState<{ base: string; accounts: string[] | null }>();
+  const d = saved?.before === device ? saved.result.device : device;
+  const offered = rows.map((r) => r.id).sort();
+  const selection = (device: Device) => JSON.stringify([device.group, device.limited_to, offered]);
+  const base = selection(d);
+  const stale = !!draft && draft.base !== base;
+  const limit = draft ? (draft.accounts ?? undefined) : d.limited_to;
+  const current = d.limited_to;
+  const count = rows.filter((row) => !limit || limit.includes(row.id)).length;
+  const change = (accounts: string[] | null) => {
+    clear();
+    const same = accounts
+      ? current?.length === accounts.length && accounts.every((id) => current.includes(id))
+      : !current;
+    setDraft(same ? undefined : { base, accounts });
   };
+  const save = async () => {
+    if (!draft || stale || busy) return;
+    const result = await act(() => api.limitDevice(d.id, draft.accounts));
+    if (result) {
+      setSaved({ before: device, result, base: selection(result.device) });
+      setDraft(undefined);
+    }
+  };
+  const keys = saved?.result.keys;
   return (
     <Section
       title={t("selected")}
       end={
-        !busy &&
-        status >= 200 &&
-        status < 300 && (
-          <span class="dpane-quiet" role="status">
-            {t("saved")}
-          </span>
-        )
+        <span class="dpane-quiet" role="status">
+          {t("total", { count, total: rows.length })}
+        </span>
       }
     >
+      <AccountChoice
+        rows={rows}
+        about={{ all: t(current ? "include" : "all"), chosen: t(current ? "chosen" : "exclude") }}
+        limit={limit}
+        device={d}
+        start={current}
+        busy={busy || stale}
+        onChange={change}
+      />
+      {limit?.length === 0 && <Notice tone="warn">{t(draft ? "removeAll" : "noAccounts")}</Notice>}
+      {d.group && (
+        <p class="dpane-quiet link-request-title">
+          {t(draft ? "leaving" : "group", { group: privacy.id(d.group) })}
+        </p>
+      )}
+      {!device.online && <p class="dpane-quiet">{t(device.last_seen ? "later" : "first")}</p>}
+      {stale ? (
+        <Notice tone="warn">{t("stale")}</Notice>
+      ) : (
+        error && <Notice tone="danger">{privacy.on ? t("failedSave") : error}</Notice>
+      )}
+      {draft ? (
+        <div class="devices-actions">
+          <Button variant="primary" size="small" busy={busy} disabled={stale} onClick={save}>
+            {t(error ? "retry" : "saveAccess")}
+          </Button>
+          <Button
+            size="small"
+            disabled={busy}
+            onClick={() => {
+              clear();
+              setDraft(undefined);
+            }}
+          >
+            {t("cancel")}
+          </Button>
+        </div>
+      ) : (
+        saved?.base === base && (
+          <div class="devices-actions dpane-quiet">
+            <span role="status">{t("saved")}</span>
+            {!saved.before.group && (
+              <Button size="small" onClick={() => change(saved.before.limited_to ?? null)}>
+                {t("previous")}
+              </Button>
+            )}
+          </div>
+        )
+      )}
+      {!!keys?.length && <KeysLeft name={props.name} keys={keys} />}
       {d.client_key_ids && (
         <p class="dpane-quiet">
           {d.client_key_ids.length
@@ -348,16 +427,6 @@ function Access(props: { device: Device; name: string; rows: readonly LentRow[];
             : t("noKeys")}
         </p>
       )}
-      {d.group && <p class="dpane-quiet">{t("group", { group: privacy.id(d.group) })}</p>}
-      <AccountChoice
-        rows={props.rows}
-        about={{ all: t("all"), chosen: t("chosen") }}
-        limit={d.limited_to}
-        busy={busy}
-        onChange={(accounts) => void set(accounts)}
-      />
-      {keys.length > 0 && <KeysLeft name={props.name} keys={keys} />}
-      {error && <Notice tone="danger">{error}</Notice>}
     </Section>
   );
 }
@@ -382,7 +451,6 @@ function Trouble(props: { computer: Computer; reload: () => void }) {
         device={c.device?.id}
         reload={props.reload}
       />
-      {c.problem?.kind === "noAccounts" && <Notice tone="warn">{t("noAccounts")}</Notice>}
       {c.outdated && !c.device && <Notice tone="muted">{t("old")}</Notice>}
       {held && (
         <Notice tone="warn">
@@ -443,7 +511,6 @@ export function ComputerPanel(props: {
   const filter = c.here ? props.hereFilter : d?.id;
   const failed = failures(c);
   const urgent = c.problem?.kind === "health";
-  const choose = c.problem?.kind === "noAccounts";
   const health = d?.status && (
     <DeviceHealth
       key={d.id}
@@ -491,7 +558,6 @@ export function ComputerPanel(props: {
       ) : (
         <Trouble computer={c} reload={props.reload} />
       )}
-      {choose && access}
       {d && <UpdateOne computer={c} reload={props.reload} />}
       {filter && failed > 0 && (
         <div class="device-failures">
@@ -506,6 +572,7 @@ export function ComputerPanel(props: {
         </div>
       )}
       {urgent && health}
+      {access}
       {props.children}
       {c.here && !linked && <p class="dpane-quiet">{t("alone")}</p>}
       {c.here && c.isHome && linked && (
@@ -527,7 +594,6 @@ export function ComputerPanel(props: {
       />
       <Day computer={c} filter={filter} />
       {!urgent && health}
-      {!choose && access}
       {facts.length > 0 && (
         <Section title={t("about")}>
           <Facts rows={facts} />

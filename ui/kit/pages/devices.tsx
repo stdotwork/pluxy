@@ -31,7 +31,7 @@ import { EndedNotice, HomePanel, HomeTrouble, LinkToHome, NotToldNotice, Waiting
 import { ComputerPanel, Day, ProviderPanel, Running } from "./devicePanel";
 import { Meta, useRun } from "./deviceParts";
 import { MissingProviders } from "./deviceProviders";
-import { isHome, type LentRow, linkAddress, linkingNow } from "./devices.helpers";
+import { isHome, type LentRow, lentRows, linkAddress, linkingNow } from "./devices.helpers";
 import { ComputerList } from "./devicesList";
 import { count, DevicesMap } from "./devicesMap";
 import { DeviceUpdates, UpdatePermission, UpdateScope } from "./deviceUpdates";
@@ -414,6 +414,10 @@ export function DevicesPage() {
                   )}
                 </div>
                 <Picked
+                  rows={lentRows(
+                    view.devices.accounts.filter((a) => a.lent),
+                    accounts.data?.accounts,
+                  )}
                   back={t(showList ? "backList" : "backMap")}
                   key={`${address.pick}:${session}`}
                   ready={ready}
@@ -566,6 +570,7 @@ const ownAccounts = (network: Network, own = true): LentRow[] =>
   network.providers.flatMap((n) => n.accounts).filter((row) => isOwnRow(row) === own);
 
 function Picked(props: {
+  rows: LentRow[];
   back: string;
   pick?: string;
   network: Network;
@@ -620,7 +625,7 @@ function Picked(props: {
       back={props.back}
       computer={computer}
       network={network}
-      rows={ownAccounts(network).filter((r) => r.lent)}
+      rows={props.rows}
       homeVersion={view.link.state === "linked" ? view.link.home?.version : props.version}
       hereFilter={view.link.core_id}
       pick={props.onPick}
