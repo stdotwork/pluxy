@@ -585,9 +585,7 @@ test("the sign-in page fills the window, says how to open the panel without cust
   expect(hintBox.y + hintBox.height).toBeLessThanOrEqual(mainBox.y + mainBox.height + 1);
 });
 
-test("what an add came to is brought into view, and a theme from a file leaves no pasted text", async ({
-  page,
-}) => {
+test("adding a file shows the result and keeps an unrelated paste draft", async ({ page }) => {
   const nightfall = join(import.meta.dirname, "..", "tests", "fixtures", "t3-docs-nightfall.json");
   const paste = page.getByLabel("Or paste a theme file");
   const add = page.getByRole("button", { name: "Add", exact: true });
@@ -606,13 +604,53 @@ test("what an add came to is brought into view, and a theme from a file leaves n
 
   await page.getByLabel("Choose files", { exact: true }).setInputFiles(nightfall);
   await expect(page.getByText("Added and turned on Nightfall.")).toBeInViewport({ ratio: 0.95 });
-  await expect(paste).toHaveValue("");
+  await expect(paste).toHaveValue('{"foo": 1}');
   await page.getByRole("button", { name: "Remove Nightfall", exact: true }).click();
   await page.getByRole("button", { name: "Yes, remove Nightfall", exact: true }).click();
   await expect(
     page.getByRole("radiogroup", { name: "Theme" }).getByRole("radio", { name: "Default" }),
   ).toBeChecked();
 });
+
+test("adding a pasted theme keeps edits made while the request is pending", async ({ page }) => {
+  const nightfall = join(import.meta.dirname, "..", "tests", "fixtures", "t3-docs-nightfall.json");
+  const paste = page.getByLabel("Or paste a theme file");
+  await open(page);
+  await signIn(page, core);
+  await goTo(page, "Appearance");
+
+  await paste.fill(readFileSync(nightfall, "utf8"));
+  await page.route("**/v0/management/theme", async (route) => {
+    await paste.fill("another draft");
+    await route.continue();
+  });
+  await page.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(page.getByText("Added and turned on Nightfall.")).toBeVisible();
+  await expect(paste).toHaveValue("another draft");
+  await core.mgmt("DELETE", "/themes/t3/nightfall");
+});
+
+for (const source of ["file", "paste"]) {
+  test(`adding a theme by ${source} reports a failed activation after storage`, async ({ page }) => {
+    const nightfall = join(import.meta.dirname, "..", "tests", "fixtures", "t3-docs-nightfall.json");
+    await open(page);
+    await signIn(page, core);
+    await goTo(page, "Appearance");
+    await page.route("**/v0/management/theme", (route) => route.abort());
+    if (source === "file") {
+      await page.getByLabel("Choose files", { exact: true }).setInputFiles(nightfall);
+    } else {
+      await page.getByLabel("Or paste a theme file").fill(readFileSync(nightfall, "utf8"));
+      await page.getByRole("button", { name: "Add", exact: true }).click();
+    }
+    const alert = page.getByRole("alert");
+    await expect(alert).toBeVisible();
+    expect((await core.mgmt("GET", "/themes/t3/nightfall")).status).toBe(200);
+    await expect(page.getByRole("radio", { name: "Default" })).toBeChecked();
+    await expect(alert).toHaveText(/^Nightfall was added, but could not be turned on: cannot reach pluxy/);
+    await core.mgmt("DELETE", "/themes/t3/nightfall");
+  });
+}
 
 test("screenshots in two themes", async ({ page }) => {
   const dir = process.env.PANEL_SHOTS_DIR;

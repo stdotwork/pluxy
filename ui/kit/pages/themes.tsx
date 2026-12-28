@@ -17,7 +17,7 @@ import {
 } from "../theme/contract";
 import { themeTierLook } from "../theme/engine";
 import { readThemeTexts } from "../theme/importFiles";
-import type { Listed } from "../theme/state";
+import type { AddFailure, Listed } from "../theme/state";
 import {
   Button,
   type Choice,
@@ -540,7 +540,7 @@ function CurrentTheme(
   );
 }
 
-type FileFailure = { file: string; error: string; stored?: true };
+type FileFailure = AddFailure & { file: string };
 
 type AddResult =
   | { error: string; whole?: true; failed?: FileFailure[] }
@@ -567,13 +567,17 @@ function AddTheme(props: {
     props.onAct();
     const outcome = await themes.addTheme(source);
     setBusy(false);
+    if ("error" in outcome) {
+      props.onResult(
+        outcome.storedName === undefined
+          ? outcome
+          : { error: t("fileNotOn", { file: outcome.storedName, error: outcome.error }), whole: true },
+      );
+      return false;
+    }
     const { name, id: added } = themes.current.theme;
-    props.onResult(
-      "error" in outcome
-        ? outcome
-        : { added: name, id: added, replaced: outcome.replaced, others: [], failed: [] },
-    );
-    return !("error" in outcome);
+    props.onResult({ added: name, id: added, replaced: outcome.replaced, others: [], failed: [] });
+    return true;
   };
 
   const addFiles = async (chosen: readonly File[]) => {
@@ -599,8 +603,7 @@ function AddTheme(props: {
       return;
     }
     if (chosen.length === 1 && only) {
-      setBusy(false);
-      if (await add(texts[0] ?? "")) setText("");
+      await add(texts[0] ?? "");
       return;
     }
     const read = readThemeTexts(texts);
@@ -613,10 +616,7 @@ function AddTheme(props: {
       if (!("error" in outcome)) {
         added.push(themes.current.theme.name);
         replaced = outcome.replaced;
-      } else if (outcome.notTurnedOn !== undefined) {
-        const why = outcome.notTurnedOn;
-        failed.push(...theme.sources.map((at) => ({ file: named(at), error: why, stored: true as const })));
-      } else failed.push(...theme.sources.map((at) => ({ file: named(at), error: outcome.error })));
+      } else failed.push(...theme.sources.map((at) => ({ file: named(at), ...outcome })));
     }
     setBusy(false);
     const last = added.pop();
@@ -636,7 +636,9 @@ function AddTheme(props: {
   const failures = result?.failed?.length ? (
     <Notice tone="danger">
       {result.failed.map((f, at) => (
-        <p key={at}>{t(f.stored ? "fileNotOn" : "fileNotAdded", { file: f.file, error: f.error })}</p>
+        <p key={at}>
+          {t(f.storedName !== undefined ? "fileNotOn" : "fileNotAdded", { file: f.file, error: f.error })}
+        </p>
       ))}
     </Notice>
   ) : undefined;
@@ -709,7 +711,7 @@ function AddTheme(props: {
         data-part="field"
         onSubmit={async (e) => {
           e.preventDefault();
-          if (await add(text)) setText("");
+          if (await add(text)) setText((current) => (current === text ? "" : current));
         }}
       >
         <label class="label" for={`${id}-json`}>

@@ -31,7 +31,8 @@ export interface Listed {
 
 export type ThemeWindow = Pick<Window, "matchMedia" | "addEventListener" | "removeEventListener">;
 
-export type AddOutcome = { error: string; notTurnedOn?: string } | { replaced: boolean };
+export type AddFailure = { error: string; storedName?: string };
+export type AddOutcome = AddFailure | { replaced: boolean };
 
 const DEFAULT_THEME = "pluxy/default";
 const PREF_APPLIED = "applied-theme";
@@ -523,9 +524,7 @@ export class ThemeState {
       );
       this.files.set(id, { file, offered: { theme: r.theme, builtIn: false, warnings: r.warnings } });
       const why = await this.turnOn(id);
-      return why === undefined
-        ? { replaced }
-        : { error: `it was added, but could not be turned on: ${why}`, notTurnedOn: why };
+      return why === undefined ? { replaced } : { error: why, storedName: r.theme.name };
     });
   }
 
