@@ -1270,12 +1270,16 @@ impl<'a> Transactions<'a> {
                     .and_then(|pin| Ok(Target::pinned(&pin)?.pin.sha256 == pin.sha256))
                     .unwrap_or(false)
             };
-            let settled = intent["settled"].as_array();
+            let settled = intent["settled"]
+                .as_array()
+                .map(Vec::as_slice)
+                .unwrap_or_default();
             let finished = committed
                 || now.iter().zip(files).all(|((_, t), f)| {
                     t.as_ref()
                         .is_some_and(|t| json!(t.pin.sha256) == f["after"])
-                }) && settled.into_iter().flatten().all(as_read);
+                }) && settled.iter().all(as_read)
+                    && unpinned_targets_match(intent, files, settled);
             let outcome = if finished {
                 if !committed {
                     finish(&mut state, intent, &id);
@@ -1423,9 +1427,30 @@ fn set_of<'a>(file: &'a Value, intent: &'a Value) -> &'a str {
         .unwrap_or_default()
 }
 
+fn recorded_sets(intent: &Value) -> impl Iterator<Item = &Value> {
+    std::iter::once(intent).chain(intent["also"].as_array().into_iter().flatten())
+}
+
+fn unpinned_targets_match(intent: &Value, files: &[Value], settled: &[Value]) -> bool {
+    if intent["op"] != "apply" {
+        return true;
+    }
+    let pins = files.iter().map(|f| &f["pin"]).chain(settled);
+    recorded_sets(intent)
+        .flat_map(|r| r["record"]["targets"].as_array().into_iter().flatten())
+        .filter(|t| !pins.clone().any(|p| p["target"] == t["target"]))
+        .all(|t| {
+            let Some(path) = t["target"].as_str() else {
+                return false;
+            };
+            Target::resolve(&Selection::File(path.into())).is_ok_and(|now| {
+                now.pin.target == Path::new(path) && json!(now.pin.sha256) == t["applied_sha256"]
+            })
+        })
+}
+
 fn finish(state: &mut Value, intent: &Value, journal: &Value) {
-    let also = intent["also"].as_array().into_iter().flatten();
-    for of in std::iter::once(intent).chain(also) {
+    for of in recorded_sets(intent) {
         if let Some(rec) = of.get("record") {
             let set = of["set"].as_str().unwrap_or_default();
             record_set(state, set, (!rec.is_null()).then(|| rec.clone()));

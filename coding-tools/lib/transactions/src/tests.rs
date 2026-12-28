@@ -3465,6 +3465,34 @@ fn reconcile_checks_an_unchanged_sibling_before_committing_the_set() {
 }
 
 #[test]
+fn reconcile_checks_the_record_when_an_unchanged_sibling_has_no_pin() {
+    for edited in [false, true] {
+        let t = Tmp::new();
+        let (a, b, mem, data) = two(&t);
+        let tx = Transactions::new(&mem, &data);
+        let sel = [Selection::File(a.clone()), Selection::File(b.clone())];
+        let x = json!({"x": 1});
+        std::fs::write(&b, Json::render(&x).unwrap()).unwrap();
+        let mut j = crash(&tx, &mem, "s", &sel, 0, x);
+        j["intent"].as_object_mut().unwrap().remove("settled");
+        if edited {
+            std::fs::write(&b, THEIRS).unwrap();
+        }
+        let r = tx.reconcile(&[j]).unwrap();
+        if edited {
+            assert_eq!(r[0]["outcome"], "rolled_back");
+            assert_eq!(read(&a).unwrap(), "{}\n");
+            assert_eq!(read(&b).unwrap(), THEIRS);
+            assert_eq!(tx.status().unwrap()["sets"], json!({}));
+        } else {
+            assert_eq!(r[0]["outcome"], "committed");
+            assert_eq!(settings_at(&a), json!({"x": 1}));
+            assert_eq!(tx.preview("s", &sel, &Json).unwrap()["applied"], true);
+        }
+    }
+}
+
+#[test]
 fn a_stop_while_sets_are_applied_together_is_reconciled_for_all_of_them() {
     let t = Tmp::new();
     let (a, b, mem, data) = two(&t);
