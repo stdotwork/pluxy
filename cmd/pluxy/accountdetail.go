@@ -14,8 +14,13 @@ func (o *overview) accountDetail(a management.Account, width int) []line {
 	now := o.at
 	t, state := o.accountState(a)
 	name := handle(o.handles, a.ID)
-	head := line{swatch(slotOf("provider", a.Extension), "● "), {text: shownName(a), tone: strong}, {text: "  " + providerTitle(a.Extension), tone: quiet}, {text: "  " + state, tone: t}}
-	out := []line{head.cut(width), nil}
+	label := line{swatch(slotOf("provider", a.Extension), "● "), {text: shownName(a), tone: strong}}
+	details := line{{text: "  " + providerTitle(a.Extension), tone: quiet}, {text: "  " + state, tone: t}}
+	out := []line{label.with(details...)}
+	if out[0].width() > width {
+		out = append([]line{label.cut(width)}, details.wrap(width)...)
+	}
+	out = append(out, nil)
 	if p := accountProblem(a, name); !a.Disabled && t == bad {
 		out = append(append(out, problemLines([]problem{p}, width)...), nil)
 	}

@@ -262,6 +262,31 @@ func TestSafeModeNeedsANewLaunch(t *testing.T) {
 	}
 }
 
+func TestAccountShowKeepsStateAfterLongNames(t *testing.T) {
+	f := newPeopleCore(t, person("work", strings.Repeat("国際開発部", 12)+"本社", "claude"))
+	for _, safe := range []bool{false, true} {
+		f.mu.Lock()
+		f.safeMode = safe
+		f.mu.Unlock()
+		want := "ready"
+		if safe {
+			want = "paused in safe mode"
+		}
+		for _, width := range []int{60, 80, 120} {
+			onTerminal(t, width)
+			out, errOut, code := f.run("account", "show", "work")
+			if code != exitOK || errOut != "" || strings.Count(out, want) != 1 || !strings.Contains(out, "国際開発部") {
+				t.Errorf("at %d columns want %q once, exit %d, %s%s", width, want, code, out, errOut)
+			}
+			for _, row := range strings.Split(out, "\n") {
+				if textWidth(row) > width {
+					t.Errorf("at %d columns: %q is too wide", width, row)
+				}
+			}
+		}
+	}
+}
+
 func TestLinesFitTheTerminal(t *testing.T) {
 	now := time.Date(2026, 3, 1, 12, 0, 0, 0, time.UTC)
 	long := strings.Repeat("家のアカウント🚀", 9)
