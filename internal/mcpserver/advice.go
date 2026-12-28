@@ -53,7 +53,6 @@ func recommend(c *session, a arguments) (any, error) {
 	sessionID := c.caller(a).id
 	best := -2.0
 	var selected route.PlanStep
-	now := c.server.now()
 	for _, name := range names[:min(len(names), maxRoutes)] {
 		q := url.Values{"model": {name}}
 		if sessionID != "" {
@@ -81,7 +80,8 @@ func recommend(c *session, a arguments) (any, error) {
 			continue
 		}
 		score := -1.0
-		if q := first.Quota; q != nil && !q.ReadAt.Before(now.Add(-15*time.Minute)) && (q.ResetsAt == nil || q.ResetsAt.After(now)) {
+		now := c.server.now()
+		if q := first.Quota; q != nil && recentReading(q.ReadAt, now) && (q.ResetsAt == nil || q.ResetsAt.After(now)) {
 			score = q.LeftPercent
 		}
 		if score <= best {
@@ -100,9 +100,14 @@ func recommend(c *session, a arguments) (any, error) {
 		if _, err := c.get(cmd, accountPath(answer.Account)+"/quota/history", url.Values{"since": {"2h"}}, &history); err != nil {
 			return nil, err
 		}
-		answer.Outlook = forecast(history.Readings, selected.Model, now, time.Duration(minutes)*time.Minute)
+		answer.Outlook = forecast(history.Readings, selected.Model, c.server.now(), time.Duration(minutes)*time.Minute)
 	}
 	return answer, nil
+}
+
+func recentReading(at, now time.Time) bool {
+	age := now.Sub(at)
+	return age >= 0 && age <= 15*time.Minute
 }
 
 type outlook struct {
@@ -118,7 +123,7 @@ func forecast(readings []management.QuotaReply, model string, now time.Time, dur
 		return unknown
 	}
 	last := readings[len(readings)-1]
-	if last.Quota == nil || last.FetchedAt.Before(now.Add(-15*time.Minute)) || last.FetchedAt.After(now) {
+	if last.Quota == nil || !recentReading(last.FetchedAt, now) {
 		return unknown
 	}
 	checked, missing := 0, false
