@@ -48,6 +48,7 @@ type ServeConfig struct {
 }
 
 type Node struct {
+	ID             string   `json:"ID,omitempty"`
 	HostName       string   `json:"HostName"`
 	DNSName        string   `json:"DNSName"`
 	OS             string   `json:"OS"`
@@ -92,7 +93,7 @@ func Running(host, tailnet string, https bool) *Status {
 		Version:        "1.104.7-fake",
 		BackendState:   "Running",
 		TUN:            true,
-		Self:           &Node{HostName: host, DNSName: dns, OS: "linux", TailscaleIPs: []string{"100.64.0.1", "fd7a:115c:a1e0::1"}, Online: true},
+		Self:           &Node{ID: "fake-" + host + "." + tailnet, HostName: host, DNSName: dns, OS: "linux", TailscaleIPs: []string{"100.64.0.1", "fd7a:115c:a1e0::1"}, Online: true},
 		CurrentTailnet: &Tailnet{Name: tailnet, MagicDNSSuffix: tailnet, MagicDNSEnabled: true},
 		Peer:           map[string]Node{},
 	}

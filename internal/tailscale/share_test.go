@@ -867,3 +867,106 @@ func TestInterruptedMoveKeepsBothRoutesAccountedFor(t *testing.T) {
 		})
 	}
 }
+
+func TestShareWaitsForTheOriginalMachine(t *testing.T) {
+	const home = "home.tail.example"
+	for _, pending := range []bool{false, true} {
+		for _, tc := range []string{"no DNS name", "no node ID", "different profile", "different ID at same address"} {
+			t.Run(fmt.Sprintf("pending=%t/%s", pending, tc), func(t *testing.T) {
+				l := newShareLab(t, tailscaletest.State{Status: tailscaletest.Running("home", "tail.example", false)})
+				first, err := l.share()
+				if err != nil {
+					t.Fatal(err)
+				}
+				if pending {
+					st := l.fake.Get()
+					st.Status = tailscaletest.Running("home", "tail.example", true)
+					st.ReadsFailAfterWrite = &tailscaletest.Fail{Stderr: "error: cannot verify replacement"}
+					l.fake.Set(st)
+					if _, err := l.share(); err == nil {
+						t.Fatal("expected an interrupted move")
+					}
+				}
+				original := l.fake.Get()
+				original.ServeFail = nil
+				st := l.fake.Get()
+				st.ServeFail = nil
+				switch tc {
+				case "no DNS name":
+					st.Status.Self.DNSName = ""
+				case "no node ID":
+					st.Status.Self.ID = ""
+				case "different profile":
+					st.Status = tailscaletest.Running("work", "other.example", true)
+					st.Serve = web("work.other.example", 80, false, map[string]tailscaletest.Handler{"/": {Proxy: coreTarget}})
+					st.Serve.TCP["443"] = tailscaletest.TCP{HTTPS: true}
+					st.Serve.Web["work.other.example:443"] = tailscaletest.Web{Handlers: map[string]tailscaletest.Handler{"/": {Proxy: coreTarget}}}
+				case "different ID at same address":
+					st.Status.Self.ID = "other"
+				}
+				l.fake.Set(st)
+				l.clearCalls(t)
+				l.m = l.method()
+				l.m.Check(t.Context())
+				if got := l.m.currentShare(); got.State != management.ShareTrouble || got.Problem == nil {
+					t.Errorf("check: %+v", got)
+				}
+				if _, err := l.share(); err == nil {
+					t.Error("share accepted another machine")
+				}
+				if _, err := l.unshare(); err == nil {
+					t.Error("unshare forgot the original machine")
+				}
+				if got := l.changes(); len(got) != 0 {
+					t.Errorf("changed routes without identifying the original machine: %q", got)
+				}
+				l.m = l.method()
+				if sh, ok := l.m.Shared(); !ok || sh.URL != first.URL {
+					t.Fatalf("lost earlier share: %+v, present %v", sh, ok)
+				}
+				l.fake.Set(original)
+				l.m.Check(t.Context())
+				after := l.fake.Get()
+				if len(handlers(after, home, 80)) != 0 || len(handlers(after, home, 443)) != 0 || l.m.currentShare().State != management.ShareOff {
+					t.Errorf("unshare on original machine: %+v", after.Serve)
+				}
+			})
+		}
+	}
+}
+
+func TestUnshareWithAnOlderTailscaleOrMagicDNSOff(t *testing.T) {
+	for _, older := range []bool{false, true} {
+		t.Run(fmt.Sprintf("no_node_id=%t", older), func(t *testing.T) {
+			status := tailscaletest.Running("home", "tail.example", true)
+			if older {
+				status.Self.ID = ""
+			}
+			l := newShareLab(t, tailscaletest.State{Status: status})
+			if _, err := l.share(); err != nil {
+				t.Fatal(err)
+			}
+			l.m = l.method()
+			l.clearCalls(t)
+			st := l.fake.Get()
+			if older {
+				st.Status.Self.DNSName = "another.tail.example."
+				l.fake.Set(st)
+				l.m.Check(t.Context())
+				if len(l.changes()) != 0 || l.m.currentShare().State != management.ShareTrouble {
+					t.Fatalf("followed a different name without a node ID: %q", l.changes())
+				}
+				st.Status.Self.DNSName = "home.tail.example."
+			} else {
+				st.Status.CurrentTailnet.MagicDNSEnabled = false
+			}
+			l.fake.Set(st)
+			if _, err := l.unshare(); err != nil {
+				t.Fatal(err)
+			}
+			if len(l.fake.Get().Serve.Web) != 0 {
+				t.Fatalf("left routes: %+v", l.fake.Get().Serve)
+			}
+		})
+	}
+}
