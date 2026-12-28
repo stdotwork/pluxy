@@ -475,8 +475,10 @@ func writeEndpointReplyFor(w http.ResponseWriter, r *http.Request, stream Stream
 	comments := sse && !noBody && ep.format != llm.FormatGeminiInteractions && ep.format != llm.FormatGeminiREST && !storesResources(ep.format)
 	binary := llm.EndpointBodyIsBase64(ep.format, reply.ContentType)
 	var decoded base64Pieces
+	rc := http.NewResponseController(w)
 	w.Header().Set("Content-Type", reply.ContentType)
 	if sse {
+		defer limitCancelledStreamWrites(r.Context(), rc)()
 		w.Header().Set("Cache-Control", "no-cache")
 		w.Header().Set("X-Accel-Buffering", "no")
 	}
@@ -488,7 +490,6 @@ func writeEndpointReplyFor(w http.ResponseWriter, r *http.Request, stream Stream
 		m.sent = status
 	}
 	renamed := newReplyBody(t.replyModel, atCore, reply.ContentType)
-	rc := http.NewResponseController(w)
 	var out io.Writer = w
 	flush := rc.Flush
 	var ka *keepAlive

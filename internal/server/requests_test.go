@@ -782,12 +782,26 @@ func TestRequestsKeepNoClientKey(t *testing.T) {
 
 func TestRequestsCancelWhileClientIsNotReading(t *testing.T) {
 	t.Parallel()
+	text := strings.Repeat("a", 256<<10)
+	t.Run("Chat", func(t *testing.T) {
+		delta := llm.Event{Type: llm.EventTextDelta, Index: 0, Delta: text}
+		reply := &events{evs: slices.Concat(replyStart, []llm.Event{delta}, replyEnd)}
+		checkCancelWhileClientIsNotReading(t, "/v1/chat/completions", heldChatStreamBody, reply)
+	})
+	t.Run("Gemini Interactions", func(t *testing.T) {
+		data := `{"event_type":"content.delta","delta":{"type":"text","text":"` + text + `"}}`
+		reply := pausedEndpointReply(llm.FormatGeminiInteractions, "text/event-stream", []string{"event: content.delta\ndata: " + data + "\n\n"}, nil)
+		checkCancelWhileClientIsNotReading(t, "/v1beta/interactions", `{"model":"models/m1","input":"hi","stream":true}`, reply)
+	})
+}
+
+func checkCancelWhileClientIsNotReading(t *testing.T, path, body string, reply route.Stream) {
+	t.Helper()
 	c := newRequestsCoreWith(t, "k", true, nil)
 	c.client.Transport.(*http.Transport).HTTP2 = &http.HTTP2Config{MaxReceiveBufferPerStream: 64 << 10}
-	delta := llm.Event{Type: llm.EventTextDelta, Index: 0, Delta: strings.Repeat("a", 256<<10)}
-	h := c.holding(slices.Concat(replyStart, []llm.Event{delta}), replyEnd)
-	close(h.release)
-	resp, err := c.post(t.Context(), "/v1/chat/completions", heldChatStreamBody)
+	f := func(context.Context, llm.Request) route.Stream { return reply }
+	c.reply.Store(&f)
+	resp, err := c.post(t.Context(), path, body)
 	if err != nil {
 		t.Fatal(err)
 	}
