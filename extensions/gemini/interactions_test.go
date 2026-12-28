@@ -244,9 +244,13 @@ func want64(t *testing.T, name string, got *int64, want int64) {
 }
 
 func TestInteractionsUsage(t *testing.T) {
-	long := interactionsUsage(json.RawMessage(`{"total_input_tokens":11,"total_output_tokens":7,"total_cached_tokens":3,"total_thought_tokens":5}`))
+	long := interactionsUsage(json.RawMessage(`{"total_input_tokens":11,"total_output_tokens":2,"total_cached_tokens":3,"total_thought_tokens":5,"total_tokens":18}`))
 	short := interactionsUsage(json.RawMessage(`{"input_tokens":11,"output_tokens":7,"cached_tokens":3,"reasoning_tokens":5}`))
-	for name, u := range map[string]*llm.Usage{"total_ names": long, "short names": short} {
+	fallback := interactionsUsage(json.RawMessage(`{
+		"total_input_tokens":null,"input_tokens":11,"total_output_tokens":null,"output_tokens":7,
+		"total_cached_tokens":null,"cached_tokens":3,"total_thought_tokens":null,"reasoning_tokens":5
+	}`))
+	for name, u := range map[string]*llm.Usage{"total_ names": long, "short names": short, "null totals": fallback} {
 		if u == nil {
 			t.Errorf("%s: usage is nil", name)
 			continue
@@ -261,7 +265,18 @@ func TestInteractionsUsage(t *testing.T) {
 	} else if u.OutputTokens != nil {
 		t.Errorf("output = %d, want nil when the upstream named none", *u.OutputTokens)
 	}
-	for _, raw := range []string{``, `null`, `{}`, `{"total_cached_tokens":3}`} {
+	zero := interactionsUsage(json.RawMessage(`{
+		"total_input_tokens":0,"input_tokens":11,"total_output_tokens":0,"output_tokens":7,
+		"total_cached_tokens":0,"cached_tokens":3,"total_thought_tokens":0,"reasoning_tokens":5
+	}`))
+	if zero == nil {
+		t.Fatal("zero totals: usage is nil")
+	}
+	want64(t, "zero input", zero.InputTokens, 0)
+	want64(t, "zero output", zero.OutputTokens, 0)
+	want64(t, "zero cached", zero.CachedInputTokens, 0)
+	want64(t, "zero reasoning", zero.ReasoningTokens, 0)
+	for _, raw := range []string{``, `null`, `{}`, `{"total_cached_tokens":3}`, `{"total_input_tokens":null,"output_tokens":null}`} {
 		if u := interactionsUsage(json.RawMessage(raw)); u != nil {
 			t.Errorf("interactionsUsage(%q) = %+v, want nil", raw, u)
 		}
@@ -277,7 +292,7 @@ func TestStreamUsage(t *testing.T) {
 		want64(t, "interaction.usage output", u.OutputTokens, 7)
 	}
 
-	top := `{"event_type":"usage","usage":{"input_tokens":2,"output_tokens":1}}`
+	top := `{"event_type":"usage","usage":{"total_input_tokens":null,"input_tokens":2,"total_output_tokens":null,"output_tokens":1}}`
 	if u := streamUsage(top); u == nil {
 		t.Error("top-level usage: usage is nil")
 	} else {

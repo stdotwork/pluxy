@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -333,25 +334,37 @@ func streamUsage(data string) *llm.Usage {
 	return interactionsUsage(ev.Usage)
 }
 
+func generatedTokens(candidates, thoughts *int64) *int64 {
+	if candidates == nil || thoughts == nil {
+		return cmp.Or(candidates, thoughts)
+	}
+	return llm.Int64(*candidates + *thoughts)
+}
+
 func interactionsUsage(raw json.RawMessage) *llm.Usage {
 	var u map[string]json.RawMessage
 	if len(raw) == 0 || json.Unmarshal(raw, &u) != nil || u == nil {
 		return nil
 	}
-	count := func(names ...string) *int64 {
-		for _, n := range names {
-			var v int64
-			if json.Unmarshal(u[n], &v) == nil && u[n] != nil {
-				return &v
-			}
+	count := func(name string) *int64 {
+		var n *int64
+		if u[name] == nil || json.Unmarshal(u[name], &n) != nil {
+			return nil
 		}
-		return nil
+		return n
+	}
+	thoughts := count("total_thought_tokens")
+	output := count("total_output_tokens")
+	if output != nil {
+		output = generatedTokens(output, thoughts)
+	} else {
+		output = cmp.Or(count("output_tokens"), thoughts)
 	}
 	out := &llm.Usage{
-		InputTokens:       count("total_input_tokens", "input_tokens"),
-		OutputTokens:      count("total_output_tokens", "output_tokens"),
-		CachedInputTokens: count("total_cached_tokens", "cached_tokens"),
-		ReasoningTokens:   count("total_thought_tokens", "reasoning_tokens"),
+		InputTokens:       cmp.Or(count("total_input_tokens"), count("input_tokens")),
+		OutputTokens:      output,
+		CachedInputTokens: cmp.Or(count("total_cached_tokens"), count("cached_tokens")),
+		ReasoningTokens:   cmp.Or(thoughts, count("reasoning_tokens")),
 		Raw:               raw,
 	}
 	if out.InputTokens == nil && out.OutputTokens == nil {
