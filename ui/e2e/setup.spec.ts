@@ -94,6 +94,10 @@ test("the browser's Back goes to the step before, a reload stays, and a computer
   await expect(page).toHaveURL(/#\/setup$/);
   await page.getByRole("link", { name: "Use accounts from another computer", exact: true }).click();
   await expect(page.getByLabel("Join code or address")).toBeFocused();
+  await expect(page.getByRole("button", { name: "Add a computer" })).toHaveCount(0);
+  await expect(setupFocus(page)).toBeVisible();
+  await page.reload();
+  await expect(page.getByLabel("Join code or address")).toBeFocused();
   await page.goBack();
   await at("accounts");
 });

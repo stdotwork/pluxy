@@ -48,6 +48,7 @@ export interface SetupState {
   switchBusy: boolean;
   setSwitchBusy: (busy: boolean) => void;
   models?: ServedModel[];
+  accountRead: "loading" | "failed" | "ready";
   proofs: Proofs;
   setProof: (tool: string, next: (now?: Proof) => Proof | undefined) => void;
   accountProofs: ReadonlyMap<string, AccountProof>;

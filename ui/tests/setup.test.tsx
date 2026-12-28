@@ -382,7 +382,7 @@ test("Other service says what it is for, without standing out", async () => {
 test("someone with pluxy on another computer is led to linking until there is an account", async () => {
   const none = await mount({ picks: [CLAUDE_PICK] });
   expect(attribute(linkIn(screen(none.m.root), "Use accounts from another computer"), "href")).toBe(
-    "#/devices?link",
+    "#/setup?link",
   );
   restoreDom();
   const some = await mount({ picks: [CLAUDE_RUNS], accounts: [WORK], skipped: ["accounts"] });
@@ -433,8 +433,78 @@ test("someone back from linking is told where the link to your home stands", asy
     const line = must(withPart(m.root, "setup-link")[0]);
     expect(line.textContent).toContain(says);
     expect(line.textContent).not.toContain("Use accounts from another computer");
-    expect(attribute(linkIn(line, "Open the link"), "href")).toBe("#/devices");
+    expect(attribute(linkIn(line, "Open the link"), "href")).toBe(
+      accounts.length ? "#/devices" : "#/setup?link",
+    );
   }
+});
+
+test("a new device can recheck sharing and choose tools without adding an account or sending a test", async () => {
+  place.hash = "#/setup?link";
+  const { w, m } = await mount({
+    reply: ({ path }) => {
+      if (path === "/link")
+        return {
+          status: 200,
+          body: { state: "linked", name: "Kitchen", home: { name: "Desk" }, connection: "online" },
+        };
+      if (path === "/models") return { status: 200, body: { models: [{ id: "a", accounts: [WORK.id] }] } };
+    },
+  });
+  expect(text(m.root)).toContain("On Desk, open Devices and select Kitchen");
+  expect(text(m.root)).toContain("Accounts from home");
+  expect(text(m.root)).toContain("Save access");
+  expect(text(m.root)).not.toContain("Open Devices");
+  expect(primaryOf(m.root).textContent).toBe("Check again");
+  w.state.accounts = [{ ...WORK, source: "home" }];
+  await press(primaryOf(m.root));
+  expect(text(m.root)).toContain("Kitchen is linked to Desk");
+  expect(primaryOf(m.root).textContent).toBe("Choose tools");
+  await press(primaryOf(m.root));
+  expect(atStep(m.root)).toBe("tools");
+  expect(w.calls.filter((c) => c.method === "POST" && c.path !== "/setup/scan")).toEqual([]);
+});
+
+test("a failed refresh, unavailable account or offline home cannot keep the last success on screen", async () => {
+  place.hash = "#/setup?link";
+  const link: { connection?: string } = { connection: "online" };
+  let failed = "";
+  const w = world({
+    accounts: [{ ...WORK, source: "home" }],
+    reply: ({ path }) => {
+      if (path === failed) return { status: 503 };
+      if (path === "/link")
+        return { status: 200, body: { state: "linked", name: "Kitchen", home: { name: "Desk" }, ...link } };
+      if (path === "/models") return { status: 200, body: { models: [{ id: "a", accounts: [WORK.id] }] } };
+    },
+  });
+  const m = await w.mount(
+    <PrivacyContext.Provider value={privacyMasks(true)}>{page()}</PrivacyContext.Provider>,
+  );
+  expect(primaryOf(m.root).textContent).toBe("Choose tools");
+  expect(text(m.root)).not.toMatch(/Kitchen|Desk|Work/);
+  for (const path of ["/accounts", "/models", "/status", "/link"]) {
+    failed = path;
+    await w.emit(path === "/link" ? "link.changed" : "account.changed");
+    expect(primaryOf(m.root).textContent).toBe("Check again");
+    expect(text(m.root)).not.toContain("Save access");
+    failed = "";
+    await press(primaryOf(m.root));
+    expect(primaryOf(m.root).textContent).toBe("Choose tools");
+  }
+  for (const connection of ["offline", undefined]) {
+    link.connection = connection;
+    await w.emit("link.changed");
+    expect(primaryOf(m.root).textContent).toBe("Check again");
+    expect(text(m.root)).not.toContain("Save access");
+  }
+  link.connection = "online";
+  w.state.accounts = [{ ...WORK, source: "home", quota_only: true }];
+  await press(primaryOf(m.root));
+  expect(primaryOf(m.root).textContent).toBe("Check again");
+  expect(text(m.root)).not.toContain("Save access");
+  await press(buttonIn(m.root, "Add an account"));
+  expect(kindIds(m.root)).toContain("claude");
 });
 
 test("an account that stops working while setup is open no longer counts as ready", async () => {

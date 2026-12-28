@@ -1358,6 +1358,21 @@
     }
   }
 
+  .setup-turn[data-joining] {
+    overflow-wrap: anywhere;
+  }
+
+  @media (max-width: 460px) {
+    .setup-body .proof-node {
+      flex-direction: column;
+      text-align: center;
+    }
+
+    .setup-body .proof-node :is(.setup-tool-name, .proof-name) {
+      max-width: 100%;
+    }
+  }
+
   @media (max-width: 360px) {
     .proof-node {
       flex-direction: column;
