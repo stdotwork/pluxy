@@ -10,6 +10,7 @@ import { type Picked, requestsHref, shortCount } from "./activity";
 import {
   changeWord,
   exactFigure,
+  figure,
   KindMark,
   kindName,
   measureName,
@@ -23,6 +24,11 @@ const t = strings("usage.breakdown", {
   title: "All of them",
   change: "Change",
   share: "Share",
+  charges: "Estimated charges by account",
+  noCharges: "No pay-per-use charges recorded.",
+  known: "Known prices only",
+  requests: "See saved requests for {name} · {share} · {amount}",
+  fewer: "Show fewer",
   failureShare: "Share of failures",
   failedRate: "Failed · Rate",
   failures: "Failed requests for {name} · {failed}",
@@ -79,6 +85,60 @@ const percentOf = (part: number, total: number) => {
   if (percent > 99 && percent < 100) return ">99%";
   return `${Math.round(percent)}%`;
 };
+
+const CHARGES_SHOWN = 3;
+
+export function PaidAccounts({ read, nameOf }: { read: UsageRead; nameOf: NameOf }) {
+  const [all, setAll] = useState(false);
+  const { now, view, span } = read;
+  const total = now.cost_usd ?? 0;
+  const missing = (now.unpriced_requests ?? 0) > (now.unpriced_subscription_requests ?? 0);
+  if (!total) return missing ? null : <p class="usage-driver usage-quiet">{t("noCharges")}</p>;
+  if (view.picks.account) return null;
+  const rows = now.accounts
+    .filter((g) => g.name && (g.cost_usd ?? 0) > 0)
+    .sort((a, b) => (b.cost_usd ?? 0) - (a.cost_usd ?? 0));
+  if (!rows.length) return null;
+  const filters = spanFilters(view, span);
+  return (
+    <section class="usage-driver" aria-labelledby="usage-charges">
+      <div class="usage-section-head">
+        <h2 id="usage-charges">{t("charges")}</h2>
+        {missing && <span>{t("known")}</span>}
+      </div>
+      <ul class="usage-paid-rows usage-charges">
+        {(all ? rows : rows.slice(0, CHARGES_SHOWN)).map((g) => {
+          const name = nameOf("account", g.name, g.label);
+          const amount = g.cost_usd ?? 0;
+          const share = percentOf(amount, total);
+          const cost = figure(amount, "perUse");
+          const label = t("requests", { name, share, amount: cost });
+          return (
+            <li key={g.name}>
+              <a href={requestsHref({ ...filters, account: g.name })} aria-label={label} title={label}>
+                <KindMark by="account" id={g.name} name={name} provider={g.provider} />
+                <span class="usage-paid-name">{name}</span>
+                <span class="usage-share">
+                  <span class="usage-bar" data-paid="use" aria-hidden="true">
+                    <i style={{ width: `${(amount / total) * 100}%` }} />
+                  </span>
+                  <span class="usage-percent">{share}</span>
+                </span>
+                <span class="usage-paid-amount">{cost}</span>
+                <Icon name="arrowUpRight" size={14} />
+              </a>
+            </li>
+          );
+        })}
+      </ul>
+      {rows.length > CHARGES_SHOWN && (
+        <Button size="small" variant="ghost" onClick={() => setAll(!all)}>
+          {all ? t("fewer") : t("showAll", { count: rows.length })}
+        </Button>
+      )}
+    </section>
+  );
+}
 
 const complete = (g: Pick<UsageGroup, "total_requests" | "success_count" | "failure_count">) =>
   g.success_count >= 0 && g.failure_count >= 0 && g.success_count + g.failure_count === g.total_requests;

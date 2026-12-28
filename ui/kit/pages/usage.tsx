@@ -26,7 +26,7 @@ import { shownNames } from "./computers";
 import { CostDriver } from "./costDriver";
 import { Spending } from "./spending";
 import { pageTitle } from "./titles";
-import { UsageBreakdown } from "./usageBreakdown";
+import { PaidAccounts, UsageBreakdown } from "./usageBreakdown";
 import { UsageMovers, UsagePaid, UsageWeek } from "./usageCards";
 import { ComputerFilter, delayedComputers, UsageDelay, useLocalComputer } from "./usageComputers";
 import { UsageHistory } from "./usageHistory";
@@ -313,6 +313,9 @@ function UsageBody(props: {
           compared={compared}
           onMeasure={(next) => props.onView({ ...view, measure: next })}
         />
+        {measure === "perUse" && read.key === readKey(view) && (
+          <PaidAccounts key={read.key} read={same} nameOf={nameOf} />
+        )}
         {read.view.day && measure === "perUse" && <CostDriver read={same} compared={compared} />}
         <div class="usage-main">
           <div class="usage-by-head">
