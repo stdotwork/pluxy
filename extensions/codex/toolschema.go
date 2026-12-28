@@ -664,12 +664,11 @@ func makeOptionalPropsNullable(v any) bool {
 }
 
 func nullableSchema(pm map[string]any) map[string]any {
-	if schemaAllowsNull(pm) {
+	policy := schemaNullability(pm)
+	if policy == nullAllowed {
 		return pm
 	}
-	_, hasRef := pm["$ref"]
 	_, hasConst := pm["const"]
-	_, hasAllOf := pm["allOf"]
 	types, typeList := pm["type"].([]any)
 	t, typeString := pm["type"].(string)
 	typeString = typeString && t != ""
@@ -684,7 +683,7 @@ func nullableSchema(pm map[string]any) map[string]any {
 		}
 	}
 	switch {
-	case hasRef || hasConst || hasAllOf || limits > 1:
+	case policy == nullNeedsWrapper || hasConst || limits > 1:
 		outer := map[string]any{}
 		inner := maps.Clone(pm)
 		for _, meta := range []string{"description", "title"} {
@@ -709,16 +708,22 @@ func nullableSchema(pm map[string]any) map[string]any {
 	return pm
 }
 
-func schemaAllowsNull(pm map[string]any) bool {
+type nullability int
+
+const (
+	nullAllowed nullability = iota
+	nullExcluded
+	nullNeedsWrapper
+)
+
+func schemaNullability(pm map[string]any) nullability {
 	if _, ok := pm["$ref"]; ok {
-		return false
+		return nullNeedsWrapper
 	}
 	if _, ok := pm["allOf"]; ok {
-		return false
+		return nullNeedsWrapper
 	}
-	limited := false
 	if t, ok := pm["type"]; ok {
-		limited = true
 		allowed := false
 		switch t := t.(type) {
 		case string:
@@ -731,36 +736,41 @@ func schemaAllowsNull(pm map[string]any) bool {
 			}
 		}
 		if !allowed {
-			return false
+			return nullExcluded
 		}
 	}
-	if c, ok := pm["const"]; ok {
-		limited = true
-		if c != nil {
-			return false
-		}
+	if pm["const"] != nil {
+		return nullExcluded
 	}
-	if vals, ok := pm["enum"].([]any); ok {
-		limited = true
-		if !slices.Contains(vals, nil) {
-			return false
-		}
+	if vals, ok := pm["enum"].([]any); ok && !slices.Contains(vals, nil) {
+		return nullExcluded
 	}
-	for _, uk := range []string{"anyOf", "oneOf"} {
-		if branches, ok := pm[uk].([]any); ok {
-			limited = true
-			allowed := false
-			for _, b := range branches {
-				if bm, ok := b.(map[string]any); ok && schemaAllowsNull(bm) {
-					allowed = true
-				}
+	for _, key := range []string{"anyOf", "oneOf"} {
+		branches, ok := pm[key].([]any)
+		if !ok {
+			continue
+		}
+		matches := 0
+		for _, branch := range branches {
+			bm, ok := branch.(map[string]any)
+			if !ok {
+				return nullNeedsWrapper
 			}
-			if !allowed {
-				return false
+			switch schemaNullability(bm) {
+			case nullAllowed:
+				matches++
+			case nullNeedsWrapper:
+				return nullNeedsWrapper
 			}
 		}
+		if matches == 0 {
+			return nullExcluded
+		}
+		if key == "oneOf" && matches > 1 {
+			return nullNeedsWrapper
+		}
 	}
-	return limited
+	return nullAllowed
 }
 
 func stringSet(v any) map[string]bool {
