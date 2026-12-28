@@ -228,6 +228,9 @@ type Store struct {
 	todayMu sync.Mutex
 	today   *todayRows
 
+	deviceMu  sync.Mutex
+	deviceLog deviceLog
+
 	sumMu     sync.Mutex
 	summaries map[string]*daySummaryFile
 }

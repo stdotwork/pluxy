@@ -1,6 +1,15 @@
 package usage
 
-import "time"
+import (
+	"bytes"
+	"crypto/sha256"
+	"io"
+	"os"
+	"path/filepath"
+	"time"
+
+	"github.com/stdotwork/pluxy/internal/private"
+)
 
 type DeviceRequests struct {
 	LastHour int64
@@ -52,6 +61,9 @@ func (s *Store) DeviceRequests(now time.Time, ids []string) map[string]DeviceReq
 			continue
 		}
 		if incomplete {
+			if pending == nil {
+				pending = make([]hit, 0, min(s.n, DefaultMaxEvents))
+			}
 			pending = append(pending, hit{e.Seq, e.Device, e.Timestamp})
 		} else {
 			countEvent(e.Device, e.Timestamp)
@@ -68,7 +80,7 @@ func (s *Store) DeviceRequests(now time.Time, ids []string) map[string]DeviceReq
 	}
 	closed := s.summaryDays(Filter{Since: since}, day, incomplete)
 	if incomplete {
-		last, ok := s.readToday(day, start, func(e Event) { countEvent(e.Device, e.Timestamp) })
+		last, ok := s.readDeviceLog(day, start, countEvent)
 		if !ok {
 			for _, id := range ids {
 				counts[id] = DeviceRequests{}
@@ -91,4 +103,84 @@ func (s *Store) DeviceRequests(now time.Time, ids []string) map[string]DeviceReq
 		}
 	}
 	return counts
+}
+
+type deviceLog struct {
+	day   string
+	size  int64
+	sum   []byte
+	last  uint64
+	times map[string][]time.Time
+}
+
+func (s *Store) readDeviceLog(day string, start time.Time, count func(string, time.Time)) (uint64, bool) {
+	s.deviceMu.Lock()
+	path := filepath.Join(s.dir, day+daySuffix)
+	info, err := os.Lstat(path)
+	if err == nil && info.Size() > maxTodayBytes {
+		s.deviceLog = deviceLog{}
+		s.deviceMu.Unlock()
+		return s.readToday(day, start, func(e Event) { count(e.Device, e.Timestamp) })
+	}
+	defer s.deviceMu.Unlock()
+	if err != nil || !info.Mode().IsRegular() {
+		return 0, false
+	}
+	file, err := private.Open(path)
+	if err != nil {
+		return 0, false
+	}
+	defer file.Close()
+	if s.onReadRaw != nil {
+		s.onReadRaw(day)
+	}
+	return s.deviceLog.read(file, day, start, count)
+}
+
+func (log *deviceLog) read(file *os.File, day string, start time.Time, count func(string, time.Time)) (uint64, bool) {
+	h := sha256.New()
+	if log.day == day {
+		if _, err := io.CopyN(h, file, log.size); err != nil || !bytes.Equal(h.Sum(nil), log.sum) {
+			if _, err := file.Seek(0, io.SeekStart); err != nil {
+				return 0, false
+			}
+			h.Reset()
+			*log = deviceLog{}
+		}
+	}
+	if log.day != day {
+		*log = deviceLog{day: day, times: map[string][]time.Time{}}
+	}
+	for id, times := range log.times {
+		for _, at := range times {
+			count(id, at)
+		}
+	}
+	keep := true
+	err := readDayRecords(file, func(line []byte) bool {
+		if len(line) == 0 {
+			return false
+		}
+		log.size += int64(len(line))
+		keep = log.size <= maxTodayBytes && line[len(line)-1] == '\n'
+		if keep {
+			h.Write(line)
+		}
+		return true
+	}, func(e Event) {
+		log.last = max(log.last, e.Seq)
+		if !e.Timestamp.Before(start) {
+			count(e.Device, e.Timestamp)
+			if keep {
+				log.times[e.Device] = append(log.times[e.Device], e.Timestamp)
+			}
+		}
+	})
+	last := log.last
+	if err == nil && keep {
+		log.sum = h.Sum(nil)
+	} else {
+		*log = deviceLog{}
+	}
+	return last, err == nil
 }
