@@ -439,6 +439,28 @@ test("someone back from linking is told where the link to your home stands", asy
   }
 });
 
+test("a declined link explains why Setup is asking again, without repeating an old decline", async () => {
+  place.hash = "#/setup?link";
+  const home = { core_id: "desk", name: "Desk", address: THERE };
+  const ended = { why: "declined", at: new Date().toISOString(), home };
+  const local = { core_id: "kitchen", name: "Kitchen" };
+  let link: object = { ...local, state: "none", ended };
+  const { w, m } = await mount({
+    reply: ({ path }) => (path === "/link" ? { status: 200, body: link } : undefined),
+  });
+  await import("../kit/pages/groups/devices");
+  await flush();
+  const notice = "Desk declined the link request";
+  expect(m.text()).not.toContain(notice);
+  link = { ...local, state: "waiting", home, match: "blue-tall-wall" };
+  await w.emit("link.changed");
+  expect(m.text()).toContain("Waiting for Desk to approve");
+  link = { ...local, state: "none", ended: { ...ended, at: new Date().toISOString() } };
+  await w.emit("link.changed");
+  expect(m.text()).toContain(notice);
+  expect(m.text()).toContain("Join code or address");
+});
+
 test("a new device can recheck sharing and choose tools without adding an account or sending a test", async () => {
   place.hash = "#/setup?link";
   const { w, m } = await mount({
@@ -462,6 +484,7 @@ test("a new device can recheck sharing and choose tools without adding an accoun
   expect(primaryOf(m.root).textContent).toBe("Choose tools");
   await press(primaryOf(m.root));
   expect(atStep(m.root)).toBe("tools");
+  await goRail(m.root, "done");
   expect(w.calls.filter((c) => c.method === "POST" && c.path !== "/setup/scan")).toEqual([]);
 });
 
@@ -509,6 +532,7 @@ test("a failed refresh, unavailable account or offline home cannot keep the last
 
 test("an account that stops working while setup is open no longer counts as ready", async () => {
   const { w, m } = await mount(READY);
+  await checkTools(m.root);
   expect(heading(m.root).textContent).toBe("pluxy is working");
   w.state.accounts = [{ ...WORK, state: "reauth_required" }];
   await w.emit("account.changed");
@@ -543,6 +567,7 @@ test("a key beside a signed-out subscription counts as working only when core se
   expect(text(aside.m.root)).toContain("Add an AI account, so pluxy has something to answer with.");
   restoreDom();
   const used = await beside([{ accounts: [KEY.id] }]);
+  await checkTools(used.m.root);
   expect(heading(used.m.root).textContent).toBe("pluxy is working");
   await goRail(used.m.root, "accounts");
   expect(text(used.m.root)).toContain("Paid keyReady");
@@ -1035,11 +1060,31 @@ test("Tools with several to connect connects them all with one button, and says 
   expect(footLabels(m.root)).toEqual(["Back", "Check connection"]);
 });
 
-test("Done sends one request as each connected tool and says who answered", async () => {
+const checkTools = async (root: Parameters<typeof screen>[0]) => {
+  await goRail(root, "tools");
+  await press(buttonIn(foot(root), "Check connection"));
+};
+
+test("opening Done, travelling through history and finishing never test a tool", async () => {
+  const { w, m } = await mount(READY);
+  expect(atStep(m.root)).toBe("done");
+  await goRail(m.root, "tools");
+  await travel(-1);
+  expect(atStep(m.root)).toBe("done");
+  expect(text(m.root)).toContain("cost money");
+  await press(buttonIn(foot(m.root), "Go to Overview"));
+  expect(w.calls.filter((c) => c.path.endsWith("/test"))).toEqual([]);
+});
+
+test("Check connection sends one request as each connected tool and says who answered", async () => {
   const { w, m } = await mount({
     ...READY,
     clients: [CONNECTED, client("codex", "Codex", { state: "configured" })],
   });
+  expect(w.calls.filter((c) => c.path.endsWith("/test"))).toEqual([]);
+  await goRail(m.root, "tools");
+  expect(text(m.root)).toContain("one test per connected tool");
+  await press(buttonIn(foot(m.root), "Check connection"));
   expect(atStep(m.root)).toBe("done");
   expect(w.sent("POST", "/setup/clients/claude-code/test")).toHaveLength(1);
   expect(w.sent("POST", "/setup/clients/codex/test")).toHaveLength(1);
@@ -1053,13 +1098,14 @@ test("Done sends one request as each connected tool and says who answered", asyn
   expect(w.sent("POST", "/setup/clients/claude-code/test")).toHaveLength(1);
 });
 
-test("Done checks only the tools still connected after a rescan during the first test", async () => {
+test("a rescan during a check never tests disconnected or newly found tools", async () => {
   const first = Promise.withResolvers<{ status: number; body: object }>();
   const { w, m } = await mount({
     ...READY,
     clients: [CONNECTED, client("codex", "Codex", { state: "configured" })],
     reply: (c) => (c.path === "/setup/clients/claude-code/test" ? first.promise : undefined),
   });
+  await checkTools(m.root);
   expect(w.sent("POST", "/setup/clients/claude-code/test")).toHaveLength(1);
   expect(w.sent("POST", "/setup/clients/codex/test")).toHaveLength(0);
   w.state.setup.found.clients = [CONNECTED, client("gemini", "Gemini", { state: "configured" })];
@@ -1072,9 +1118,8 @@ test("Done checks only the tools still connected after a rescan during the first
   await flush();
   expect(w.calls.filter((c) => c.path.endsWith("/test")).map((c) => c.path)).toEqual([
     "/setup/clients/claude-code/test",
-    "/setup/clients/gemini/test",
   ]);
-  expect(states(m.root)).toEqual(["passed", "passed"]);
+  expect(states(m.root)).toEqual(["passed", "waiting"]);
 });
 
 test("Done says it is checking until the answer is there", async () => {
@@ -1088,6 +1133,7 @@ test("Done says it is checking until the answer is there", async () => {
           })
         : undefined,
   });
+  await checkTools(m.root);
   expect(heading(m.root).textContent).toBe("Checking that it works…");
   expect(states(m.root)).toEqual(["sending"]);
   await act(async () =>
@@ -1111,6 +1157,7 @@ test("a tool that gets no answer says why and what to do, and Try again asks onc
           }
         : undefined,
   });
+  await checkTools(m.root);
   expect(heading(m.root).textContent).toBe("Almost there");
   const line = must(proofs(m.root)[0]);
   expect(line.textContent).toContain("No answer for Claude Code. limit reached.");
@@ -1124,8 +1171,9 @@ test("a tool that gets no answer says why and what to do, and Try again asks onc
 
 test("a Claude subscription gets no message on its own: the tool's own first request is the proof", async () => {
   const { w, m } = await mount({ ...READY, accounts: [SUBSCRIPTION], clients: [KEYED] });
+  await checkTools(m.root);
   expect(w.sent("POST", "/setup/clients/claude-code/test")).toHaveLength(0);
-  expect(heading(m.root).textContent).toBe("One last thing: try it");
+  expect(heading(m.root).textContent).toBe("Try it now or finish setup");
   expect(states(m.root)).toEqual(["waiting"]);
   expect(text(m.root)).toContain("Open Claude Code and send it a message");
   await w.emit("request.finished", finished({ key_id: "key-other" }));
@@ -1176,8 +1224,12 @@ test("Done without a working account says so and leads to adding one", async () 
   }
 });
 
-test("Done with no tool connected tests the account and leads to connecting one", async () => {
-  const { w, m } = await mount({ picks: [CLAUDE_RUNS], accounts: [WORK], skipped: ["tools"] });
+test("Done with no tool connected waits for an explicit test and leads to connecting one", async () => {
+  const { w, m } = await mount({ picks: [CLAUDE_RUNS], accounts: [WORK] });
+  await press(buttonIn(foot(m.root), "Skip for now"));
+  expect(w.sent("POST", "/accounts/acc_00000001/test")).toHaveLength(0);
+  expect(text(m.root)).toContain("cost money");
+  await press(buttonIn(screen(m.root), "Send a test for me"));
   expect(w.sent("POST", "/accounts/acc_00000001/test")).toHaveLength(1);
   expect(heading(m.root).textContent).toBe("pluxy is ready");
   expect(text(m.root)).toContain("Work answered in 420 ms, using model-a.");
@@ -1187,12 +1239,14 @@ test("Done with no tool connected tests the account and leads to connecting one"
 
 test("Done does not attribute the previous account’s answer to its replacement", async () => {
   const { w, m } = await mount({ picks: [CLAUDE_RUNS], accounts: [WORK], skipped: ["tools"] });
+  await press(buttonIn(screen(m.root), "Send a test for me"));
   expect(text(m.root)).toContain("Work answered");
   await goRail(m.root, "accounts");
   w.state.accounts = [HOME];
   await w.emit("account.changed");
   await goRail(m.root, "done");
-  expect(w.sent("POST", "/accounts/acc_00000002/test")).toHaveLength(1);
+  expect(w.sent("POST", "/accounts/acc_00000002/test")).toHaveLength(0);
+  await press(buttonIn(screen(m.root), "Send a test for me"));
   expect(text(m.root)).toContain("Home answered");
   await goRail(m.root, "accounts");
   await goRail(m.root, "done");
@@ -1218,6 +1272,7 @@ test("an interrupted account or tool check points to pluxy and can be retried", 
       skipped: ["tools"],
       reply: (c) => (offline && c.path.endsWith("/test") ? { status: 0 } : undefined),
     });
+    await press(buttonIn(screen(m.root), "Send a test for me"));
     expect(text(m.root)).toContain("Check that pluxy is running");
     offline = false;
     await press(buttonIn(screen(m.root), "Try again"));
@@ -1228,6 +1283,7 @@ test("an interrupted account or tool check points to pluxy and can be retried", 
 
 test("an account whose sign-in is refused says why and links to signing in again", async () => {
   const { m } = await mount(accountTest(REFUSED("the key was refused.")));
+  await press(buttonIn(screen(m.root), "Send a test for me"));
   const line = must(proofs(m.root)[0]);
   expect(attribute(line, "data-state")).toBe("failed");
   expect(line.textContent).toContain("Juniper Lab did not answer: Sign-in refused. the key was refused");
@@ -1236,6 +1292,7 @@ test("an account whose sign-in is refused says why and links to signing in again
 
 test("an account with no models says there is nothing to test it with", async () => {
   const { m } = await mount(accountTest({ error: { code: "no_models", message: "none" } }, 422));
+  await press(buttonIn(screen(m.root), "Send a test for me"));
   expect(states(m.root)).toEqual(["failed"]);
   expect(text(m.root)).toContain("Juniper Lab lists no models, so there is nothing to test it with.");
   expect(attribute(linkIn(screen(m.root), "Open account"), "href")).toContain("acc_00000001");
@@ -1246,6 +1303,7 @@ test("with privacy mode on, a failed test names neither the account nor its emai
   const m = await w.mount(
     <PrivacyContext.Provider value={privacyMasks(true)}>{page()}</PrivacyContext.Provider>,
   );
+  await press(buttonIn(screen(m.root), "Send a test for me"));
   const shown = must(proofs(m.root)[0]).textContent;
   expect(shown).toContain("Ju***ab did not answer");
   expect(shown).toContain("was revoked");
@@ -1373,6 +1431,7 @@ test("reopened once all is done, Setup says pluxy is ready and Home is a click a
   expect(footLabels(m.root)).toEqual(["Back", "Go to Overview"]);
   expect(withPart(m.root, "setup-flow")).toHaveLength(1);
   expect(rail(m.root).map((r) => r.state)).toEqual(["done", "done", "now"]);
+  expect(w.calls.filter((c) => c.path.endsWith("/test"))).toEqual([]);
 });
 
 test("a 401 from any call signs out", async () => {

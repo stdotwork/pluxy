@@ -1,5 +1,5 @@
 import type { ComponentChildren } from "preact";
-import { useEffect, useLayoutEffect } from "preact/hooks";
+import { useLayoutEffect } from "preact/hooks";
 import type { Account, QuotaLimit, SetupClient } from "../api";
 import { Button } from "../base";
 import { Icon, type IconName } from "../icons";
@@ -19,7 +19,7 @@ import type { SetupOptions } from "./setup";
 import { isSkippable, stepDone, stepsFor } from "./setup.helpers";
 import { proofState } from "./setupPicture";
 import { afterRequest, needsOwnRequest, type Proof, type ProofSum, proofOfTest } from "./setupProof";
-import { type SetupNav, StepScreen, useSetupState } from "./setupStep";
+import { type SetupNav, StepScreen, testCost, useSetupState } from "./setupStep";
 import { StartWithComputerRow } from "./startWithComputer";
 import { testFix } from "./toolFix";
 import { toolHref } from "./toolMark";
@@ -28,11 +28,11 @@ const t = strings("setupDone", {
   works: "pluxy is working",
   checking: "Checking that it works…",
   almost: "Almost there",
-  tryIt: "One last thing: try it",
+  tryIt: "Try it now or finish setup",
   ready: "pluxy is ready",
   leadWorks: "A real message went through pluxy and came back.",
   leadChecking: "Sending one short message through pluxy.",
-  leadWaiting: "Send your tool any message. The first answer shows here.",
+  leadWaiting: "To finish without a test, choose Go to Overview.",
   leadNoAccount: "Add an AI account, so pluxy has something to answer with.",
   leadNoTool: "Your account answers. Connect a coding tool to put it to work.",
   left: "Overview reminds you of what is left.",
@@ -108,6 +108,7 @@ function useProofs(clients: SetupClient[]) {
   });
   const ids = clients.map((c) => c.id).join(" ");
   useLayoutEffect(() => {
+    if (!s.takeToolCheck()) return;
     let live = true;
     const run = async () => {
       for (const client of clients) {
@@ -131,14 +132,18 @@ function ToolProof(props: { client: SetupClient; proof?: Proof; onTest: () => vo
   const naming = useNaming(s.accounts);
   const p = usePrivacy();
   const tool = props.client.name;
-  const proof = props.proof ?? { phase: "sending" };
+  const proof = props.proof ?? { phase: "waiting" };
   if (proof.phase === "waiting")
     return (
       <Line
         part="setup-proof"
         state="waiting"
         action={
-          <Button size="small" onClick={props.onTest}>
+          <Button
+            size="small"
+            disabled={s.connected.some((c) => s.proofs[c.id]?.phase === "sending")}
+            onClick={props.onTest}
+          >
             {t("testNow")}
           </Button>
         }
@@ -246,9 +251,6 @@ function useAccountProof(account: Account | undefined) {
       message: error?.message ?? "",
     });
   };
-  useEffect(() => {
-    if (account && !s.accountProofs.has(account.id)) void run();
-  }, [account?.id]);
   return run;
 }
 
@@ -257,7 +259,23 @@ function AccountLine(props: { account: Account; onTest: () => void }) {
   const naming = useNaming(s.accounts);
   const p = usePrivacy();
   const account = naming.of(props.account);
-  const proof = s.accountProofs.get(props.account.id) ?? { phase: "sending" };
+  const proof = s.accountProofs.get(props.account.id);
+  if (!proof) {
+    const quota = checksSubscriptionQuota(props.account);
+    return (
+      <Line
+        part="setup-proof"
+        state="waiting"
+        action={
+          <Button size="small" onClick={props.onTest}>
+            {quota ? quotaCheckText("check") : t("testNow")}
+          </Button>
+        }
+      >
+        <p>{account}</p>
+      </Line>
+    );
+  }
   const again = (
     <Button size="small" onClick={props.onTest}>
       {t("again")}
@@ -369,6 +387,10 @@ export function DoneStep(props: { nav: SetupNav; options?: SetupOptions }) {
         </Button>
       }
     >
+      {(tools.some((c) => s.proofs[c.id]?.phase !== "passed") ||
+        (single && !checksSubscriptionQuota(single) && sum !== "passed")) && (
+        <p class="setup-quiet">{testCost()}</p>
+      )}
       {tools.length > 0 && (
         <div class="proof-lines">
           {tools.map((client) => (

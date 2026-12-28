@@ -340,6 +340,7 @@ export function LinkStep({ nav }: { nav: SetupNav }) {
   const p = usePrivacy();
   const s = useSetupState();
   const { link, devices, live } = useHome();
+  const sawLink = useRef(false);
   const current = link.phase === "ready" ? link.data : undefined;
   const reload = () => {
     link.reload();
@@ -348,6 +349,7 @@ export function LinkStep({ nav }: { nav: SetupNav }) {
   };
   usePoll(reload, 5000, !live && !link.loading && !devices.loading && s.accountRead !== "loading");
   useEffect(() => {
+    if (current && current.state !== "none") sawLink.current = true;
     if (current?.state === "linked") s.reload();
   }, [current?.state, current?.linked_at, current?.home?.core_id, current?.connection]);
   const back = () => nav.go("accounts");
@@ -359,6 +361,10 @@ export function LinkStep({ nav }: { nav: SetupNav }) {
         nav={{ ...nav, back: undefined, moved: false }}
         primary={null}
       >
+        {sawLink.current &&
+          current.ended &&
+          current.ended.why !== "unlinked" &&
+          shownLater(joining, (m) => m.EndedNotice, { ended: current.ended })}
         {shownLater(joining, (m) => m.LinkToHome, { link: current, reload, cancel: back })}
       </StepScreen>
     );

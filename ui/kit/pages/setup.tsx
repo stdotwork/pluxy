@@ -180,6 +180,7 @@ export function SetupPage(props: { options?: SetupOptions }) {
   const [finishing, setFinishing] = useState(false);
   const [switchBusy, setSwitchBusy] = useState(false);
   const [problemText, setProblemText] = useState<string>();
+  const checkTools = useRef(false);
   const [proofs, setProofs] = useState<Proofs>({});
   const [accountProofs, setAccountProofs] = useState(() => new Map<string, AccountProof>());
   const remote = options?.isRemote ?? !onThisMachine(host.address);
@@ -297,7 +298,10 @@ export function SetupPage(props: { options?: SetupOptions }) {
   };
   const nav: SetupNav = {
     moved,
-    next: () => go(steps[index + 1] ?? current),
+    next: () => {
+      checkTools.current = current === "tools";
+      go(steps[index + 1] ?? current);
+    },
     back: index > 0 ? () => go(steps[index - 1] ?? current) : undefined,
     skip: async () => {
       if (!isSkippable(current)) return;
@@ -343,6 +347,11 @@ export function SetupPage(props: { options?: SetupOptions }) {
         ? "failed"
         : "ready",
     proofs,
+    takeToolCheck: () => {
+      const requested = checkTools.current;
+      checkTools.current = false;
+      return requested;
+    },
     setProof: (tool, next) =>
       setProofs((now) => {
         const proof = next(now[tool]);

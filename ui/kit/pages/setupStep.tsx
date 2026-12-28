@@ -13,6 +13,7 @@ import type { ToolsState } from "./tools";
 
 const t = strings("setupStep", {
   back: "Back",
+  testCost: "A test message can use your account’s allowance or cost money.",
   skip: "Skip for now",
   "next.switch": "Continue",
   "next.accounts": "Choose tools",
@@ -22,6 +23,8 @@ const t = strings("setupStep", {
   pooled: { one: "{count} account", other: "{count} accounts, pooled" },
   aside: "{count} kept aside",
 });
+
+export const testCost = () => t("testCost");
 
 export interface SetupNav {
   moved: boolean;
@@ -50,6 +53,7 @@ export interface SetupState {
   models?: ServedModel[];
   accountRead: "loading" | "failed" | "ready";
   proofs: Proofs;
+  takeToolCheck(): boolean;
   setProof: (tool: string, next: (now?: Proof) => Proof | undefined) => void;
   accountProofs: ReadonlyMap<string, AccountProof>;
   setAccountProof: (id: string, proof: AccountProof) => void;

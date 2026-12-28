@@ -126,8 +126,9 @@ in pluxy on another computer, choose **Use accounts from another computer** inst
 after you link, [share an account from home](devices.md#choose-accounts-for-one-computer).
 
 Once an account is ready, select **Choose tools**, then **Connect** beside your coding tool.
-Select **Check connection** to test the settings. pluxy sends a short message or asks you to
-send one from your tool. Your service may charge for a test.
+Select **Check connection** to test the settings. pluxy can send a short message for each
+connected tool or ask you to send one yourself. Your service may charge for a test.
+To finish without testing, select **Done**, then **Go to Overview**.
 
 If the scan fails, choose **Look again**. If your tool isn’t listed, choose **Set up another tool by
 hand** and [copy the settings into your tool](coding-tools.md#if-your-tool-is-missing-from-tools).
