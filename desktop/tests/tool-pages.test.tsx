@@ -1,8 +1,10 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, mock, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { VNode } from "preact";
 import { act } from "preact/test-utils";
+import { systemApi } from "../../ui/kit/api";
+import { KitContext, useKit } from "../../ui/kit/ui";
 import { ClaudeCodePage } from "../src/claudeCode";
 import { ClaudeDesktopPage } from "../src/claudeDesktop";
 import { MISSING_LIBRARY } from "../src/claudeDesktopForm";
@@ -10,6 +12,7 @@ import { readExtraTools } from "../src/clientPage";
 import { CodexPage } from "../src/codex";
 import { GrokPage } from "../src/grok";
 import { HermesPage } from "../src/hermes";
+import { appHost } from "../src/host";
 import { OmpPage } from "../src/omp";
 import { OpenCodePage } from "../src/opencode";
 import { PiPage } from "../src/pi";
@@ -1751,6 +1754,158 @@ describe("the key Connect made", () => {
     ch.release();
     await settle();
   });
+});
+
+describe("importing served models", () => {
+  const load = "Import models from pluxy";
+  const id = "gpt-6.1-sol";
+  const models = (...ids: string[]) => ({
+    status: 200,
+    body: {
+      models: ids.map((id) => ({
+        id,
+        upstream: id,
+        extension: "test/local",
+        accounts: ["local-1"],
+        context_length: 400000,
+        capabilities: { reasoning: true, reasoning_levels: ["high"] },
+      })),
+    },
+  });
+
+  async function open(Page: typeof OpenCodePage, read: unknown) {
+    const unauthorized = mock(() => {});
+    let response: unknown = models(id);
+    const ch = channel({ commands: { core_call: () => response } });
+    const host = appHost({ mode: "local", target: CORE, signed_in: true, remembered: false }, () => {});
+    function Tool() {
+      const kit = useKit();
+      const api = { ...kit.api, servedModels: systemApi(host).servedModels };
+      return (
+        <KitContext.Provider value={{ ...kit, api, unauthorized }}>
+          <Page />
+        </KitContext.Provider>
+      );
+    }
+    const page = await mount(() => <Tool />, ch.invoke);
+    ch.pending()?.answer(read);
+    await settle();
+    const start = async () => {
+      const next = later();
+      response = next.promise;
+      await page.click(load);
+      return async (reply: unknown) => {
+        next.give(reply);
+        await settle();
+      };
+    };
+    return { page, ch, start, unauthorized };
+  }
+
+  async function toggle(page: Mounted, index: number) {
+    const control = all(page.root, "input").filter((i) => i.getAttribute("role") === "switch")[index];
+    if (!control) throw new Error("no model switch");
+    control.checked = !control.checked;
+    await act(async () => {
+      control.dispatchEvent(new Event("change"));
+    });
+  }
+
+  test("OpenCode keeps manual additions, removals and edits made during import", async () => {
+    const read = opencode("not-configured");
+    read.config.models.unshift({ id: "removed", name: "", attachment: false });
+    const { page, ch, start } = await open(OpenCodePage, read);
+    const finish = await start();
+    await page.click("Remove model");
+    await page.click("Yes, remove model");
+    await page.type("Display name", "My Sol");
+    await toggle(page, 0);
+    await page.type("Model ID", "manual");
+    await page.click("Add");
+    await page.select("Default model", "manual");
+    await finish(models(id, "removed", "new"));
+    expect(page.shown("Display name")).toBe("My Sol");
+    await page.click("Connect OpenCode");
+    expect(applies(ch)[0]?.input).toMatchObject({
+      model: "manual",
+      models: [
+        { id, name: "My Sol", attachment: true, reasoning: true, efforts: ["high"] },
+        { id: "manual", name: "", attachment: false },
+        { id: "new", name: "", attachment: false, reasoning: true, efforts: ["high"] },
+      ],
+    });
+  });
+
+  test("Grok Build keeps an explicit default window without marking the file changed", async () => {
+    const { page, start } = await open(GrokPage, grok("configured", true));
+    await page.type("Context window", "100000");
+    expect(page.hasButton("Save")).toBe(true);
+    await page.type("Context window", "200000");
+    expect(page.hasButton("Save")).toBe(false);
+    const finish = await start();
+    await finish(models(id));
+    expect(page.shown("Context window")).toBe("200000");
+  });
+
+  test("Grok Build keeps a chosen window and unlisted rows across imports", async () => {
+    const { page, ch, start } = await open(GrokPage, grok("not-configured"));
+    const first = await start();
+    await first(models(id, "other", "hidden"));
+    const finish = await start();
+    await page.type("Context window", "200000");
+    await toggle(page, 2);
+    await page.select("Default model", "other");
+    await finish(models(id, "hidden", "new"));
+    expect(page.shown("Context window")).toBe("200000");
+    const again = await start();
+    await again(models(id, "hidden"));
+    await page.click("Connect Grok Build");
+    expect(applies(ch)[0]?.input).toMatchObject({
+      model: "other",
+      models: [
+        { model: id, context_window: 200000, reasoning_efforts: ["high"] },
+        { model: "other", context_window: 400000 },
+        { model: "new", context_window: 400000 },
+      ],
+    });
+  });
+
+  for (const [name, Page, read] of [
+    ["OpenCode", OpenCodePage, opencode],
+    ["Grok Build", GrokPage, grok],
+  ] as const) {
+    test(`${name} ignores a sign-in failure that arrives after leaving the page`, async () => {
+      const { page, start, unauthorized } = await open(Page, read("not-configured"));
+      const finish = await start();
+      await page.leave();
+      await finish({ status: 401, error: { code: "unauthorized", message: "Sign in again" } });
+      expect(unauthorized).not.toHaveBeenCalled();
+    });
+
+    test(`${name} releases file actions on failure or cancellation and ignores a late reply`, async () => {
+      const { page, ch, start } = await open(Page, read("not-configured"));
+      const fail = await start();
+      expect(page.canPress(`Connect ${name}`)).toBe(false);
+      expect(page.canPress("Read this file")).toBe(false);
+      expect(page.text()).not.toContain("Answer the confirmation window");
+      await fail({ status: 503, error: { code: "failed", message: "Could not load models" } });
+      expect(page.text()).toContain("Could not load models");
+      expect(page.canPress(`Connect ${name}`)).toBe(true);
+      const late = await start();
+      expect(page.text()).not.toContain("Could not load models");
+      await page.click("Cancel import");
+      expect(page.canPress("Read this file")).toBe(true);
+      const retry = await start();
+      await late(models("stale"));
+      expect(page.canPress(`Connect ${name}`)).toBe(false);
+      await retry(models("fresh"));
+      await page.click(`Connect ${name}`);
+      expect(applies(ch)[0]?.input.models).toHaveLength(2);
+      expect(applies(ch)[0]?.input.models).toContainEqual(
+        expect.objectContaining(name === "OpenCode" ? { id: "fresh" } : { model: "fresh" }),
+      );
+    });
+  }
 });
 
 describe("OpenCode, Oh My Pi, Grok Build, Hermes Agent and Pi", () => {

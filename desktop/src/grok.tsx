@@ -1,7 +1,7 @@
 import { useState } from "preact/hooks";
 import { SettingRow } from "../../ui/kit/parts/settingRow";
 import { strings } from "../../ui/kit/strings";
-import { Button, Notice, PageHead, Switch, useAction, useKit } from "../../ui/kit/ui";
+import { PageHead, Switch } from "../../ui/kit/ui";
 import type { AgentPage } from "./addonItems";
 import {
   FileChoice,
@@ -34,7 +34,8 @@ import {
   WINDOW_MAX,
   withServed,
 } from "./grokForm";
-import { plainReply, useShown } from "./toolWords";
+import { ModelImport, useModelImport } from "./modelImport";
+import { useShown } from "./toolWords";
 
 const t = strings("grok", {
   title: "Grok Build",
@@ -57,7 +58,6 @@ const t = strings("grok", {
   catalog: "Model list",
   catalogNote:
     "The models Grok Build lists from pluxy, each with its context window in tokens, which Grok Build compacts by. Turning one off takes it out of the list when you connect; your own entries stay.",
-  importModels: "Import models from pluxy",
   empty: "No models yet.",
   listed: "List in Grok Build",
   window: "Context window",
@@ -93,7 +93,6 @@ interface Form {
 }
 
 export function GrokPage() {
-  const { api } = useKit();
   const [where, setWhere] = useState<"default" | "file" | "root">("default");
   const [file, setFile] = useState("");
   const [root, setRoot] = useState("");
@@ -107,7 +106,9 @@ export function GrokPage() {
       : where === "root"
         ? { targets: [{ root: root.trim(), path: inRoot.trim() }] }
         : {};
+  const imports = useModelImport();
   const s = useToolSetup<Preview>({
+    importing: imports.busy,
     pkg: PACKAGE,
     name: t("title"),
     scan: "grok-build",
@@ -130,17 +131,10 @@ export function GrokPage() {
   };
   const setRow = (i: number, patch: Partial<Row>) =>
     edit({ rows: form.rows.map((r, j) => (j === i ? { ...r, ...patch } : r)) });
-  const imports = useAction(() => {});
-  const doImport = () =>
-    imports.run(async () => {
-      const r = plainReply(await api.servedModels());
-      if (r.body) edit({ rows: withServed(form.rows, r.body.models) });
-      return r;
-    });
   const chosen = form.rows.filter((r) => r.on);
   const input = () => inputOf(form.rows, form.model);
   const held = heldOf(form.rows, form.model).map((h) => HELD[h]());
-  const dirty = JSON.stringify(form) !== JSON.stringify(read);
+  const dirty = JSON.stringify(input()) !== JSON.stringify(inputOf(read.rows, read.model));
   const st = s.preview?.settings.state === "refused" ? undefined : s.preview?.settings;
   const target = s.preview?.targets[0]?.target;
   const path =
@@ -168,12 +162,15 @@ export function GrokPage() {
       />
       {s.addon === "on" && st && (
         <Section title={t("models")} aside={<SaveButton s={s} dirty={dirty} form={input} held={held} />}>
-          <SettingRow name={t("catalog")} description={t("catalogNote")}>
-            <Button busy={imports.busy} onClick={doImport} disabled={s.busy || imports.busy || !s.core}>
-              {t("importModels")}
-            </Button>
-          </SettingRow>
-          {imports.error && <Notice tone="danger">{shown.text(imports.error)}</Notice>}
+          <ModelImport
+            s={s}
+            imports={imports}
+            name={t("catalog")}
+            description={t("catalogNote")}
+            merge={(models) => {
+              setForm((f) => ({ ...f, rows: withServed(f.rows, models) }));
+            }}
+          />
           {form.rows.length === 0 && (
             <div class="tool-say">
               <p class="muted">{t("empty")}</p>
@@ -195,7 +192,7 @@ export function GrokPage() {
                   step={1000}
                   disabled={!r.on}
                   value={r.window}
-                  onInput={(v) => setRow(i, { window: v ?? 0 })}
+                  onInput={(v) => setRow(i, { window: v ?? 0, windowEdited: true })}
                 />
               </span>
               {r.on && !(Number.isInteger(r.window) && r.window >= 1 && r.window <= WINDOW_MAX) && (

@@ -73,15 +73,18 @@ const ATTACHMENT_NAMES = [
 ];
 export const attachmentDefault = (id: string) => ATTACHMENT_NAMES.some((n) => id.toLowerCase().includes(n));
 
-export const withModels = (have: Model[], found: Model[]) => [
-  ...have.map((h) => {
-    const f = found.find((x) => x.id === h.id);
-    if (!f) return h;
-    const { efforts: _, ...withoutEfforts } = h;
-    return { ...(f.reasoning === false ? withoutEfforts : h), ...metadata(f) };
-  }),
-  ...found.filter((f, i) => !have.some((h) => h.id === f.id) && found.findIndex((g) => g.id === f.id) === i),
-];
+export function withModels(have: Model[], found: Model[], listedAtStart: string[] = []) {
+  const listed = new Set([...listedAtStart, ...have.map((m) => m.id)]);
+  return [
+    ...have.map((h) => {
+      const f = found.find((x) => x.id === h.id);
+      if (!f) return h;
+      const { efforts: _, ...withoutEfforts } = h;
+      return { ...(f.reasoning === false ? withoutEfforts : h), ...metadata(f) };
+    }),
+    ...found.filter((f, i) => !listed.has(f.id) && found.findIndex((g) => g.id === f.id) === i),
+  ];
+}
 
 const TEXT_MAX = 240;
 export const MODELS_MAX = 256;
