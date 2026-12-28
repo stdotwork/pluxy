@@ -149,6 +149,7 @@ func compact(ctx context.Context, call sdk.Call, out compactionOut) error {
 	native := *req.Native
 	native.Format = llm.FormatOpenAIResponses
 	req.Native = &native
+	req.DropPolicy = llm.DropReport
 	body, tr, err := buildBody(req)
 	if err != nil {
 		return err
@@ -161,8 +162,23 @@ func compact(ctx context.Context, call sdk.Call, out compactionOut) error {
 	if err != nil {
 		return err
 	}
-	for _, k := range []string{"stream", "tools", "tool_choice", "max_output_tokens", "temperature", "top_p", "top_k", "stop"} {
+	for _, loss := range losses {
+		tr.Losses = llm.AddLoss(tr.Losses, loss)
+	}
+	delete(m, "stream")
+	for _, k := range []string{"tools", "tool_choice", "max_output_tokens", "temperature", "top_p", "top_k"} {
+		v := m[k]
 		delete(m, k)
+		if v == nil || inputObject[k] == nil {
+			continue
+		}
+		if list, ok := v.([]any); ok && len(list) == 0 {
+			continue
+		}
+		tr.Losses = llm.AddLoss(tr.Losses, llm.Loss{Kind: llm.LossDropped, Path: k, Detail: "not sent to xAI for compaction"})
+	}
+	if call.Request.DropPolicy == llm.DropReject && tr.Dropped() {
+		return droppedError(tr)
 	}
 	var original struct {
 		Previous string          `json:"previous_response_id"`
@@ -225,9 +241,6 @@ func compact(ctx context.Context, call sdk.Call, out compactionOut) error {
 	}
 	usage := usageFrom(r.Usage)
 	tr.From, tr.To = llm.FormatOpenAIResponsesCompact, llm.FormatOpenAIResponsesCompact
-	for _, loss := range losses {
-		tr.Losses = llm.AddLoss(tr.Losses, loss)
-	}
 	raw, _ := json.Marshal(llm.EndpointReply{ContentType: "application/json"})
 	info := &llm.ResponseInfo{Format: llm.FormatOpenAIResponsesCompact, Raw: raw, Translation: tr}
 	if err := out.Send(llm.Event{Type: llm.EventResponseStart, Response: info}); err != nil {
