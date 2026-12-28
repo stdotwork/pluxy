@@ -79,7 +79,7 @@ function digest(path: string): { sha256: string; size: number } {
   return { sha256: createHash("sha256").update(bytes).digest("hex"), size: bytes.length };
 }
 
-export function buildDeviceFixtures(root: string): object {
+export function buildDeviceFixtures(root: string) {
   const fixtures: Record<string, Fixture> = {
     notes1: { file: "notes-1.0.0.tar.gz", id: "example/notes", version: "1.0.0", page: "notes" },
     notes2: { file: "notes-2.0.0.tar.gz", id: "example/notes", version: "2.0.0", page: "notes" },
