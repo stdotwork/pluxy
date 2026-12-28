@@ -46,7 +46,7 @@ import {
 } from "./usageNames";
 import { UsagePace } from "./usagePace";
 import { UsagePrices } from "./usagePrices";
-import { type UsageRead, useUsage } from "./usageRead";
+import { dayNotice, type UsageRead, useUsage } from "./usageRead";
 import {
   addressOf,
   amountOf,
@@ -60,7 +60,6 @@ import {
   type Measure,
   RANGES,
   readKey,
-  shiftedStarts,
   spanFilters,
   type UsageRange,
   type UsageView,
@@ -101,10 +100,6 @@ const t = strings("usage", {
   chart: "{measure} by {by}, {when}",
   chartTitle: "{measure} by {by}",
   hour: "Hour",
-  starts: "Daily totals start at {time} local time. Earlier requests count toward the previous day.",
-  edges:
-    "Days start at local midnight. Older cores and hourly totals can include requests from the previous or next day.",
-  startsChange: "Daily totals start at {first} or {second} local time as the clocks change.",
   time: "Avg time",
   first: "Avg time to first word",
   seeThese: "See these requests",
@@ -275,7 +270,10 @@ function UsageBody(props: {
   ];
   const now = Date.now();
   const hrefOf = (column: number, id?: string) =>
-    requestsHref({ ...columnFilters({ ...read.view, measure }, span, column), ...(id && { [by]: id }) });
+    requestsHref({
+      ...columnFilters({ ...read.view, measure }, span, column, u.day_basis),
+      ...(id && { [by]: id }),
+    });
   const columns = span.starts.map((at, i) => {
     const values = [
       ...chart.series.map((s) => s.values[i] ?? 0),
@@ -421,11 +419,7 @@ function UsageFilters(props: {
 }) {
   const { view, nameOf, onView, read } = props;
   const picked = PICKED.filter((by) => view.picks[by]);
-  const [first, second] = read
-    ? shiftedStarts(read.span, comparable(read.now, read.before, read.span)).map((at) =>
-        formatTime(at, "clock"),
-      )
-    : [];
+  const notice = read && dayNotice(read);
   const box = useRef<HTMLDivElement>(null);
   const count = useRef(picked.length);
   useLayoutEffect(() => {
@@ -444,15 +438,7 @@ function UsageFilters(props: {
         onChange={(range) => onView({ ...view, range, day: undefined })}
       />
       {view.range === "day" && <DayStepper view={view} onView={onView} />}
-      {first && (
-        <span class="usage-quiet">
-          {view.range === "day"
-            ? t("edges")
-            : second
-              ? t("startsChange", { first, second })
-              : t("starts", { time: first })}
-        </span>
-      )}
+      {notice && <span class="usage-quiet">{notice}</span>}
       {picked.map((by) => {
         const id = view.picks[by] ?? "";
         const group = props.read && groupsOf(props.read.now, by).find((g) => g.name === id);

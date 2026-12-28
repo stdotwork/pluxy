@@ -193,11 +193,18 @@ export function weekOffsets(from: number, to: number): number[] {
   return [...offsets];
 }
 
-export function bucketHourName(hour: number, offsets: number[]): string {
-  const minutes = [...new Set(offsets.map((offset) => ((-offset % 60) + 60) % 60))].sort((a, b) => a - b);
-  if (!minutes.length) return t("hourDuring", { hours: hourRange(new Date(2026, 1, 1, hour)) });
+export const bucketMinute = (offset: number) => ((-offset % 60) + 60) % 60;
+
+export function bucketStarts(hour: number, offsets: number[]): string {
+  const minutes = [...new Set(offsets.map(bucketMinute))].sort((a, b) => a - b);
   const starts = minutes.map((minute) => formatTime(new Date(2026, 1, 1, hour, minute), "clock"));
-  return t("hourFrom", { starts: new Intl.ListFormat(undefined, { type: "disjunction" }).format(starts) });
+  return new Intl.ListFormat(undefined, { type: "disjunction" }).format(starts);
+}
+
+export function bucketHourName(hour: number, offsets: number[]): string {
+  return offsets.length
+    ? t("hourFrom", { starts: bucketStarts(hour, offsets) })
+    : t("hourDuring", { hours: hourRange(new Date(2026, 1, 1, hour)) });
 }
 
 function weekHourName(at: WeekHour, since: string | undefined, end: number): string {

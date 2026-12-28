@@ -2,7 +2,14 @@ import { type HeatAxis, Heatmap } from "../charts";
 import { exactMoney, money } from "../parts/cost";
 import { strings } from "../strings";
 import { formatTime, hourRange } from "../time";
-import { bucketHourName, type Picked, requestsHref, type WeekHour, weekOffsets } from "./activity";
+import {
+  bucketHourName,
+  bucketMinute,
+  type Picked,
+  requestsHref,
+  type WeekHour,
+  weekOffsets,
+} from "./activity";
 import { changeWord, figure, KindMark, kindName, measureName, type NameOf } from "./usageNames";
 import type { UsageRead } from "./usageRead";
 import { type Measure, moversOf, paidBy, spanFilters, WEEKDAYS, weekOf, yesterdayCosts } from "./usageView";
@@ -215,7 +222,7 @@ function weekHours(read: UsageRead): {
       at: (weekday, hour) => ({ weekday, hour }),
     };
   }
-  const minutes = read.span.since.getMinutes();
+  const minutes = bucketMinute(offsets[0] ?? 0);
   return {
     note: shifted ? t("shiftedHours", { time: minutes }) : undefined,
     name: (hour) => hourRange(dayAt(0, hour, minutes)),

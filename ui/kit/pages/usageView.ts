@@ -116,28 +116,19 @@ export function spanOf(view: Pick<UsageView, "range" | "day">, now = new Date())
   return {
     asOf: now,
     unit: "day",
-    since: ceilHour(first),
+    since: first,
     starts: Array.from({ length: days }, (_, i) => midnight(first, i)),
     back,
-    before: { since: ceilHour(midnight(first, -back)), until: nearHour(daysBack(now, back)) },
+    before: { since: midnight(first, -back), until: nearHour(daysBack(now, back)) },
   };
 }
 
-export function shiftedStarts(span: UsageSpan, compared = false): Date[] {
-  const times = new Map<number, Date>();
-  const days = span.unit === "hour" ? 1 : span.starts.length;
-  for (const first of compared ? [span.since, span.before.since] : [span.since]) {
-    for (let i = 0; i <= days; i++) {
-      const at = ceilHour(midnight(first, i));
-      times.set(at.getHours() * 60 + at.getMinutes(), at);
-    }
-  }
-  const starts = [...times.values()];
-  return starts.some((at) => at.getMinutes()) ? starts : [];
-}
-
 export function queriesOf(view: UsageView, span: UsageSpan): { now: string; before: string } {
-  const both = { bucket: span.unit === "hour" ? "1h" : "24h", zone: hereZone(), ...view.picks };
+  const both = {
+    ...(span.unit === "hour" ? { bucket: "1h" } : { bucket: "24h", day_basis: "local" }),
+    zone: hereZone(),
+    ...view.picks,
+  };
   return {
     now: new URLSearchParams({
       since: iso(span.since),
@@ -174,15 +165,22 @@ export const spanFilters = (view: UsageView, span: UsageSpan): Partial<Filters> 
   until: span.until && iso(span.until),
 });
 
-export function columnWindow(span: UsageSpan, column: number) {
+export function columnWindow(span: UsageSpan, column: number, basis?: UsageSummary["day_basis"]) {
   const start = span.starts[column] ?? span.since;
-  return span.unit === "hour"
-    ? { since: iso(start), until: iso(hourEnd(start)) }
-    : { since: iso(ceilHour(start)), until: iso(ceilHour(midnight(start, 1))) };
+  if (span.unit === "hour") return { since: iso(start), until: iso(hourEnd(start)) };
+  const end = midnight(start, 1);
+  // Legacy cores group by each UTC hour's start, but clip the first hour to the query.
+  const local = basis === "local" || basis === "approximate";
+  return { since: iso(local || !column ? start : ceilHour(start)), until: iso(local ? end : ceilHour(end)) };
 }
 
-export function columnFilters(view: UsageView, span: UsageSpan, column: number) {
-  return { ...spanFilters(view, span), ...columnWindow(span, column) };
+export function columnFilters(
+  view: UsageView,
+  span: UsageSpan,
+  column: number,
+  basis?: UsageSummary["day_basis"],
+) {
+  return { ...spanFilters(view, span), ...columnWindow(span, column, basis) };
 }
 
 const OF_BUCKET: Record<Measure, (b: Omit<UsageBucket, "start">) => number> = {

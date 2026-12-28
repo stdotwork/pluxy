@@ -42,10 +42,17 @@ For example, in Kolkata a request at 00:15 appears in the first column, from 00:
 The last column runs from 23:30 to midnight. Older versions of core and days with only hourly
 totals can include a whole UTC hour at either end.
 
-The 7, 30 and 90 day charts group whole UTC hours. In Kolkata their days run from 00:30 to
-00:30 the next day, so that same request appears in the previous day's column. Select a column
-to see its time range in Requests. In **When you work**, selecting Saturday 00:30–01:30 opens
-that same interval each Saturday.
+The 7, 30 and 90 day charts in **Usage** and the daily chart in **Requests** group requests
+by local date. Select a column to open the requests for that date. If only hourly totals remain
+for an hour that crosses midnight, the chart marks the dates as approximate. It counts that hour
+once, on the date it started or on the first date in the range.
+
+Older cores group whole UTC hours. In Kolkata a column can run from 00:30 to 00:30 the next
+day, so a request at 00:15 appears in the previous column. Select a column to see its time
+range in **Requests**.
+
+**When you work** always groups UTC hours. In Kolkata, selecting Sunday 23:30–00:30 opens
+that interval each week, including the first half hour of Monday.
 
 When the clocks change, a cell can include hours with different local start times. On Lord Howe
 Island, for example, the first Friday cell covers 00:30–01:30 in winter and 00:00–01:00 in summer.

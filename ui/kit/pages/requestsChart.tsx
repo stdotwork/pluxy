@@ -2,7 +2,7 @@ import { OTHER_COLOUR, type Series, StackedBars } from "../charts";
 import { strings } from "../strings";
 import { dateText, daysFrom, formatTime } from "../time";
 import { dayValue, type Filters, NO_WINDOW, type Within } from "./activity";
-import { useUsage } from "./usageRead";
+import { dayNotice, useUsage } from "./usageRead";
 import { columnWindow, hourName, placed, type UsageSpan, type UsageView } from "./usageView";
 
 const t = strings("requests.chart", {
@@ -60,7 +60,7 @@ export function RequestsChart(props: {
   ];
   const columns = span.starts.map((at, i) => {
     const bad = failed[i] ?? 0;
-    const window = columnWindow(span, i);
+    const window = columnWindow(span, i, u.day_basis);
     const picked =
       Date.parse(filters.since ?? "") === Date.parse(window.since) &&
       Date.parse(filters.until ?? "") === Date.parse(window.until);
@@ -84,9 +84,11 @@ export function RequestsChart(props: {
           : undefined,
     };
   });
+  const notice = dayNotice(read);
   const shown = columns.slice(firstShown(total, filters));
   return (
     <section class="req-chart" data-part="requests-chart" aria-label={t("label")}>
+      {notice && <span class="usage-quiet">{notice}</span>}
       <StackedBars
         label={t("label")}
         step={span.unit === "hour" ? t("hour") : t("day")}
