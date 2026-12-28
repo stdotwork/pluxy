@@ -1,6 +1,7 @@
 package core
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -176,5 +177,40 @@ func TestReloadingAnIdenticalAccountAfterRemovalInvalidatesItsDraft(t *testing.T
 	w := manageCall(t, r.core.Management(), http.MethodPatch, "/accounts/a", fmt.Sprintf(`{"settings_revision":%q,"spend_paid_usage":true}`, first.SettingsRevision))
 	if w.Code != http.StatusConflict || errorCodeOf(t, w) != "settings_changed" || r.account("a").SpendPaidUsage {
 		t.Errorf("an identical replacement accepted old consent: %d", w.Code)
+	}
+}
+
+func TestAccountPatchKeepsAnEditMadeJustBeforeTheConfigIsReplaced(t *testing.T) {
+	r := startEchoCore(t, nil)
+	before := r.account("a")
+	path := r.core.opts.ConfigPath
+	var edited []byte
+	beforeConfigRename = func() {
+		r.editConfig(func(doc map[string]any) {
+			a := doc["extension"].(map[string]any)["accounts"].([]any)[0].(map[string]any)
+			a["priority"] = 123
+		})
+		var err error
+		edited, err = os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Cleanup(func() { beforeConfigRename = func() {} })
+
+	body := fmt.Sprintf(`{"settings_revision":%q,"weight":3}`, before.SettingsRevision)
+	w := manageCall(t, r.core.Management(), http.MethodPatch, "/accounts/a", body)
+	if w.Code != http.StatusConflict || errorCodeOf(t, w) != "conflict" {
+		t.Errorf("PATCH after another program saved the file = %d, want 409 conflict", w.Code)
+	}
+	if got, err := os.ReadFile(path); err != nil || len(edited) == 0 || !bytes.Equal(got, edited) {
+		t.Errorf("the other program's edit did not survive intact: %v", err)
+	}
+	if got := r.account("a"); got.SettingsRevision != before.SettingsRevision || got.Weight != nil {
+		t.Error("the refused change became active")
+	}
+	r.restart()
+	if got := r.account("a"); got.Priority != 123 || got.Weight != nil {
+		t.Errorf("after restart priority = %d, weight set = %t, want the editor's priority alone", got.Priority, got.Weight != nil)
 	}
 }

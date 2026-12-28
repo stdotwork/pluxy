@@ -1,6 +1,7 @@
 package core
 
 import (
+	"bytes"
 	"cmp"
 	"crypto/rand"
 	"crypto/sha256"
@@ -62,8 +63,15 @@ func (c *Core) writeConfig(who string, check versionCheck, why string, edit func
 	})
 }
 
-func writeFileAtomic(path string, b []byte) error {
-	return writeFileAtomicIf(path, b, nil)
+func writeConfigIfUnchanged(path string, before, after []byte) error {
+	unchanged := func() bool {
+		now, err := private.ReadFile(path)
+		return err == nil && bytes.Equal(now, before)
+	}
+	if !unchanged() {
+		return errFileChanged
+	}
+	return writeFileAtomicIf(path, after, unchanged)
 }
 
 var beforeConfigRename = func() {}
