@@ -351,6 +351,9 @@ func buildOpenAIVideoCreate(in llm.OpenAIREST, reqModel string) (body []byte, mo
 					if !ok {
 						return nil, "", "", "", "", badRequest("input_reference must be an object")
 					}
+					if _, has := m["image"]; has {
+						continue
+					}
 					if u, _ := ref["image_url"].(string); strings.TrimSpace(u) != "" {
 						xaiBody["image"] = map[string]any{"url": strings.TrimSpace(u)}
 					} else if fid, _ := ref["file_id"].(string); strings.TrimSpace(fid) != "" {
