@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "preact/hooks";
+import { problem } from "../../ui/kit/api";
 import { Info } from "../../ui/kit/base";
 import type { Reply } from "../../ui/kit/host";
 import { strings } from "../../ui/kit/strings";
@@ -25,6 +26,7 @@ const t = strings("backups", {
   more: "{count} more settings",
   created: "Created on restore",
   restore: "Restore",
+  different: "This copy is for different files. Select the files shown above and read them before restoring.",
   restoreHint:
     "Puts back the files as this copy has them and removes the ones it does not have. It makes no backup first.",
   delete: "Delete",
@@ -59,7 +61,7 @@ const fill = (s: string, v: Record<string, string | number>) =>
 
 export function Backups(props: {
   pkg: string;
-  pins: () => Promise<unknown[] | undefined>;
+  targets: { target: string }[];
   disabled?: boolean;
   onChange?: () => void;
   environment?: Selection;
@@ -89,19 +91,25 @@ export function Backups(props: {
     }
   };
   const list = useLoad("backups", () => tool<{ backups: Version[]; keep: number }>("backup-list", {}));
-  const [selected, setSelected] = useState<string>();
-  const [diff, setDiff] = useState<Diff>();
-  const inspect = useAction(() => {});
-  const wanted = useRef<string | undefined>(undefined);
-  const show = (id: string) => {
-    wanted.current = id;
-    setSelected(id);
-    setDiff(undefined);
-    inspect.run(async () => {
-      const r = await tool<Diff>("backup-diff", { backup: id });
-      if (wanted.current !== id) return { status: 200 };
-      if (r.body) setDiff(r.body);
-      return r;
+  const [selected, setSelected] = useState<{ id: string; ticket: string; result?: Reply<Diff> }>();
+  const versions = list.data?.backups ?? [];
+  const version = versions.find((v) => v.id === selected?.id);
+  const diff = selected?.result?.body;
+  const error = selected?.result && problem(selected.result);
+  const matches =
+    version &&
+    version.files.length === props.targets.length &&
+    version.files.every((f, i) => f.target === props.targets[i]?.target);
+  const [action, setAction] = useState<"restore" | "delete">();
+  const show = (id?: string) => {
+    setAction(undefined);
+    if (selected && tickets.current.has(selected.ticket))
+      reply("program_cancel", { ticket: selected.ticket });
+    if (!id) return setSelected(undefined);
+    const ticket = newTicket();
+    setSelected({ id, ticket });
+    tool<Diff>("backup-diff", { backup: id }, ticket).then((result) => {
+      setSelected((current) => (current?.ticket === ticket ? { ...current, result } : current));
     });
   };
   const made = useRef<string | undefined>(undefined);
@@ -111,22 +119,13 @@ export function Backups(props: {
   });
   const write = useAction(() => {
     list.reload();
-    if (selected) show(selected);
+    show(selected?.id);
     props.onChange?.();
   });
   const remove = useAction(() => {
-    setSelected(undefined);
-    setDiff(undefined);
+    show();
     list.reload();
   });
-  const pinned = async <T,>(op: string, extra: Record<string, unknown>): Promise<Reply<T>> => {
-    const targets = await props.pins();
-    if (!targets)
-      return { status: 400, error: { code: "refused", message: "the settings file could not be read" } };
-    return tool<T>(op, { ...extra, targets }, newTicket());
-  };
-  const versions = list.data?.backups ?? [];
-  const version = versions.find((v) => v.id === selected);
   const writing = create.busy || write.busy || remove.busy;
   const busy = writing || props.disabled;
   const onBusy = useRef(props.onBusy);
@@ -137,7 +136,8 @@ export function Backups(props: {
     (Number.isFinite(v.created) && whenText(new Date(v.created).toISOString(), "exact")) || String(v.created);
 
   const said = (e: string | undefined) => (e && !cancelled(e) ? e : undefined);
-  const errors = [list.error, said(create.error), said(write.error), said(remove.error)]
+  const actionError = action === "restore" ? write.error : action === "delete" ? remove.error : undefined;
+  const errors = [list.error, said(create.error), version && said(actionError)]
     .filter((e): e is string => !!e)
     .map((e) => shown.text(e));
 
@@ -153,7 +153,11 @@ export function Backups(props: {
         <Button
           onClick={() =>
             create.run(async () => {
-              const r = await pinned<{ backup: string }>("backup-create", {});
+              const r = await tool<{ backup: string }>(
+                "backup-create",
+                { targets: props.targets },
+                newTicket(),
+              );
               made.current = r.body?.backup;
               return r;
             })
@@ -170,20 +174,20 @@ export function Backups(props: {
         <Choices
           label={t("versions")}
           value={version?.id}
+          disabled={busy || list.loading}
           choices={versions.map((v) => ({
             value: v.id,
             label: when(v),
             note: t("files", { count: v.files.length }),
           }))}
-          onChange={(id) => {
-            if (id) show(id);
-          }}
+          onChange={show}
         />
       )}
       {version && (
         <div key={version.id} class="backups-version">
           <Facts rows={[[t("id"), when(version)]]} />
-          {inspect.error && <Notice tone="danger">{shown.text(inspect.error)}</Notice>}
+          {!selected?.result && <p class="muted">{t("loading")}</p>}
+          {error && <Notice tone="danger">{shown.text(error)}</Notice>}
           {version.files.map((f, i) => {
             const d = diff?.files[i];
             return (
@@ -212,18 +216,26 @@ export function Backups(props: {
           <div class="backups-actions">
             <Button
               busy={write.busy}
-              disabled={busy || !diff || diff.same}
-              onClick={() => write.run(() => pinned("backup-restore", { backup: version.id }))}
+              disabled={busy || !matches || !diff || diff.same}
+              onClick={() => {
+                setAction("restore");
+                write.run(() =>
+                  tool("backup-restore", { backup: version.id, targets: props.targets }, newTicket()),
+                );
+              }}
             >
               {t("restore")}
             </Button>
-            <small class="hint">{t("restoreHint")}</small>
+            <small class="hint">{matches ? t("restoreHint") : t("different")}</small>
           </div>
           <div class="backups-actions">
             <Button
               busy={remove.busy}
               disabled={busy}
-              onClick={() => remove.run(() => tool("backup-delete", { backup: version.id }, newTicket()))}
+              onClick={() => {
+                setAction("delete");
+                remove.run(() => tool("backup-delete", { backup: version.id }, newTicket()));
+              }}
             >
               {t("delete")}
             </Button>
