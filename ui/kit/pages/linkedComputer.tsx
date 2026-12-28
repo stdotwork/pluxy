@@ -14,7 +14,7 @@ const t = strings("linkedComputer", {
   joined: "Joined {group}.",
   connecting: "It connects now…",
   connected: "It is connected.",
-  uses: { one: "It can use one account of this pluxy:", other: "It can use {count} accounts of this pluxy:" },
+  shares: { one: "This home shares one account.", other: "This home shares {count} accounts." },
   chosenNone: "No accounts were chosen.",
   unavailable: "Chosen accounts unavailable.",
   usesNone: "Add an account to share",
@@ -47,6 +47,8 @@ export function LinkedComputer(props: {
   const lent = props.rows.filter((r) => r.lent && (!d.limited_to || d.limited_to.includes(r.id)));
   const providers = [...new Set(lent.flatMap((r) => (r.extension ? [r.extension] : [])))];
   const own = (d.status?.accounts ?? []).filter((a) => a.source !== "home");
+  const problem = problemOf(d);
+  const needsProvider = problem?.kind === "missing" || problem?.kind === "adding";
   return (
     <section class="joined" aria-label={name}>
       <p class="joined-title" role="status">
@@ -59,7 +61,7 @@ export function LinkedComputer(props: {
         <Line done>
           {lent.length > 0 ? (
             <span class="joined-uses">
-              {t("uses", { count: lent.length })}
+              {t("shares", { count: lent.length })}
               {providers.map((id) => (
                 <ProviderMark key={id} extension={id} size="small" named />
               ))}
@@ -76,15 +78,13 @@ export function LinkedComputer(props: {
           </Line>
         )}
       </ul>
-      <MissingProviders
-        name={name}
-        problem={problemOf(d)}
-        online={d.online}
-        device={d.id}
-        reload={props.reload}
-      />
-      <p>{t("tools")}</p>
-      <CommandLine command="pluxy setup" />
+      <MissingProviders name={name} problem={problem} online={d.online} device={d.id} reload={props.reload} />
+      {!needsProvider && (
+        <>
+          <p>{t("tools")}</p>
+          <CommandLine command="pluxy setup" />
+        </>
+      )}
     </section>
   );
 }

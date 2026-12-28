@@ -883,7 +883,7 @@ describe("the page", () => {
     expect(page.calls).not.toContain("GET /link/computers");
   });
 
-  test("a computer that wants to link is approved from Home, which then says what it can use", async () => {
+  test("Home shows what it shares after approval and hides the confirmation on Done", async () => {
     const page = await mount([good], {
       devices: (calls) => {
         const linked = calls.includes("POST /devices/requests/req1/approve");
@@ -909,10 +909,45 @@ describe("the page", () => {
     expect(page.calls).toContain("POST /devices/requests/req1/approve");
     expect(card()).not.toContain("prairie-dune-quill");
     expect(card()).toContain("desk is linked.");
-    expect(card()).toContain("It can use one account of this pluxy:");
+    expect(card()).toContain("This home shares one account");
+    expect(card()).toContain("pluxy setup");
     await press("Done");
     expect(card()).toBe("");
   });
+
+  for (const unlinked of [true, false]) {
+    test(`Home clears approval when the laptop ${unlinked ? "unlinks" : "asks to replace its link"}`, async () => {
+      let changed = false;
+      const again = {
+        ...asked,
+        id: "req2",
+        match: "lake-oak-meadow",
+        replaces: unlinked ? undefined : desk.name,
+      };
+      const page = await mount([good], {
+        devices: (calls) => {
+          if (!calls.includes("POST /devices/requests/req1/approve")) return { ...alone, requests: [asked] };
+          const declined = calls.includes("POST /devices/requests/req2/decline");
+          return {
+            ...alone,
+            devices: changed && unlinked ? [] : [desk],
+            requests: changed && !declined ? [again] : [],
+            accounts: [{ id: "work-1", lent: true }],
+          };
+        },
+      });
+      await page.click(button(page.root, "Approve"));
+      expect(page.text()).toContain("desk is linked.");
+      changed = true;
+      await act(async () => void page.hub.refresh());
+      await settle();
+      expect(page.text()).toContain(again.match);
+      expect(page.text()).not.toContain("desk is linked.");
+      await page.click(button(page.root, "Decline"));
+      expect(page.text()).not.toContain(again.match);
+      expect(page.text()).not.toContain("desk is linked.");
+    });
+  }
 
   test("with every installed AI service signed in, Overview lists none as not signed in", async () => {
     const page = await mount([good], { packages: [{ id: claude, enabled: true, kinds: ["provider"] }] });

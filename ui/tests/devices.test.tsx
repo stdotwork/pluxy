@@ -1063,7 +1063,7 @@ test("signing in to Tailscale is one link", async () => {
   expect(attr(link, "href")).toBe("https://login.tailscale.com/a/1");
 });
 
-test("a computer that joined says what it can use, what it kept and what is still being added", async () => {
+test("a computer that joined distinguishes shared accounts from providers it still needs", async () => {
   const w = world({
     devices: { ...standalone(), accounts: [{ id: "acc-1", lent: true }] },
     accounts: [codexAccount],
@@ -1085,10 +1085,25 @@ test("a computer that joined says what it can use, what it kept and what is stil
   await w.emit("devices.changed");
   const text = inDialog(m.root);
   expect(text).toContain("work laptop is linked.");
-  expect(text).toContain("It can use one account of this pluxy:");
+  expect(text).not.toContain("It can use one account");
+  expect(text).toContain("This home shares one account");
   expect(text).toContain("One account was on it already and stays there: Personal.");
   expect(text).toContain("work laptop is adding the provider its accounts need.");
-  expect(text).toContain("connect its coding tools");
+  expect(text).not.toContain("pluxy setup");
+  const report = async (device: Device) => {
+    w.state.devices = { ...w.state.devices, devices: [device] };
+    await w.emit("devices.changed");
+    return inDialog(m.root);
+  };
+  const blocked = await report({ ...joined, providers: [{ id: "pluxy/codex", state: "unavailable" }] });
+  expect(blocked).toContain("open Extensions and choose Add");
+  expect(blocked).not.toContain("pluxy setup");
+  const offline = await report({ ...joined, online: false });
+  expect(offline).toContain("when it is online again");
+  expect(offline).not.toContain("Try again now");
+  const ready = await report({ ...laptop, code: joined.code });
+  expect(ready).toContain("This home shares one account");
+  expect(ready).toContain("pluxy setup");
 });
 
 test("join codes still good are listed with a way to revoke, and closing linking says it ends them", async () => {
@@ -1245,6 +1260,13 @@ test("a waiting request shows its phrase and where it comes from, and Approve li
   expect(w.calls.some((c) => c.method === "POST" && c.path === "/devices/requests/req1/approve")).toBe(true);
   expect(m.text()).not.toContain("prairie-dune-quill");
   expect(m.text()).toContain("2 of 2 computers online");
+  expect(m.text()).toContain("desk is linked.");
+  w.state.devices = standalone();
+  await w.emit("devices.changed");
+  expect(m.text()).not.toContain("desk is linked.");
+  w.state.devices = home({ ...laptop, name: "desk", linked_at: new Date().toISOString() });
+  await w.emit("devices.changed");
+  expect(m.text()).not.toContain("desk is linked.");
 });
 
 const radio = (root: FakeNode, value: string) => all(root, "input").find((i) => i.value === value);

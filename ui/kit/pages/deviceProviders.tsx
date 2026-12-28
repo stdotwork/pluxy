@@ -26,9 +26,9 @@ const t = strings("deviceProviders", {
   needsOkHere: "Needs your OK",
   needsUpdate: "Needs a newer pluxy there",
   needsUpdateHere: "Needs a newer pluxy here",
-  unavailable: "Nowhere to get it from",
+  unavailable: "Not in the extension lists",
   nowhere:
-    "No extension list {name} reads has {providers}. Give it the same extension lists as your home, in its settings file.",
+    "On {name}, open Extensions and choose Add. Install {providers} from a link, folder or file you trust.",
   off: "Turned off there",
   offHere: "Turned off here",
   notRunning: "Installed, but it does not run",
