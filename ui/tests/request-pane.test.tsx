@@ -287,6 +287,26 @@ test("a model unavailable on a linked computer leads to its current accounts onl
   }
 });
 
+test("a provider failure links back to the computer while it is still linked", () => {
+  const failed = event({
+    device: "computer-id",
+    device_name: "Study laptop",
+    failed: true,
+    error_code: "rate_limit",
+    status: 429,
+    attempts: 1,
+    tokens: {},
+  });
+  const pane = hidden(<Pane e={failed} linked={linked} />);
+  expect(pane).toContain('href="#/devices/computer-id"');
+  expect(shown(pane)).toContain("View in Devices");
+  expect(shown(pane)).not.toContain("Study laptop");
+  expect(renderToString(<Pane e={failed} linked={new Map()} />)).not.toContain("#/devices/");
+  expect(renderToString(<Pane e={event({ device: "computer-id" })} linked={linked} />)).not.toContain(
+    "#/devices/",
+  );
+});
+
 test("model guidance only points to a computer shared by every failure in the group", () => {
   const local = untried({ error_code: "not_found", status: 404 });
   const laptop = { ...local, device: "computer-id", device_name: "Study laptop" };

@@ -155,6 +155,7 @@ export interface ApprovalGroup {
 
 export interface DevicesReply {
   group_revisions?: Record<string, string>;
+  group_access_revisions?: boolean;
   approval_groups?: ApprovalGroup[];
   renewal_pause?: string;
   linking: Linking;
@@ -411,10 +412,12 @@ export const devicesApi = (host: Host) => ({
     limited_to: string[] | null,
     clientKeys: string[] | null,
     group_revision?: string,
+    access_revisions?: Record<string, string>,
   ) =>
     host.call<{ changed: DeviceLimited[] }>("PUT", "/devices/group", {
       name,
       ...(group_revision !== undefined && { group_revision }),
+      ...(access_revisions && { access_revisions }),
       devices,
       limited_to,
       ...(devices.length

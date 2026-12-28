@@ -286,19 +286,9 @@ func TestContinuationWithoutSocket(t *testing.T) {
 	}
 }
 
-func silentSocketTurn(t *testing.T, f *fakeWS) (*wsSession, error) {
+func relaySocketTurn(t *testing.T, f *fakeWS, out eventSender) (*wsSession, error) {
 	t.Helper()
-	s, acct := wsSessionFor(t, f, &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: "sk-test"})
-	a, _ := accountOf(acct.Credential)
-	req := wsRequest(t, `{"model":"gpt-test","input":[]}`)
-	ur, err := buildRequest(req, acct.ID, settingsOf(t, acct), a, true)
-	if err != nil {
-		t.Fatal(err)
-	}
-	c, err := s.dial(context.Background(), req, ur, settingsOf(t, acct), a, &sdk.Stream{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	s, c := dialFake(t, f)
 	turn := make(chan struct{})
 	c.mu.Lock()
 	c.turn = turn
@@ -307,15 +297,17 @@ func silentSocketTurn(t *testing.T, f *fakeWS) (*wsSession, error) {
 	if err := c.c.Write(context.Background(), websocket.MessageText, []byte(`{"type":"response.create"}`)); err != nil {
 		t.Fatal(err)
 	}
-	return s, s.relay(context.Background(), c, &collected{}, newRepairs())
+	return s, s.relay(context.Background(), c, out, newRepairs())
 }
+
+const socketCreatedFrame = `{"type":"response.created","sequence_number":0,"response":{"id":"resp_1","object":"response","status":"in_progress","model":"gpt-test","output":[]}}`
 
 func TestSocketSilentBeforeItsFirstFrameTimesOutRetrySafe(t *testing.T) {
 	oldFirst, oldIdle := wsFirstFrameTimeout, wsIdleTimeout
 	wsFirstFrameTimeout, wsIdleTimeout = 100*time.Millisecond, time.Minute
 	t.Cleanup(func() { wsFirstFrameTimeout, wsIdleTimeout = oldFirst, oldIdle })
 	start := time.Now()
-	s, err := silentSocketTurn(t, newFakeWS(t))
+	s, err := relaySocketTurn(t, newFakeWS(t), &collected{})
 	if took := time.Since(start); !sdk.Retryable(err) || took > 10*time.Second {
 		t.Fatalf("relay after %v: %v; want a retry-safe timeout at the first-frame limit, not the idle limit", took, err)
 	}
@@ -330,10 +322,9 @@ func TestSilentUpstreamAfterItsFirstFrameIsLost(t *testing.T) {
 	t.Cleanup(func() { wsFirstFrameTimeout, wsIdleTimeout = oldFirst, oldIdle })
 	f := newFakeWS(t)
 	f.replies = func(c *websocket.Conn, _ []byte) {
-		_ = c.Write(context.Background(), websocket.MessageText,
-			[]byte(`{"type":"response.created","sequence_number":0,"response":{"id":"resp_1","object":"response","status":"in_progress","model":"gpt-test","output":[]}}`))
+		sendFrames(c, socketCreatedFrame)
 	}
-	s, err := silentSocketTurn(t, f)
+	s, err := relaySocketTurn(t, f, &collected{})
 	var e *llm.Error
 	if !errors.As(err, &e) || e.ProviderCode != openairesponses.CodeUpstreamWebsocketLost || e.Scope != llm.ScopeRequest || sdk.Retryable(err) {
 		t.Fatalf("relay: %+v; want upstream_websocket_lost on the request once the upstream had answered, which puts no cooldown on the account", err)
@@ -372,14 +363,13 @@ func TestSocketOnADeadPathIsRetrySafeOnlyBeforeItsFirstFrame(t *testing.T) {
 			f := newFakeWS(t)
 			f.replies = func(c *websocket.Conn, _ []byte) {
 				if answered {
-					_ = c.Write(context.Background(), websocket.MessageText,
-						[]byte(`{"type":"response.created","sequence_number":0,"response":{"id":"resp_1","object":"response","status":"in_progress","model":"gpt-test","output":[]}}`))
+					sendFrames(c, socketCreatedFrame)
 					time.Sleep(200 * time.Millisecond)
 				}
 				cut.Store(true)
 				_ = c.CloseNow()
 			}
-			s, err := silentSocketTurn(t, f)
+			s, err := relaySocketTurn(t, f, &collected{})
 			var e *llm.Error
 			lost := errors.As(err, &e) && e.ProviderCode == openairesponses.CodeUpstreamWebsocketLost
 			if sdk.Retryable(err) == answered || lost != answered {
@@ -595,33 +585,9 @@ func TestSocketThatNeverOpensIsRetrySafe(t *testing.T) {
 }
 
 func TestRelayEvents(t *testing.T) {
-	f := newFakeWS(t)
-	f.replies = func(c *websocket.Conn, _ []byte) {
-		for _, m := range []string{
-			`{"type":"response.created","sequence_number":0,"response":{"id":"resp_1","object":"response","status":"in_progress","model":"gpt-test","output":[]}}`,
-			`{"type":"response.completed","sequence_number":1,"response":{"id":"resp_1","object":"response","status":"completed","model":"gpt-test","output":[]}}`,
-		} {
-			_ = c.Write(context.Background(), websocket.MessageText, []byte(m))
-		}
-	}
-	s, acct := wsSessionFor(t, f, &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: "sk-test"})
-	a, _ := accountOf(acct.Credential)
-	req := wsRequest(t, `{"model":"gpt-test","input":[]}`)
-	ur, _ := buildRequest(req, acct.ID, settingsOf(t, acct), a, true)
-	c, err := s.dial(context.Background(), req, ur, settingsOf(t, acct), a, &sdk.Stream{})
+	out, err := sessionRelay(t, socketCreatedFrame,
+		`{"type":"response.completed","sequence_number":1,"response":{"id":"resp_1","object":"response","status":"completed","model":"gpt-test","output":[]}}`)
 	if err != nil {
-		t.Fatal(err)
-	}
-	turn := make(chan struct{})
-	c.mu.Lock()
-	c.turn = turn
-	c.mu.Unlock()
-	defer close(turn)
-	if err := c.c.Write(context.Background(), websocket.MessageText, []byte(`{"type":"response.create"}`)); err != nil {
-		t.Fatal(err)
-	}
-	out := &collected{}
-	if err := s.relay(context.Background(), c, out, newRepairs()); err != nil {
 		t.Fatal(err)
 	}
 	if len(out.events) < 2 || out.events[0].Type != llm.EventResponseStart || out.events[0].Response.ID != "resp_1" ||
@@ -631,33 +597,7 @@ func TestRelayEvents(t *testing.T) {
 }
 
 func TestSessionRelayEmptyIncomplete(t *testing.T) {
-	f := newFakeWS(t)
-	f.replies = func(c *websocket.Conn, _ []byte) {
-		for _, m := range []string{
-			`{"type":"response.created","sequence_number":0,"response":{"id":"resp_1","object":"response","status":"in_progress","model":"gpt-test","output":[]}}`,
-			incompleteZero,
-		} {
-			_ = c.Write(context.Background(), websocket.MessageText, []byte(m))
-		}
-	}
-	s, acct := wsSessionFor(t, f, &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: "sk-test"})
-	a, _ := accountOf(acct.Credential)
-	req := wsRequest(t, `{"model":"gpt-test","input":[]}`)
-	ur, _ := buildRequest(req, acct.ID, settingsOf(t, acct), a, true)
-	c, err := s.dial(context.Background(), req, ur, settingsOf(t, acct), a, &sdk.Stream{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	turn := make(chan struct{})
-	c.mu.Lock()
-	c.turn = turn
-	c.mu.Unlock()
-	defer close(turn)
-	if err := c.c.Write(context.Background(), websocket.MessageText, []byte(`{"type":"response.create"}`)); err != nil {
-		t.Fatal(err)
-	}
-	out := &collected{}
-	err = s.relay(context.Background(), c, out, newRepairs())
+	out, err := sessionRelay(t, socketCreatedFrame, incompleteZero)
 	var e *llm.Error
 	if !errors.As(err, &e) || e.Code != llm.CodeUpstream || e.Scope != llm.ScopeRequest || e.Retryable {
 		t.Fatalf("relay: %v; want the empty incomplete error", err)
@@ -721,28 +661,7 @@ func TestFrameErrorCapacityScope(t *testing.T) {
 }
 
 func TestSessionRelayFailedFirstMessage(t *testing.T) {
-	f := newFakeWS(t)
-	f.replies = func(c *websocket.Conn, _ []byte) {
-		_ = c.Write(context.Background(), websocket.MessageText, []byte(usageLimitFailedFirst))
-	}
-	s, acct := wsSessionFor(t, f, &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: "sk-test"})
-	a, _ := accountOf(acct.Credential)
-	req := wsRequest(t, `{"model":"gpt-test","input":[]}`)
-	ur, _ := buildRequest(req, acct.ID, settingsOf(t, acct), a, true)
-	c, err := s.dial(context.Background(), req, ur, settingsOf(t, acct), a, &sdk.Stream{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	turn := make(chan struct{})
-	c.mu.Lock()
-	c.turn = turn
-	c.mu.Unlock()
-	defer close(turn)
-	if err := c.c.Write(context.Background(), websocket.MessageText, []byte(`{"type":"response.create"}`)); err != nil {
-		t.Fatal(err)
-	}
-	out := &collected{}
-	err = s.relay(context.Background(), c, out, newRepairs())
+	out, err := sessionRelay(t, usageLimitFailedFirst)
 	var e *llm.Error
 	if !errors.As(err, &e) || e.Code != llm.CodeQuota || e.Status != http.StatusTooManyRequests || e.Scope != llm.ScopeCredential || e.RetryAfterMS != 7_200_000 {
 		t.Fatalf("relay: %+v; want the usage limit's 429 quota error on the credential, retry after 7200000 ms", err)
@@ -753,28 +672,8 @@ func TestSessionRelayFailedFirstMessage(t *testing.T) {
 }
 
 func TestSessionRelayFailedWithStatus(t *testing.T) {
-	f := newFakeWS(t)
-	f.replies = func(c *websocket.Conn, _ []byte) {
-		_ = c.Write(context.Background(), websocket.MessageText, []byte(`{"type":"response.failed","status":429,"response":{"id":"r","status":"failed","output":[],`+
-			`"error":{"type":"usage_limit_reached","code":"usage_limit_reached","message":"limit","resets_in_seconds":60}}}`))
-	}
-	s, acct := wsSessionFor(t, f, &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: "sk-test"})
-	a, _ := accountOf(acct.Credential)
-	req := wsRequest(t, `{"model":"gpt-test","input":[]}`)
-	ur, _ := buildRequest(req, acct.ID, settingsOf(t, acct), a, true)
-	c, err := s.dial(context.Background(), req, ur, settingsOf(t, acct), a, &sdk.Stream{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	turn := make(chan struct{})
-	c.mu.Lock()
-	c.turn = turn
-	c.mu.Unlock()
-	defer close(turn)
-	if err := c.c.Write(context.Background(), websocket.MessageText, []byte(`{"type":"response.create"}`)); err != nil {
-		t.Fatal(err)
-	}
-	err = s.relay(context.Background(), c, &collected{}, newRepairs())
+	_, err := sessionRelay(t, `{"type":"response.failed","status":429,"response":{"id":"r","status":"failed","output":[],`+
+		`"error":{"type":"usage_limit_reached","code":"usage_limit_reached","message":"limit","resets_in_seconds":60}}}`)
 	var e *llm.Error
 	if !errors.As(err, &e) || e.Code != llm.CodeQuota || e.Scope != llm.ScopeCredential || e.RetryAfterMS != 60_000 {
 		t.Fatalf("relay: %+v; want the usage limit's quota error on the credential, retry after 60000 ms", err)
@@ -884,27 +783,7 @@ func TestSessionRelayMarksAPromptTooLong(t *testing.T) {
 		`{"type":"response.failed","response":{"id":"r","status":"failed","output":[],"error":{"message":"Input tokens exceed the configured limit of 272000 tokens."}}}`,
 		`{"type":"error","status":400,"error":{"type":"invalid_request_error","message":"Input tokens exceed the configured limit of 272000 tokens."}}`,
 	} {
-		f := newFakeWS(t)
-		f.replies = func(c *websocket.Conn, _ []byte) {
-			_ = c.Write(context.Background(), websocket.MessageText, []byte(frame))
-		}
-		s, acct := wsSessionFor(t, f, &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: "sk-test"})
-		a, _ := accountOf(acct.Credential)
-		req := wsRequest(t, `{"model":"gpt-test","input":[]}`)
-		ur, _ := buildRequest(req, acct.ID, settingsOf(t, acct), a, true)
-		c, err := s.dial(context.Background(), req, ur, settingsOf(t, acct), a, &sdk.Stream{})
-		if err != nil {
-			t.Fatal(err)
-		}
-		turn := make(chan struct{})
-		c.mu.Lock()
-		c.turn = turn
-		c.mu.Unlock()
-		if err := c.c.Write(context.Background(), websocket.MessageText, []byte(`{"type":"response.create"}`)); err != nil {
-			t.Fatal(err)
-		}
-		err = s.relay(context.Background(), c, &collected{}, newRepairs())
-		close(turn)
+		_, err := sessionRelay(t, frame)
 		var e *llm.Error
 		if !errors.As(err, &e) || e.ProviderCode != llm.ProviderContextLengthExceeded || e.Status != http.StatusBadRequest || e.Scope != llm.ScopeRequest || e.Retryable {
 			t.Errorf("relay of %s: %+v; want a request-scoped 400 context_length_exceeded", frame, err)
@@ -943,7 +822,7 @@ func TestSocketSilentBeforeItsFirstFrameNamesTheIdleLimitWhenHeaderIsOff(t *test
 	oldFirst, oldIdle := wsFirstFrameTimeout, wsIdleTimeout
 	wsFirstFrameTimeout, wsIdleTimeout = 0, 100*time.Millisecond
 	t.Cleanup(func() { wsFirstFrameTimeout, wsIdleTimeout = oldFirst, oldIdle })
-	_, err := silentSocketTurn(t, newFakeWS(t))
+	_, err := relaySocketTurn(t, newFakeWS(t), &collected{})
 	if !sdk.Retryable(err) || !strings.Contains(err.Error(), "idle") {
 		t.Fatalf("relay: %v; want a retry-safe idle timeout, since header_ms is off", err)
 	}
@@ -1047,7 +926,7 @@ func TestSocketHeartbeatsDoNotKeepATurnOpen(t *testing.T) {
 			time.Sleep(20 * time.Millisecond)
 		}
 	}
-	s, err := silentSocketTurn(t, f)
+	s, err := relaySocketTurn(t, f, &collected{})
 	var e *llm.Error
 	if !errors.As(err, &e) || e.Code != llm.CodeExtensionTimeout || e.Status != http.StatusGatewayTimeout || e.Retryable || !strings.Contains(e.Message, "no progress") || s.current() != nil {
 		t.Fatalf("relay: %v, want a non-retryable progress timeout and a dropped socket", err)

@@ -108,6 +108,9 @@ func (h *Home) SetGroup(group management.DeviceGroup) (management.GroupResult, e
 			return result, ErrGroup
 		}
 		if chosen[d.ID] {
+			if group.AccessRevisions != nil && group.AccessRevisions[d.ID] != d.accessRevision() {
+				return result, ErrAccessChanged
+			}
 			if d.Group != "" && d.Group != group.Name {
 				return result, ErrGroup
 			}
@@ -124,6 +127,9 @@ func (h *Home) SetGroup(group management.DeviceGroup) (management.GroupResult, e
 			continue
 		}
 		changed = append(changed, i)
+	}
+	if len(chosen) > 0 && group.AccessRevisions != nil {
+		return result, ErrAccessChanged
 	}
 	if len(chosen) > 0 || len(changed) == 0 {
 		return result, ErrNotFound

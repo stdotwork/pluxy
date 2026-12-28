@@ -14,6 +14,12 @@ func runDeviceGroup(x *invocation) error {
 		return err
 	}
 	group := management.DeviceGroup{Name: x.args[0], Devices: []string{}, LimitedTo: chosenLimit(x.args[2]).LimitedTo}
+	if r.GroupRevisions != nil {
+		group.GroupRevision = new(r.GroupRevisions[group.Name])
+	}
+	if r.GroupAccessRevisions {
+		group.AccessRevisions = make(map[string]string)
+	}
 	if v := x.opts.groupKeys; v != "" {
 		group.AllClientKeys = v == "all"
 		group.ClientKeyIDs = chosenLimit(v).LimitedTo
@@ -25,6 +31,9 @@ func runDeviceGroup(x *invocation) error {
 				return err
 			}
 			group.Devices = append(group.Devices, d.ID)
+			if group.AccessRevisions != nil {
+				group.AccessRevisions[d.ID] = d.AccessRevision
+			}
 		}
 	}
 	var result management.GroupResult

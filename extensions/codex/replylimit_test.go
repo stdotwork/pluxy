@@ -56,16 +56,7 @@ func TestReplyLimit(t *testing.T) {
 				Model:  tc.model,
 				Native: &llm.Native{Format: tc.format, Body: json.RawMessage(tc.body)},
 			}
-			s := ext.Endpoint(t.Context(), acct, req)
-			defer s.Close()
-			var evs []llm.Event
-			for {
-				ev := s.Next()
-				evs = append(evs, ev)
-				if ev.Terminal() {
-					break
-				}
-			}
+			evs := collectEvents(ext.Endpoint(t.Context(), acct, req))
 			if len(evs) != 1 || evs[0].Type != llm.EventError || evs[0].Error == nil {
 				t.Fatalf("events = %+v, want one error", evs)
 			}

@@ -12,9 +12,7 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
-	"github.com/stdotwork/pluxy/sdk"
 	"github.com/stdotwork/pluxy/sdk/llm"
-	"github.com/stdotwork/pluxy/sdk/protocol"
 )
 
 const (
@@ -78,31 +76,11 @@ func sessionRelayAfter(t *testing.T, silence time.Duration, frames ...string) (*
 	f := newFakeWS(t)
 	f.replies = func(c *websocket.Conn, _ []byte) {
 		time.Sleep(silence)
-		for _, frame := range frames {
-			_ = c.Write(context.Background(), websocket.MessageText, []byte(frame))
-		}
-	}
-	s, acct := wsSessionFor(t, f, &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: "sk-test"})
-	a, _ := accountOf(acct.Credential)
-	req := wsRequest(t, `{"model":"gpt-test","input":[]}`)
-	ur, err := buildRequest(req, acct.ID, settingsOf(t, acct), a, true)
-	if err != nil {
-		t.Fatal(err)
-	}
-	c, err := s.dial(context.Background(), req, ur, settingsOf(t, acct), a, &sdk.Stream{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	turn := make(chan struct{})
-	c.mu.Lock()
-	c.turn = turn
-	c.mu.Unlock()
-	t.Cleanup(func() { close(turn) })
-	if err := c.c.Write(context.Background(), websocket.MessageText, []byte(`{"type":"response.create"}`)); err != nil {
-		t.Fatal(err)
+		sendFrames(c, frames...)
 	}
 	out := &collected{}
-	return out, s.relay(context.Background(), c, out, newRepairs())
+	_, err := relaySocketTurn(t, f, out)
+	return out, err
 }
 
 func assertRefusal(t *testing.T, err error, want refusal) {

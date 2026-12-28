@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/stdotwork/pluxy/internal/geminiembed"
 	"github.com/stdotwork/pluxy/internal/openaiapi"
@@ -137,7 +136,7 @@ func geminiEmbeddingsTo(ctx context.Context, call sdk.Call, out bodySender, form
 	if err := out.StartBody(format, "application/json"); err != nil {
 		return err
 	}
-	bw := newChunkedBodyWriter(out, embeddingBodyChunkSize)
+	bw := geminiembed.NewBodyWriter(out.Body, embeddingBodyChunkSize)
 	if err := geminiembed.WriteReply(bw, isBatch, all, promptTokens, hasUsage); err != nil {
 		return err
 	}
@@ -196,7 +195,7 @@ func geminiEmbeddingsPassthrough(ctx context.Context, call sdk.Call, s settings,
 	if err := out.StartBody(format, "application/json"); err != nil {
 		return err
 	}
-	bw := newChunkedBodyWriter(out, embeddingBodyChunkSize)
+	bw := geminiembed.NewBodyWriter(out.Body, embeddingBodyChunkSize)
 	if _, err := bw.Write(raw); err != nil {
 		return err
 	}
@@ -390,74 +389,6 @@ func decodeOpenAIEmbeddingsReply(raw []byte, want int) ([][]float64, int64, bool
 		}
 	}
 	return ordered, promptTokens, hasUsage, nil
-}
-
-type chunkedBodyWriter struct {
-	out       bodySender
-	chunkSize int
-	buf       []byte
-}
-
-func newChunkedBodyWriter(out bodySender, chunkSize int) *chunkedBodyWriter {
-	if chunkSize <= 0 {
-		chunkSize = 1 << 20
-	}
-	return &chunkedBodyWriter{out: out, chunkSize: chunkSize}
-}
-
-func (w *chunkedBodyWriter) Write(p []byte) (int, error) {
-	written := len(p)
-	for len(p) > 0 {
-		space := w.chunkSize - len(w.buf)
-		if space <= 0 {
-			if err := w.flush(false); err != nil {
-				return 0, err
-			}
-			space = w.chunkSize - len(w.buf)
-		}
-		n := min(len(p), space)
-		w.buf = append(w.buf, p[:n]...)
-		p = p[n:]
-		if len(w.buf) >= w.chunkSize {
-			if err := w.flush(false); err != nil {
-				return 0, err
-			}
-		}
-	}
-	return written, nil
-}
-
-func (w *chunkedBodyWriter) Close() error {
-	return w.flush(true)
-}
-
-func (w *chunkedBodyWriter) flush(all bool) error {
-	if len(w.buf) == 0 {
-		return nil
-	}
-	cut := len(w.buf)
-	if !all {
-		for i := len(w.buf) - 1; i >= 0 && i >= len(w.buf)-3; i-- {
-			if utf8.RuneStart(w.buf[i]) {
-				if !utf8.FullRune(w.buf[i:]) {
-					cut = i
-				}
-				break
-			}
-		}
-	}
-	if cut == 0 {
-		if !all {
-			return nil
-		}
-		cut = len(w.buf)
-	}
-	if err := w.out.Body(string(w.buf[:cut])); err != nil {
-		return err
-	}
-	rem := copy(w.buf, w.buf[cut:])
-	w.buf = w.buf[:rem]
-	return nil
 }
 
 func geminiPassthroughBody(raw []byte, rawMap map[string]json.RawMessage, model string, isBatch bool) ([]byte, error) {

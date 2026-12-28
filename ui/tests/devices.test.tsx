@@ -165,6 +165,7 @@ function world(opts: {
   devices: DevicesReply;
   update?: (path: string) => number | Promise<number>;
   devicesRead?: () => Promise<number> | undefined;
+  accountsRead?: () => number;
   link?: LinkStatus;
   address?: string;
   removed?: DeviceRemoved;
@@ -224,6 +225,7 @@ function world(opts: {
         const read = opts.devicesRead?.();
         return reply<T>(read ? await read : 200, snapshot);
       }
+      if (method === "PUT" && path === "/devices/group") return reply<T>(200, { changed: [] });
       if (method === "GET" && path === "/link") {
         const read = linkReads.shift();
         const link = read ? await read : state.link;
@@ -300,7 +302,8 @@ function world(opts: {
       }
       if (method === "GET" && path === "/status" && opts.safeMode !== undefined)
         return reply<T>(200, { safe_mode: opts.safeMode, extensions: [{ id: "pluxy/codex" }] });
-      if (method === "GET" && path === "/accounts") return reply<T>(200, { accounts: opts.accounts ?? [] });
+      if (method === "GET" && path === "/accounts")
+        return reply<T>(opts.accountsRead?.() ?? 200, { accounts: [...(opts.accounts ?? [])] });
       if (method === "POST" && path === "/devices/linking") {
         state.devices = { ...state.devices, linking: { open: true, until: LATER } };
         return reply<T>(200, state.devices.linking);
@@ -2383,6 +2386,11 @@ test("provider totals keep past requests when sharing stops and explain missing 
   expect(m.text()).toContain("1 request with no provider shown");
   expect(nodeOf(m.root, laptop.id).textContent).toContain("Gets no accounts");
   expect(nodeOf(m.root, "provider:pluxy/codex").textContent).toContain("29 requests");
+  w.state.devices = home({ ...laptop, limited_to: [], online: false, last_seen: EARLIER });
+  await w.emit("devices.changed");
+  const offline = nodeOf(m.root, laptop.id);
+  expect(offline.textContent).toContain("No accounts selected");
+  expect(attr(offline, "aria-label")).toContain("Offline, No accounts selected");
 });
 
 test("a request a computer starts shows on the map at once, and is gone when it ends", async () => {
@@ -3080,6 +3088,26 @@ test("even one linked computer can get a group with its own choice of tool keys"
   expect(m.text()).toContain("Only checked accounts");
 });
 
+test("group access changes identify offline members until they reconnect", async () => {
+  const w = world({ devices: home(laptop, offlineBox, neverBox), accounts: [codexAccount] });
+  const m = await w.mount();
+  await w.click(button(m.root, "New group"));
+  const labels = () => all(m.root, "label").map((label) => label.textContent);
+  const review = () => parts(m.root, "group-changes")[0]?.textContent;
+  expect(labels()).toContain("attic · Offline");
+  expect(labels()).toContain("garage · Not connected yet");
+  await change(ticks(m.root)[0]);
+  expect(review()).not.toContain("Offline");
+  await change(ticks(m.root)[1]);
+  expect(review()).toContain("attic · Offline");
+  expect(review()).toContain("Offline computers need to connect to receive changes.");
+  w.state.devices = home(laptop, { ...offlineBox, online: true }, neverBox);
+  await w.emit("devices.changed");
+  expect(labels()).toContain("attic");
+  expect(review()).toContain("attic");
+  expect(review()).not.toContain("Offline");
+});
+
 test("group search stays clearable when another group takes the ninth computer", async () => {
   const boxes = Array.from({ length: 9 }, (_, i) => deviceN(i + 1));
   const w = world({ devices: home(...boxes), accounts: [codexAccount] });
@@ -3103,6 +3131,60 @@ test("group search stays clearable when another group takes the ninth computer",
   await change(radio(m.root, "all"));
   expect(m.text()).not.toContain("Accounts removed");
   expect(m.text()).toContain("Keep current accounts and tool keys");
+});
+
+test("a computer joining a group needs another review if its own choices change", async () => {
+  const member = deviceN(1, { group: "Studio", access_revision: "one" });
+  const guest = deviceN(2, { access_revision: "two" });
+  const devices = {
+    ...home(member, guest),
+    group_access_revisions: true,
+    group_revisions: { Studio: "original" },
+  };
+  const w = world({ devices, accounts: [codexAccount] });
+  const m = await w.mount();
+  await w.click(button(m.root, "Studio · 1"));
+  await change(ticks(m.root)[1]);
+  const save = () => button(m.root, "Save group");
+  expect(save().disabled).toBeFalsy();
+  w.state.devices = {
+    ...devices,
+    devices: [member, { ...guest, access_revision: "new", limited_to: [] }],
+  };
+  await w.emit("devices.changed");
+  expect(save().disabled).toBeTruthy();
+  expect(m.text()).toContain("Access changed for box-02");
+  expect(parts(m.root, "group-changes")).toHaveLength(0);
+  await w.click(button(m.root, "Review changes"));
+  expect(parts(m.root, "group-changes")[0]?.textContent).toContain("Accounts addedWork Codex");
+  expect(save().disabled).toBeFalsy();
+  expect(w.calls.filter((c) => c.method === "PUT")).toHaveLength(0);
+  await w.click(save());
+  expect(w.calls.filter((c) => c.method === "PUT").map((c) => c.body)).toEqual([
+    {
+      name: "Studio",
+      devices: [member.id, guest.id],
+      limited_to: null,
+      all_client_keys: true,
+      group_revision: "original",
+      access_revisions: { [member.id]: "one", [guest.id]: "new" },
+    },
+  ]);
+});
+
+test("a group save uses only revisions the home supports", async () => {
+  const device = deviceN(1, { group: "Studio", access_revision: "one" });
+  const w = world({ devices: { ...home(device), group_revisions: { Studio: "original" } } });
+  const m = await w.mount();
+  await w.click(button(m.root, "Studio · 1"));
+  await w.click(button(m.root, "Save group"));
+  expect(w.calls.find((c) => c.path === "/devices/group")?.body).toEqual({
+    name: "Studio",
+    devices: [device.id],
+    limited_to: null,
+    all_client_keys: true,
+    group_revision: "original",
+  });
 });
 
 test("group key changes follow configuration and reconnects without losing the draft", async () => {
@@ -3152,6 +3234,105 @@ test("a pending approval updates the active tool keys of a returning computer", 
   expect(m.text()).not.toContain("Only Build");
 });
 
+test("a failed group preview keeps the draft and requires a fresh account list before saving", async () => {
+  const member = deviceN(1, { group: "North" });
+  const guest = deviceN(2, { limited_to: ["acc-1"] });
+  const accounts = [codexAccount];
+  let status = 200;
+  const w = world({
+    devices: home(member, guest),
+    devicesRead: async () => status,
+    accounts,
+  });
+  const m = await w.mount();
+  await w.click(button(m.root, "North · 1"));
+  await change(ticks(m.root)[1]);
+  const save = () => button(m.root, "Save group");
+  const review = () => parts(m.root, "group-changes")[0]?.textContent;
+  expect(review()).toContain("Joining · box-02");
+  expect(save().disabled).toBeFalsy();
+  accounts.push({ ...codexAccount, id: "key", kind: "api_key", label: "Studio" });
+  w.state.devices = {
+    ...w.state.devices,
+    accounts: [...w.state.devices.accounts, { id: "key", lent: true }],
+  };
+  status = 503;
+  await w.emit("account.changed");
+  await w.emit("devices.changed");
+  expect(save().disabled).toBeTruthy();
+  expect(m.text()).not.toContain("Available now");
+  expect(review()).toBeUndefined();
+  expect(m.text()).toContain("Couldn’t refresh the access preview");
+  await w.click(button(m.root, "Retry preview"));
+  expect(save().disabled).toBeTruthy();
+  status = 200;
+  await w.click(button(m.root, "Retry preview"));
+  expect(m.text()).toContain("Available nowWork Codex, Studio · API key");
+  expect(review()).toContain("Joining · box-02Accounts addedStudio · API key");
+  expect(save().disabled).toBeFalsy();
+  expect(w.calls.filter((c) => c.method === "PUT")).toHaveLength(0);
+});
+
+test("retry waits for both current group preview reads, ignoring older replies", async () => {
+  const member = deviceN(1, { group: "North" });
+  const guest = deviceN(2, { limited_to: ["acc-1"] });
+  const old = Promise.withResolvers<number>();
+  const latest = Promise.withResolvers<number>();
+  const accounts = [codexAccount];
+  let delay: Promise<number> | undefined;
+  let status = 200;
+  const w = world({
+    devices: home(member, guest),
+    devicesRead: () => delay,
+    accounts,
+    accountsRead: () => status,
+  });
+  const m = await w.mount();
+  await w.click(button(m.root, "North · 1"));
+  await change(ticks(m.root)[1]);
+  const save = () => button(m.root, "Save group");
+  delay = old.promise;
+  await w.emit("devices.changed");
+  status = 503;
+  await w.emit("account.changed");
+  expect(save().disabled).toBeTruthy();
+  accounts.push({ ...codexAccount, id: "key", kind: "api_key", label: "Studio" });
+  w.state.devices = {
+    ...w.state.devices,
+    accounts: [...w.state.devices.accounts, { id: "key", lent: true }],
+  };
+  delay = latest.promise;
+  status = 200;
+  await w.click(button(m.root, "Retry preview"));
+  expect(save().disabled).toBeTruthy();
+  await w.settle(async () => old.resolve(200));
+  expect(save().disabled).toBeTruthy();
+  expect(m.text()).not.toContain("Available now");
+  expect(parts(m.root, "group-changes")).toHaveLength(0);
+  await w.settle(async () => latest.resolve(200));
+  expect(parts(m.root, "group-changes")[0]?.textContent).toContain("Accounts addedStudio · API key");
+  expect(save().disabled).toBeFalsy();
+  expect(w.calls.filter((c) => c.method === "PUT")).toHaveLength(0);
+});
+
+test("a group with all accounts shows what the home lends without changing future access", async () => {
+  const api: Account = { ...codexAccount, id: "key", label: "Studio", kind: "api_key" };
+  const group = home({ ...laptop, group: "Work" });
+  const w = world({
+    devices: { ...group, accounts: [...group.accounts, { id: api.id, lent: true }] },
+    accounts: [codexAccount, api],
+  });
+  const m = await w.mount();
+  await w.click(button(m.root, "Work · 1"));
+  expect(m.text()).toContain("Available nowWork Codex, Studio · API key");
+  expect(m.text()).not.toContain("Changes on save");
+  expect(ticks(m.root)).toHaveLength(1);
+  w.state.devices = { ...group, accounts: [] };
+  await w.emit("devices.changed");
+  expect(m.text()).toContain("Available nowNo accounts");
+  expect(m.text()).not.toContain("Changes on save");
+});
+
 test("a group shows inactive account choices and names each removal in the review", async () => {
   const d = { ...laptop, group: "Work", limited_to: ["acc-1", "old", "former"] };
   const w = world({
@@ -3170,6 +3351,9 @@ test("a group shows inactive account choices and names each removal in the revie
   expect(parts(m.root, "group-changes")[0]?.textContent).toContain(
     "Accounts removedOld · Inactive, former · Inactive",
   );
+  await change(radio(m.root, "all"));
+  expect(m.text()).toContain("Available nowWork Codex");
+  expect(m.text()).not.toContain("Available nowWork Codex, Old");
 });
 
 test("a group compares active choices and future additions, excluding computers that leave", async () => {
@@ -3230,6 +3414,9 @@ test("group review masks names, groups long lists and warns if a selected comput
   expect(review()?.textContent).toContain("Tool keys removed");
   for (const name of [laptop.name, "Workspace", "Personal build"])
     expect(review()?.textContent).not.toContain(name);
+  await change(radio(m.root, "all"));
+  expect(m.text()).toContain("Available nowAll 6");
+  expect(m.text()).not.toContain("Workspace");
   w.state.devices = home({ ...laptop, group: "Other" }, offlineBox);
   await w.emit("devices.changed");
   expect(review()).toBeUndefined();
@@ -4170,7 +4357,7 @@ test("the failure filter includes healthy and faulty computers and keeps their r
   });
   const m = await w.mount();
   expect(m.text()).toContain("Needs attention 1");
-  expect(m.text()).toContain("Failed requests 2");
+  expect(m.text()).toContain("Computers with failures 2");
   const rows = () => all(m.root, "button").filter((b) => attr(b, "class") === "dlist-row");
   expect(rows().map((r) => r.textContent)).toEqual([
     expect.stringContaining("1 failed"),
@@ -4183,7 +4370,7 @@ test("the failure filter includes healthy and faulty computers and keeps their r
   w.state.devices = home(laptop, offlineBox);
   await w.emit("devices.changed");
   expect(m.text()).toContain("Needs attention 0");
-  expect(m.text()).toContain("Failed requests 2");
+  expect(m.text()).toContain("Computers with failures 2");
 });
 
 test("a sibling's chart starts at the time home sent even when local history differs", async () => {
@@ -4208,7 +4395,7 @@ test("a saved failure filter with a removed computer and no history can be clear
   const w = world({ devices: home(laptop), hash: "#/devices/gone?show=failed" });
   const m = await w.mount();
   expect(parts(m.root, "detail")).toEqual([]);
-  expect(m.text()).toContain("Failed requests —");
+  expect(m.text()).toContain("Computers with failures —");
   expect(m.text()).toContain("Request history unavailable");
   await w.click(button(m.root, "Show all"));
   expect(location.hash).toBe("#/devices?view=list");

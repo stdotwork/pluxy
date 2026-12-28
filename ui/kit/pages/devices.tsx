@@ -110,6 +110,12 @@ export function DevicesPage() {
   const state = useDevices();
   const traffic = useTraffic(state.phase === "ready" ? state.data?.devices.devices : undefined);
   const accounts = useLoad("accounts", api.accounts);
+  const previewFailed = state.phase === "failed" || accounts.phase === "failed";
+  const previewLoading = state.loading || accounts.loading;
+  const [recovering, setRecovering] = useState(false);
+  useEffect(() => {
+    if (previewFailed || !previewLoading) setRecovering(previewFailed);
+  }, [previewFailed, previewLoading]);
   useCoreEvents(["account.changed"], () => accounts.reload());
   const status = useLoad("status", api.status);
   const [address, setAddress] = useState(() => devicesAddress(location.hash));
@@ -424,6 +430,17 @@ export function DevicesPage() {
                   {!linked && (
                     <DeviceGroups
                       revisions={view.devices.group_revisions}
+                      checkAccess={view.devices.group_access_revisions}
+                      retryPreview={
+                        previewFailed
+                          ? () => {
+                              state.reload();
+                              accounts.reload();
+                            }
+                          : recovering && previewLoading
+                            ? "pending"
+                            : undefined
+                      }
                       computers={network.computers}
                       rows={accessRows}
                       reload={state.reload}

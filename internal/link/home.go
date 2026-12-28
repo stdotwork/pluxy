@@ -385,6 +385,7 @@ func (h *Home) List() (management.DevicesReply, error) {
 	h.sweep()
 	out := management.DevicesReply{Linking: h.linking(), Devices: []management.Device{}, Requests: h.waiting(), Codes: h.goodCodes()}
 	groups := h.approvalGroups()
+	out.GroupAccessRevisions = true
 	out.GroupRevisions = make(map[string]string, len(groups))
 	for _, g := range groups {
 		out.GroupRevisions[g.Name] = g.Revision
