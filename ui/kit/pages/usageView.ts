@@ -169,7 +169,6 @@ export function columnWindow(span: UsageSpan, column: number, basis?: UsageSumma
   const start = span.starts[column] ?? span.since;
   if (span.unit === "hour") return { since: iso(start), until: iso(hourEnd(start)) };
   const end = midnight(start, 1);
-  // Legacy cores group by each UTC hour's start, but clip the first hour to the query.
   const local = basis === "local" || basis === "approximate";
   return { since: iso(local || !column ? start : ceilHour(start)), until: iso(local ? end : ceilHour(end)) };
 }

@@ -53,7 +53,6 @@ export interface UsageLoaded extends State {
   reload: () => void;
 }
 
-// The Requests chart only needs the current period. Usage also loads devices and a comparison.
 export function useUsage(view: UsageView, reloadDevices?: () => void): UsageLoaded {
   const { api, unauthorized } = useKit();
   const [state, setState] = useState<State>({});
