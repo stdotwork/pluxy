@@ -10,6 +10,7 @@ import {
   asksForKeyAgain,
   codexWebSocketsOn,
   type Decisions,
+  displayedInteger,
   draftChanged,
   draftOf,
   exactNumbers,
@@ -37,6 +38,8 @@ const t = strings("accountSettings", {
   proxyUrlPlaceholder: "socks5://username:password@proxy_ip:port/",
   proxyUrlHint:
     "Leave empty to use the global proxy, or enter direct or none. Redacted credentials stay unchanged unless you enter a new URL.",
+  approximate:
+    "Values marked ≈ are too large to display exactly. Leave them unchanged to keep the exact saved numbers.",
   priority: "Priority (priority)",
   priorityPlaceholder: "e.g. 10 or -1",
   priorityHint: "Integers only. Larger value means higher priority.",
@@ -226,12 +229,12 @@ export function AccountSettings(props: { account: Account }) {
               </pre>
             ),
           ],
-          [t("priority"), a.priority ?? 0],
-          [t("weight"), a.weight],
+          [t("priority"), displayedInteger(a.priority ?? 0)],
+          [t("weight"), a.weight === undefined ? undefined : displayedInteger(a.weight)],
           [t("disableCooling"), flag(a.disable_cooling)],
           [t("spendPaidUsage"), offersPaidUsage(a) ? flag(a.spend_paid_usage ?? false) : undefined],
-          [t("retry"), a.request_retry ?? t("inherit")],
-          [t("maxConcurrency"), a.max_concurrency || t("noLimit")],
+          [t("retry"), a.request_retry === undefined ? t("inherit") : displayedInteger(a.request_retry)],
+          [t("maxConcurrency"), a.max_concurrency ? displayedInteger(a.max_concurrency) : t("noLimit")],
           [t("models"), p.text(modelText(a.models), ids)],
           [t("excluded"), p.text(excludedText(a.excluded_models), ids)],
           [t("aliases"), p.text(aliasText(a.model_alias), ids)],
@@ -539,6 +542,9 @@ function EditForm(props: {
           </div>
         )}
         <fieldset class="stack" hidden={!!review} disabled={busy || !!leave || !!review}>
+          {[a.priority, a.weight, a.request_retry, a.max_concurrency].some(
+            (n) => n !== undefined && !Number.isSafeInteger(n),
+          ) && <Notice tone="warn">{t("approximate")}</Notice>}
           <label class="field" data-part="field">
             <span class="label">{t("prefix")}</span>
             <input

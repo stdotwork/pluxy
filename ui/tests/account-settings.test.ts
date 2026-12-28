@@ -21,6 +21,26 @@ const account = (settingsJSON: string, inexact?: boolean): Account => ({
   ...(inexact ? { settings_inexact: true } : {}),
 });
 
+test("editing another field preserves imported integers the browser cannot represent", () => {
+  const large = Number("9223372036854775807");
+  const a = {
+    ...account("{}"),
+    priority: -large,
+    weight: large,
+    request_retry: large,
+    max_concurrency: large,
+  };
+  const draft = draftOf(a);
+  expect(accountChange(a, { ...draft, prefix: "work" })).toEqual({ change: { prefix: "work" } });
+  expect(draft.priority).toStartWith("≈");
+  expect(renderToString(h(AccountSettings, { account: a }))).toContain(draft.priority);
+  for (const field of ["priority", "weight", "retryCount", "maxConcurrency"] as const) {
+    expect(accountChange(a, { ...draft, [field]: String(large) })).toEqual({ invalid: field });
+  }
+  expect(accountChange(a, { ...draft, priority: "7" })).toEqual({ change: { priority: 7 } });
+  expect(accountChange(a, { ...draft, priority: "" })).toEqual({ change: { priority: null } });
+});
+
 test("a number the browser cannot keep exactly is refused, not changed", () => {
   const a = account(`{"base_url":"https://one.example"}`);
   for (const n of ["9007199254740993", "1e-400", "1e400", "0.10000000000000001"]) {

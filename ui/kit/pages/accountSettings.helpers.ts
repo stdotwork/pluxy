@@ -96,17 +96,21 @@ export function repeatedModel(rows: readonly ModelDraft[]): { model: string; nam
   return undefined;
 }
 
+export function displayedInteger(n: number): string {
+  return Number.isSafeInteger(n) ? String(n) : `≈${n}`;
+}
+
 export function draftOf(a: Account): SettingsDraft {
   return {
     prefix: a.prefix ?? "",
     proxyUrl: a.proxy_url ?? "",
-    priority: a.priority ? String(a.priority) : "",
-    weight: a.weight === undefined ? "" : String(a.weight),
+    priority: a.priority ? displayedInteger(a.priority) : "",
+    weight: a.weight === undefined ? "" : displayedInteger(a.weight),
     disableCooling: a.disable_cooling ?? false,
     spendPaidUsage: a.spend_paid_usage ?? false,
-    maxConcurrency: a.max_concurrency ? String(a.max_concurrency) : "",
+    maxConcurrency: a.max_concurrency ? displayedInteger(a.max_concurrency) : "",
     retry: a.request_retry === undefined ? "inherit" : "custom",
-    retryCount: a.request_retry === undefined ? "" : String(a.request_retry),
+    retryCount: a.request_retry === undefined ? "" : displayedInteger(a.request_retry),
     models: (a.models ?? []).map(modelRow),
     excluded: [...(a.excluded_models ?? [])],
     headers: a.headers && Object.keys(a.headers).length ? JSON.stringify(a.headers, null, 2) : "",
@@ -168,7 +172,8 @@ export function draftChanged(a: Account, d: SettingsDraft): boolean {
   return JSON.stringify(d) !== JSON.stringify(draftOf(a));
 }
 
-function integer(text: string, min?: number): number | null | undefined {
+function integer(text: string, saved: number | undefined, min?: number): number | null | undefined {
+  if (saved !== undefined && !Number.isSafeInteger(saved) && text === displayedInteger(saved)) return saved;
   const s = text.trim();
   if (s === "") return null;
   if (!/^-?[0-9]+$/.test(s)) return undefined;
@@ -304,24 +309,24 @@ export function accountChange(
   const proxy = d.proxyUrl.trim() || null;
   if (differs(proxy, a.proxy_url)) change.proxy_url = proxy;
 
-  const priority = integer(d.priority);
+  const priority = integer(d.priority, a.priority);
   if (priority === undefined) return { invalid: "priority" };
   if (differs(priority || null, a.priority || null)) change.priority = priority;
 
-  const weight = integer(d.weight);
+  const weight = integer(d.weight, a.weight);
   if (weight === undefined) return { invalid: "weight" };
   if (differs(weight, a.weight)) change.weight = weight;
 
   if (d.disableCooling !== (a.disable_cooling ?? false)) change.disable_cooling = d.disableCooling;
   if (d.spendPaidUsage !== (a.spend_paid_usage ?? false)) change.spend_paid_usage = d.spendPaidUsage;
 
-  const concurrency = integer(d.maxConcurrency, 0);
+  const concurrency = integer(d.maxConcurrency, a.max_concurrency, 0);
   if (concurrency === undefined) return { invalid: "maxConcurrency" };
   if (differs(concurrency || null, a.max_concurrency || null)) change.max_concurrency = concurrency || null;
 
   let retry: number | null = null;
   if (d.retry === "custom") {
-    const n = integer(d.retryCount, 0);
+    const n = integer(d.retryCount, a.request_retry, 0);
     if (n === undefined || n === null) return { invalid: "retryCount" };
     retry = n;
   }
