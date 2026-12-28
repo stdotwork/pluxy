@@ -129,8 +129,8 @@ const useAhead = 10
 
 func runUse(x *invocation) error {
 	if len(x.args) == 0 {
-		var r management.AccountsReply
-		return x.call(http.MethodGet, "/accounts", nil, nil, &r, func() { printUseOrder(x, r.Accounts) })
+		var r accountsResponse
+		return x.call(http.MethodGet, "/accounts", nil, nil, &r, func() { printUseOrder(x, r) })
 	}
 	a, all, err := x.findAccount(x.args[0])
 	if err != nil {
@@ -183,12 +183,14 @@ func runUse(x *invocation) error {
 	})
 }
 
-func printUseOrder(x *invocation, accounts []management.Account) {
+func printUseOrder(x *invocation, r accountsResponse) {
+	accounts := r.Accounts
 	if len(accounts) == 0 {
 		x.printf("There are no accounts yet. Add one with: pluxy setup\n")
 		return
 	}
-	now := time.Now()
+	o := overview{at: time.Now()}
+	o.status.SafeMode = r.SafeMode
 	slices.SortStableFunc(accounts, func(a, b management.Account) int {
 		return cmp.Or(cmp.Compare(providerTitle(a.Extension), providerTitle(b.Extension)), cmp.Compare(b.Kind, a.Kind), cmp.Compare(b.Priority, a.Priority), cmp.Compare(shownName(a), shownName(b)))
 	})
@@ -209,10 +211,14 @@ func printUseOrder(x *invocation, accounts []management.Account) {
 			}
 			order = toned(quiet, "  "+strconv.Itoa(place))
 		}
-		t, state := accountState(a, now)
+		t, state := o.accountState(a)
 		rows = append(rows, []line{order, text(shownName(a)), toned(t, state), toned(quiet, "pluxy use "+quoteArg(handle(names, a.ID)))})
 	}
 	x.grid([]column{{}, {min: 10, wraps: true}, {}, {drop: 1}}, rows)
+	if r.SafeMode {
+		x.printf("%s\n", safeModeNotice)
+		return
+	}
 	x.printf("%s\n", s.render(toned(quiet, "Accounts with the same number share the requests.")))
 }
 

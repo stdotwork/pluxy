@@ -87,17 +87,27 @@ func runRoute(x *invocation) error {
 	if x.opts.forKey != "" {
 		q.Set("key", x.opts.forKey)
 	}
-	var r management.RouteReply
+	var r struct {
+		management.RouteReply
+		management.ReplyInfo
+	}
 	noAccount := func() bool {
 		return len(r.Order) == 0 && len(r.Chain) == 0 && r.Virtual == "" &&
 			!slices.ContainsFunc(r.LeftOut, func(l route.PlanLeftOut) bool { return l.Reason != route.MissNotOffered })
 	}
 	err := x.call(http.MethodGet, "/route", q, nil, &r, func() {
+		if r.SafeMode {
+			x.printf("%s\n", safeModeNotice)
+			r.ProvidersOff = nil
+		}
 		if noAccount() {
 			printProvidersOff(x, r.ProvidersOff)
 			return
 		}
-		printRoute(x, r)
+		if r.SafeMode {
+			x.printf("This preview shows the configured route only.\n\n")
+		}
+		printRoute(x, r.RouteReply)
 	})
 	if err != nil {
 		return err

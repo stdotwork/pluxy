@@ -21,7 +21,7 @@ func (x *invocation) choose(kind string, providers bool) (string, error) {
 		o := x.around(true, false)
 		for _, a := range o.accounts {
 			all = append(all, namedAccounts([]management.Account{a})...)
-			state, words := accountState(a, o.at)
+			state, words := o.accountState(a)
 			rows = append(rows, []line{{number()}, {swatch(slotOf("provider", a.Extension), "● "), {text: shownName(a)}}, toned(quiet, providerTitle(a.Extension)), toned(state, words)})
 		}
 	case providers:

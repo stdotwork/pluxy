@@ -96,6 +96,7 @@ func setFields(v *AccountView, a route.Account, state *route.State, hold route.H
 }
 
 type Management struct {
+	SafeMode          bool
 	mux               *http.ServeMux
 	cfg               func() *Config
 	creds             *cred.Manager
@@ -246,6 +247,9 @@ func (m *Management) route(w http.ResponseWriter, r *http.Request) {
 	version, _, _ := buildinfo.Get()
 	w.Header().Set(management.APIHeader, strconv.Itoa(management.APIVersion))
 	w.Header().Set(management.VersionHeader, version)
+	if m.SafeMode {
+		w.Header().Set(management.SafeModeHeader, "true")
+	}
 	gzipped.JSON(w, r, func(w http.ResponseWriter) { respond.Mux(m.mux, w, r, "management") })
 }
 

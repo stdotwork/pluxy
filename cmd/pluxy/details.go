@@ -36,7 +36,7 @@ func limitLines(limits []protocol.QuotaLimit, now time.Time, width int) []line {
 func (o *overview) accountHead(id string) line {
 	for _, a := range o.accounts {
 		if a.ID == id {
-			t, state := accountState(a, o.at)
+			t, state := o.accountState(a)
 			return line{swatch(slotOf("provider", a.Extension), "● "), {text: shownName(a), tone: strong}, {text: "  " + providerTitle(a.Extension), tone: quiet}, {text: "  " + state, tone: t}}
 		}
 	}

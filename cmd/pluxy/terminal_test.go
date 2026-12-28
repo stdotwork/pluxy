@@ -68,6 +68,9 @@ func (f *peopleCore) serve(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	reply := func(v any) { _ = json.NewEncoder(w).Encode(v) }
+	if f.safeMode {
+		w.Header().Set(management.SafeModeHeader, "true")
+	}
 	path := strings.TrimPrefix(r.URL.Path, management.Prefix)
 	id, one := strings.CutPrefix(path, "/accounts/")
 	switch {
@@ -251,6 +254,12 @@ func TestSafeModeNeedsANewLaunch(t *testing.T) {
 	if code != exitOK || !strings.Contains(out, "-safe-mode") || strings.Contains(out, "pluxy restart") || !strings.Contains(out, "paused in safe mode") {
 		t.Errorf("status in safe mode: exit %d, %s%s", code, out, errOut)
 	}
+	for _, args := range [][]string{{"account", "list"}, {"account", "show", "work"}} {
+		out, errOut, code := f.run(args...)
+		if code != exitOK || !strings.Contains(out, "paused in safe mode") || strings.Contains(out, "ready") {
+			t.Errorf("%v in safe mode: exit %d, %s%s", args, code, out, errOut)
+		}
+	}
 }
 
 func TestLinesFitTheTerminal(t *testing.T) {
@@ -377,7 +386,7 @@ func TestListsFitTheTerminal(t *testing.T) {
 	o.keep([]management.Account{person("a", long, "claude"), person("b", strings.Repeat("x", 90), "codex")})
 	lent := []string{"a", "b"}
 	views := map[string]func(int) []line{
-		"accounts": func(w int) []line { return accountListLines(o.accounts, false, w) },
+		"accounts": func(w int) []line { return o.accountListLines(false, w) },
 		"models": func(w int) []line {
 			return o.modelLines(management.ModelsReply{Models: []route.ServedModel{{Model: protocol.Model{ID: strings.Repeat("model-", 20)}, Extension: "pluxy/claude", Upstream: "up", Accounts: lent}}}, w)
 		},

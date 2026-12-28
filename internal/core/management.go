@@ -20,6 +20,7 @@ const ManagementPrefix = server.ManagementPrefix + "/"
 
 func (c *Core) newManagement() *server.Management {
 	m := server.NewManagement(c.Config, c.creds, c.state)
+	m.SafeMode = c.opts.SafeMode
 	m.Check = c.checks.result
 	m.TurnedOff = c.off.when
 	m.TurnOff = c.setConfigAccountOff

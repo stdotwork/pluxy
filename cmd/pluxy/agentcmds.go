@@ -13,11 +13,21 @@ import (
 )
 
 func runAccountShow(x *invocation) error {
-	var r management.AccountReply
+	var r struct {
+		management.AccountReply
+		management.ReplyInfo
+	}
 	return x.call(http.MethodGet, accountPath(x.args[0]), nil, nil, &r, func() {
 		a := r.Account
-		if x.draw(func(width int) []line { return x.around(true, false).accountDetail(a, width) }) {
+		if x.draw(func(width int) []line {
+			o := x.around(true, false)
+			o.status.SafeMode = r.SafeMode
+			return o.accountDetail(a, width)
+		}) {
 			return
+		}
+		if r.SafeMode {
+			x.printf("%s\n", safeModeNotice)
 		}
 		health := dash(a.Health.State)
 		if a.Health.Source == management.SourceUnverified {
@@ -74,12 +84,17 @@ func printNotices(x *invocation, notices []string) {
 }
 
 func runGlance(x *invocation) error {
-	var r management.GlanceReply
+	var r struct {
+		management.GlanceReply
+		management.ReplyInfo
+	}
 	if s := x.screen(); s.drawn() {
 		return x.showOverview(s)
 	}
 	return x.call(http.MethodGet, "/glance", nil, nil, &r, func() {
 		switch {
+		case r.SafeMode:
+			x.printf("%s\n", safeModeNotice)
 		case r.NeedsYou == 1:
 			x.printf("1 account needs you\n")
 		case r.NeedsYou > 0:
