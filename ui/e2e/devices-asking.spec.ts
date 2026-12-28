@@ -120,7 +120,9 @@ for (const [width, place] of [
       const saveGroup = editor.getByRole("button", { name: "Save group" });
       await expect(saveGroup).toBeDisabled();
       await editor.getByRole("button", { name: "Reload group" }).click();
-      await expect(editor.getByRole("checkbox", { name: "guest", exact: true })).toBeChecked();
+      await expect(
+        editor.getByRole("checkbox", { name: "guest · Not connected yet", exact: true }),
+      ).toBeChecked();
       await saveGroup.click();
       await expect(page.getByRole("button", { name: "Studio · 2" })).toBeVisible();
     }
