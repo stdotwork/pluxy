@@ -801,6 +801,7 @@ func (e *Extension) call(ctx context.Context, op string, account protocol.Accoun
 type Stream struct {
 	conn         net.Conn
 	frames       *protocol.FrameReader
+	reply        protocol.Reply
 	ctx          context.Context
 	ext          *Extension
 	redact       *liveRedactor
@@ -861,9 +862,10 @@ func (s *Stream) Next() llm.Event {
 	if s.final != nil {
 		return s.last()
 	}
-	var reply protocol.Reply
+	reply := &s.reply
+	defer func() { *reply = protocol.Reply{} }()
 	for {
-		if err := s.read(&reply); err != nil {
+		if err := s.read(reply); err != nil {
 			e := s.readError(err)
 			if e.Code == llm.CodeExtensionCrashed && s.join.Waiting() {
 				e = s.ext.protocolError(rawPartsCut)
@@ -873,7 +875,7 @@ func (s *Stream) Next() llm.Event {
 		}
 		if reply.Type != protocol.TypeDiagnostic {
 			s.live = true
-			reportProgress(s.ctx, &reply)
+			reportProgress(s.ctx, reply)
 		}
 		if reply.Type == protocol.TypeAlive {
 			s.alives.Add(1)
@@ -887,7 +889,7 @@ func (s *Stream) Next() llm.Event {
 		} else if !part {
 			break
 		}
-		reply = protocol.Reply{}
+		*reply = protocol.Reply{}
 	}
 	if err := s.seq.Check(reply.Event); err != nil {
 		s.fail(redacted(s.redact, &llm.Error{Code: llm.CodeExtensionProtocol, Message: fmt.Sprintf("extension %s broke the protocol: %v", s.ext.manifest.ID, err)}))
@@ -907,24 +909,26 @@ func (s *Stream) Next() llm.Event {
 		reply.Event.Response = &resp
 	}
 	reply.Event = s.ext.takeQuota(s.account, reply.Event, s.redact, s.pieces)
-	var piece string
-	if s.body != nil && reply.Event.Type == llm.EventNative && json.Unmarshal(reply.Event.Raw, &piece) == nil {
-		ev := reply.Event
-		ev.Raw = nil
-		ev = s.redact.Event(ev)
-		if out := s.body.Write(piece); out != piece {
-			ev.Raw = bodyPiece(out)
-		} else {
-			ev.Raw = reply.Event.Raw
+	if s.body != nil && reply.Event.Type == llm.EventNative {
+		var piece string
+		if json.Unmarshal(reply.Event.Raw, &piece) == nil {
+			ev := reply.Event
+			ev.Raw = nil
+			ev = s.redact.Event(ev)
+			if out := s.body.Write(piece); out != piece {
+				ev.Raw = bodyPiece(out)
+			} else {
+				ev.Raw = reply.Event.Raw
+			}
+			return s.carry(ev)
 		}
-		return s.carry(ev)
 	}
 	ev := s.carry(withLosses(s.ext.normalizeEvent(s.pieces.event(s.redact.Event(reply.Event))), s.lost))
 	if ev.Terminal() {
 		if ev.Type == llm.EventFinish {
 			s.held.succeed()
 		}
-		s.final = &ev
+		s.final = new(ev)
 		s.Close()
 		return s.last()
 	}
