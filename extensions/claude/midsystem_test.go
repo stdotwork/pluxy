@@ -67,7 +67,7 @@ func TestRebuildMidSystemBeforeRepairTurns(t *testing.T) {
 		in := `{"model":"claude-opus-4-6","max_tokens":128,"cache_control":{"type":"ephemeral"},"system":"Base.","messages":[` +
 			`{"role":"user","content":"Check the weather."},` +
 			`{"role":"assistant","content":[{"type":"tool_use","id":"toolu_1","name":"weather","input":{"city":"Paris"}}]},` +
-			`{"role":"system","content":"Be concise."},` +
+			`{"role":"system","content":["Be concise.",null,"Use Celsius."]},` +
 			`{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_1","content":"Sunny"}]}]}`
 		req := llm.Request{
 			Model:  "claude-opus-4-6",
@@ -85,7 +85,7 @@ func TestRebuildMidSystemBeforeRepairTurns(t *testing.T) {
 		reqs := srv.Requests()
 		sent := reqs[len(reqs)-1].Body
 		want := `{"model":"claude-opus-4-6","max_tokens":128,"cache_control":{"type":"ephemeral"},` +
-			`"system":[{"type":"text","text":"Base."},{"type":"text","text":"Be concise."}],` +
+			`"system":[{"type":"text","text":"Base."},{"type":"text","text":"Be concise."},{"type":"text","text":"Use Celsius."}],` +
 			`"messages":[` +
 			`{"role":"user","content":"Check the weather."},` +
 			`{"role":"assistant","content":[{"type":"tool_use","id":"toolu_1","name":"weather","input":{"city":"Paris"}}]},` +

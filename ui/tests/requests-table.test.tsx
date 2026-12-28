@@ -53,6 +53,14 @@ async function table(events: UsageEvent[], more: { expanded?: number; priced?: b
   return { ...page, show, rows, opened, toggled };
 }
 
+test("request durations round up to a whole minute without displaying 60 seconds", async () => {
+  const times = [1_000, 60_000, 119_499, 119_500, 120_000];
+  const page = await table(
+    times.map((latency_ms, i) => event(times.length - i, i, { model: `model-${i}`, latency_ms })),
+  );
+  expect(page.rows().map((row) => row.text[4])).toEqual(["1.0 s", "1m 0s", "1m 59s", "2m 0s", "2m 0s"]);
+});
+
 test("a linked request still names the computer when no tool name came through", async () => {
   const page = await table([
     event(1, 0, { key_id: undefined, label: undefined, device: "opaque-id", device_name: "Study laptop" }),

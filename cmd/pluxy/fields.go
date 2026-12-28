@@ -60,11 +60,11 @@ func (f *fieldFilter) project(v any, active []int, depth int) (any, bool) {
 				}
 				rest = append(rest, i)
 			}
-			switch {
-			case whole:
+			if whole {
 				out[key] = val
-			case len(rest) > 0:
-				if sub, ok := f.project(val, rest, depth+1); ok {
+			}
+			if len(rest) > 0 {
+				if sub, ok := f.project(val, rest, depth+1); ok && !whole {
 					out[key] = sub
 				}
 			}

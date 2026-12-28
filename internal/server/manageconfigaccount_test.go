@@ -6,11 +6,51 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stdotwork/pluxy/internal/configdoc"
+	"github.com/stdotwork/pluxy/internal/cred"
 	"github.com/stdotwork/pluxy/internal/route"
 	mgmt "github.com/stdotwork/pluxy/management"
+	"github.com/stdotwork/pluxy/sdk/protocol"
 )
+
+func TestAccountListQuotaFreshness(t *testing.T) {
+	store, err := cred.Open(cred.FileBackend{Dir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	creds := cred.NewManager(store, signInProvider{}, cred.Options{})
+	t.Cleanup(creds.Close)
+	cfg := &Config{Extension: ExtensionConfig{ID: "test/sign-in", Accounts: []route.Account{{ID: "one", Extension: "test/sign-in"}}}}
+	now := time.Now()
+	for _, tc := range []struct {
+		name              string
+		age, reset, valid time.Duration
+	}{
+		{"latest", 30 * time.Second, time.Hour, 90 * time.Second},
+		{"old", 3 * time.Minute, time.Hour, 0},
+		{"settling", 90 * time.Second, -50 * time.Second, 10 * time.Second},
+		{"reset", 90 * time.Second, -80 * time.Second, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			state := route.NewState()
+			at := now.Add(-tc.age)
+			state.NoteQuota("one", &protocol.Quota{Limits: []protocol.QuotaLimit{{ID: "five", ResetsAt: now.Add(tc.reset).Unix()}}}, at, at)
+			m := NewManagement(func() *Config { return cfg }, creds, state)
+			rec := httptest.NewRecorder()
+			m.list(rec, httptest.NewRequest(http.MethodGet, "/accounts", nil))
+			var reply mgmt.AccountsReply
+			if err := json.Unmarshal(rec.Body.Bytes(), &reply); err != nil || len(reply.Accounts) != 1 || reply.Accounts[0].Quota == nil {
+				t.Fatalf("account list: %d %s", rec.Code, rec.Body)
+			}
+			got := time.Duration(reply.Accounts[0].Quota.FreshForMS) * time.Millisecond
+			if got < 0 || got > tc.valid || tc.valid-got > 2*time.Second {
+				t.Fatalf("quota fresh for %s, want about %s", got, tc.valid)
+			}
+		})
+	}
+}
 
 func TestPatchConfigAccountFields(t *testing.T) {
 	two := 2

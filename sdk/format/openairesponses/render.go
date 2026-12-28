@@ -157,14 +157,16 @@ func (b *builder) loseUnstarted(ev llm.Event) {
 }
 
 func (b *builder) note(kind, path, detail string) {
-	if b.lost[path] || len(b.losses) > llm.MaxLosses {
+	if b.lost[path] {
 		return
 	}
-	if b.lost == nil {
-		b.lost = map[string]bool{}
+	if len(b.losses) <= llm.MaxLosses {
+		if b.lost == nil {
+			b.lost = map[string]bool{}
+		}
+		b.lost[path] = true
+		b.lossSize += len(path) + len(detail)
 	}
-	b.lost[path] = true
-	b.lossSize += len(path) + len(detail)
 	b.losses = llm.AddLoss(b.losses, llm.Loss{Kind: kind, Path: path, Detail: detail})
 }
 

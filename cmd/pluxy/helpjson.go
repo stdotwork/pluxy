@@ -73,7 +73,7 @@ func ownFlagsCommand(name, usage, summary string, define func(*flag.FlagSet)) he
 
 func standaloneCommands() []helpCommand {
 	return []helpCommand{
-		ownFlagsCommand("serve", "pluxy serve [flags]", "run core in the foreground until Ctrl-C (pluxy with no command does too)", func(fs *flag.FlagSet) { defineServeFlags(fs) }),
+		ownFlagsCommand("serve", "pluxy serve [flags]", serveSummary, func(fs *flag.FlagSet) { defineServeFlags(fs) }),
 		ownFlagsCommand("init", "pluxy init [flags]", "write a first config with a new client key and management key, without starting core", func(fs *flag.FlagSet) { defineInitFlags(fs) }),
 		ownFlagsCommand("version", "pluxy version [--json]", "print the build's version, commit and build date", func(fs *flag.FlagSet) { defineVersionFlags(fs) }),
 		ownFlagsCommand("mcp", "pluxy mcp [--allow-changes] [--config file | --url address --key key]", "serve pluxy's tools to a coding agent over MCP on standard input and output: quota, models, routes, failed requests, coding tools", func(fs *flag.FlagSet) { defineMCPFlags(fs, new(string), new(string), new(string), new(bool)) }),

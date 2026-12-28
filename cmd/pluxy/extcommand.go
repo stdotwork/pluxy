@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -136,8 +137,7 @@ func (x *invocation) runExtension(pkg, name string, args []string, byName bool) 
 		}
 		return nil
 	})
-	_ = flushOut()
-	_ = flushErr()
+	werr = cmp.Or(werr, flushOut(), flushErr())
 	switch {
 	case x.ctx.Err() != nil:
 		return exitStatus(exitInterrupted)
@@ -287,7 +287,10 @@ var builtinWords func() map[string]bool
 
 func init() {
 	builtinWords = sync.OnceValue(func() map[string]bool {
-		words := map[string]bool{"help": true, "serve": true, "init": true, "version": true, "completion": true, completeWord: true}
+		words := map[string]bool{"help": true}
+		for _, word := range standaloneWords {
+			words[word] = true
+		}
 		for i := range commands {
 			for _, name := range commandNames(&commands[i]) {
 				first, _, _ := strings.Cut(name, " ")

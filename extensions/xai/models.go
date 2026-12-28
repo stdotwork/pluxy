@@ -246,9 +246,10 @@ func apiModels(list []apiModel, typed map[string]typedModel, embedded []protocol
 			m.ContextLength = max(item.ContextLength, 0)
 		}
 		out = append(out, fillFromEmbedded(m, embedded))
+		target := strings.ToLower(id)
 		for _, a := range append(slices.Clone(item.Aliases), typed[id].Aliases...) {
-			if a = strings.ToLower(strings.TrimSpace(a)); a != "" && a != id {
-				aliases[a] = id
+			if a = strings.ToLower(strings.TrimSpace(a)); a != "" && a != target {
+				aliases[a] = target
 			}
 		}
 	}

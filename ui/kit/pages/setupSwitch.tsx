@@ -831,11 +831,11 @@ export function SwitchStep(props: { nav: SetupNav }) {
   const canSwitch = found?.address !== undefined;
   const runningNow = found?.running !== undefined;
   const address = addressWords(found?.address ?? "");
-  const cards = (compact: boolean, mode?: Mode, disabled = false) => (
+  const cards = (compact: boolean, mode?: Mode) => (
     <Cards
       mode={mode}
       compact={compact}
-      disabled={disabled}
+      disabled={asking}
       canSwitch={canSwitch}
       running={runningNow}
       address={address}
@@ -940,7 +940,7 @@ export function SwitchStep(props: { nav: SetupNav }) {
             </Button>
           }
         >
-          {choosing?.(true, mode, running)}
+          {choosing?.(true, mode)}
           {running && <Working text={t(`working.${mode}`)} />}
           <section class="setup-switch-section">
             <h3>{t("happens")}</h3>

@@ -949,6 +949,41 @@ test("in privacy mode a setting's disabled reason is masked", () => {
   expect(plain(html)).toContain("Set by the service file of b***@e***.com.");
 });
 
+test("a setting can be saved again after a synchronous error", async () => {
+  const sent: boolean[] = [];
+  function Probe() {
+    const s = useSetting(false, (value) => {
+      sent.push(value);
+      if (sent.length === 1) throw new Error("Could not write settings");
+      return { status: 200, body: {} };
+    });
+    return (
+      <SettingRow name="Mode" saving={s.saving} saved={s.saved} error={s.error}>
+        <button type="button" onClick={() => s.set(!s.value)}>
+          {String(s.value)}
+        </button>
+      </SettingRow>
+    );
+  }
+  const m = await mountIn(<Probe />);
+  const [toggle] = all(m.root, "button");
+  if (!toggle) throw new Error("missing setting");
+  toggle.dispatchEvent(new Event("click"));
+  expect(sent).toEqual([true]);
+  await settle();
+  expect(toggle.textContent).toBe("false");
+  expect(m.text()).toContain("Could not write settings");
+  expect(m.text()).not.toContain("Saving…");
+  toggle.dispatchEvent(new Event("click"));
+  await settle();
+  expect(m.text()).toContain("Saved");
+  expect(m.text()).not.toContain("Saving…");
+  expect(sent).toEqual([true, true]);
+  expect(toggle.textContent).toBe("true");
+  expect(m.text()).not.toContain("Could not write settings");
+  await m.unmount();
+});
+
 test("a setting changed again while it saves sends the newer value only after the first save ends", async () => {
   const sent: boolean[] = [];
   const answers: ((r: Reply<unknown>) => void)[] = [];

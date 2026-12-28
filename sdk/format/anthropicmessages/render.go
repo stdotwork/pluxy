@@ -219,11 +219,53 @@ func signature(ev llm.Event) string {
 	return ""
 }
 
-func (b *builder) native() {
-	if b.upFormat == llm.FormatGeminiGenerate {
+func (b *builder) native(ev llm.Event) {
+	if b.upFormat == llm.FormatOpenAIChat {
+		b.lose("choices", "reply data in "+b.upFormat+" with no place in a Message")
+	}
+	if b.upFormat != llm.FormatOpenAIResponses {
 		return
 	}
-	b.lose("choices", "reply data in "+b.upFormat+" with no place in a Message")
+	type kind struct {
+		Type string `json:"type"`
+	}
+	var frame struct {
+		Type         string `json:"type"`
+		OutputIndex  *int   `json:"output_index"`
+		ContentIndex *int   `json:"content_index"`
+		Item         kind   `json:"item"`
+		Part         kind   `json:"part"`
+	}
+	_ = json.Unmarshal(ev.Raw, &frame)
+	switch frame.Type {
+	case "response.created", "response.in_progress", "response.queued", "response.metadata", "codex.rate_limits",
+		"response.output_text.done", "response.refusal.done", "response.output_text.annotation.added",
+		"response.reasoning_summary_part.added", "response.reasoning_summary_part.done",
+		"response.reasoning_text.done", "response.reasoning_summary_text.done", "response.function_call_arguments.done",
+		"response.web_search_call.in_progress", "response.web_search_call.searching", "response.web_search_call.completed",
+		"web_search_call", "code_interpreter_call":
+		return
+	case "response.content_part.added", "response.content_part.done":
+		if frame.Part.Type == "output_text" || frame.Part.Type == "refusal" {
+			return
+		}
+	case "response.output_item.added", "response.output_item.done":
+		if frame.Type == "response.output_item.done" {
+			b.upstreamData(ev)
+		}
+		switch frame.Item.Type {
+		case "message", "reasoning", "function_call", "web_search_call", "image_generation_call", "code_interpreter_call":
+			return
+		}
+	}
+	path := "output"
+	if frame.OutputIndex != nil {
+		path = fmt.Sprintf("output[%d]", *frame.OutputIndex)
+		if frame.ContentIndex != nil {
+			path += fmt.Sprintf(".content[%d]", *frame.ContentIndex)
+		}
+	}
+	b.lose(path, "reply data in "+b.upFormat+" with no place in a Message")
 }
 
 func (b *builder) finished(ev llm.Event) {
@@ -741,7 +783,7 @@ func (s *StreamWriter) Write(ev llm.Event) error {
 		b.lose("media."+ev.Media.Kind, "Messages has no output image or audio block")
 		return nil
 	case llm.EventNative:
-		b.native()
+		b.native(ev)
 		return nil
 	case llm.EventCandidate:
 		b.lose("candidates", "Messages has no place for candidates after the first")
@@ -886,7 +928,7 @@ func (a *Aggregator) Add(ev llm.Event) {
 		}
 	case llm.EventNative:
 		if b.upFormat != format {
-			b.native()
+			b.native(ev)
 		}
 	case llm.EventFinish:
 		b.upstreamData(ev)
@@ -1088,8 +1130,8 @@ func (a *accumulator) add(raw json.RawMessage) {
 		d := rawjson.Object(ev.Delta)
 		var typ, s string
 		_ = json.Unmarshal(d["type"], &typ)
-		appendText := func(key, from string) {
-			if rawjson.Unmarshal(d[from], &s) != nil {
+		appendText := func(key string) {
+			if rawjson.Unmarshal(d[key], &s) != nil {
 				return
 			}
 			if blk.texts[key] == nil {
@@ -1099,15 +1141,15 @@ func (a *accumulator) add(raw json.RawMessage) {
 		}
 		switch typ {
 		case "text_delta":
-			appendText("text", "text")
+			appendText("text")
 		case "thinking_delta":
-			appendText("thinking", "thinking")
+			appendText("thinking")
 		case "input_json_delta":
 			if json.Unmarshal(d["partial_json"], &s) == nil {
 				blk.partial.WriteString(s)
 			}
 		case "signature_delta":
-			blk.fields["signature"] = d["signature"]
+			appendText("signature")
 		case "citations_delta":
 			blk.citations = append(blk.citations, d["citation"])
 		default:
@@ -1145,6 +1187,7 @@ func (a *accumulator) result() ([]byte, error) {
 			var list []json.RawMessage
 			_ = json.Unmarshal(blk.fields["citations"], &list)
 			blk.fields["citations"], _ = json.Marshal(append(list, blk.citations...))
+			blk.citations = nil
 		}
 		if blk.inputs && blk.partial.Len() > 0 {
 			in := json.RawMessage(blk.partial.String())

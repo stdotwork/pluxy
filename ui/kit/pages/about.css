@@ -19,6 +19,12 @@
     padding: calc(var(--s) * 2) calc(var(--s) * 4);
     border-bottom: var(--px-shape-border) solid var(--px-color-border);
   }
+  @container (max-width: 26em) {
+    .about-facts .facts > div {
+      grid-template-columns: minmax(0, 1fr);
+      gap: var(--s);
+    }
+  }
   .about-facts .facts > div:last-child {
     border-bottom: 0;
   }

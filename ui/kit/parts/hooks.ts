@@ -295,10 +295,28 @@ function pastReset(w: Windows, now: number): boolean {
   );
 }
 
+export interface QuotaList {
+  started: number;
+  reply: Promise<Reply<{ accounts: Account[] }>>;
+}
+
+function takeListedQuota(account: Account, started: number, now: number): boolean {
+  const { id, quota } = account;
+  const elapsed = now - started;
+  if (!quota?.fresh_for_ms || elapsed < 0 || elapsed >= quota.fresh_for_ms) return false;
+  const have = kept.get(id);
+  if (account.no_quota || asked.has(id) || reading.has(id) || quotaMiss(have)) return false;
+  const next = windowsOf({ status: 200, body: quota }, now);
+  if (!next.fetchedAt || next.fetchedAt < (have?.fetchedAt ?? 0)) return false;
+  kept.set(id, next);
+  return true;
+}
+
 export function useWindows(
   accounts: Account[] | undefined,
   running?: ReadonlySet<string>,
   refreshed?: unknown,
+  refreshingList?: () => QuotaList | undefined,
 ): Map<string, Windows> {
   const { api, unauthorized } = useKit();
   const [now, setNow] = useState(() => Date.now());
@@ -430,14 +448,37 @@ export function useWindows(
       .map((a) => ({ what: "quota", account: { id: a.id, name: accountName(a) } }));
   const answered = useRefreshSource(
     "quota",
-    async (progress) =>
-      unreadOf(
-        await readEach(
-          ids.filter((id) => !kept.get(id)?.unsupported),
-          () => mounted.current,
-          progress,
-        ),
-      ),
+    async (progress) => {
+      let due = ids.filter((id) => !kept.get(id)?.unsupported);
+      const list = refreshingList?.();
+      const failed: string[] = [];
+      if (list && due.length && !due.some((id) => reading.has(id))) {
+        const from = generation;
+        const previous = new Map(due.map((id) => [id, kept.get(id)]));
+        const extensions = providers.current;
+        const reply = await within(
+          list.reply.catch(() => undefined),
+          1_000,
+          undefined,
+        );
+        if (from !== generation || !mounted.current) return [];
+        const listed = reply?.status === 200 ? reply.body?.accounts : undefined;
+        const accounts = new Map(listed?.map((a) => [a.id, a]));
+        const now = Date.now();
+        due = due.filter((id) => {
+          const account = accounts.get(id);
+          if (account && account.extension !== extensions.get(id)) return true;
+          const current = kept.get(id);
+          if (current !== previous.get(id) && quotaMiss(current)) {
+            failed.push(id);
+            return false;
+          }
+          return !account || !takeListedQuota(account, list.started, now);
+        });
+        bump((n) => n + 1);
+      }
+      return unreadOf(failed.concat(await readEach(due, () => mounted.current, progress)));
+    },
     oldestOf([...out.values()].map((w) => (w.state === "read" ? (w.fetchedAt ?? w.at) : undefined))),
   );
   const missed = ids.filter((id) => quotaMiss(out.get(id)));

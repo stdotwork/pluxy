@@ -35,6 +35,16 @@ func TestFieldsThroughAnEmptyArrayKeepsTheArray(t *testing.T) {
 	}
 }
 
+func TestFieldsChecksChildrenWhileKeepingTheWholeParent(t *testing.T) {
+	const reply = `{"accounts":[{"health":{"state":"ok"},"id":"work"}],"other":1}`
+	for _, spec := range []string{"accounts,accounts.id", "accounts.id,accounts", "accounts,accounts.health,accounts.health.state"} {
+		out, err := filterReply(t, spec, reply)
+		if err != nil || out != `{"accounts":[{"health":{"state":"ok"},"id":"work"}]}`+"\n" {
+			t.Errorf("--fields %s: got %q, %v", spec, out, err)
+		}
+	}
+}
+
 func TestFieldsKeepsItemsThatLackTheName(t *testing.T) {
 	out, err := filterReply(t, "accounts.label", `{"accounts":[{"id":"a"},{"id":"b","label":"two"}]}`)
 	if err != nil || out != `{"accounts":[{},{"label":"two"}]}`+"\n" {
@@ -50,6 +60,7 @@ func TestFieldsLackingNameStillExitsTwoAndSaysWhatTheReplyHas(t *testing.T) {
 		{"state", `{"accounts":[{"health":{"state":"ok"}}]}`, "no state in the reply (did you mean accounts.health.state?)"},
 		{"nope", `{"accounts":[{"id":"a"}],"other":1}`, "no nope in the reply (the reply has: accounts, other)"},
 		{"accounts.nope", `{"accounts":[{"id":"a"},{"label":"x"}]}`, "no accounts.nope in the reply (accounts has: id, label)"},
+		{"accounts,accounts.nope", `{"accounts":[{"id":"work"}]}`, "no accounts.nope in the reply (accounts has: id)"},
 		{"accounts.id,nope", `{"accounts":[{"id":"a"}]}`, "no nope in the reply (the reply has: accounts)"},
 		{"id.x", `{"id":"a"}`, "no id.x in the reply (run pluxy thing list --json to see the names it has)"},
 	} {

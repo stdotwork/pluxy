@@ -685,7 +685,7 @@
     justify-self: stretch;
   }
 
-  .devices-waiting {
+  p.devices-waiting {
     display: flex;
     align-items: center;
     gap: calc(var(--s) * 2);

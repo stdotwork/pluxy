@@ -84,6 +84,7 @@ type Catalogue struct {
 	etag       string
 	asked      []string
 	unpriced   map[string]unpricedModel
+	fullUntil  time.Time
 }
 
 type unpricedModel struct {
@@ -207,13 +208,35 @@ func (c *Catalogue) price(providers []string, key string) (usage.Price, bool) {
 func (c *Catalogue) noteUnpriced(providers []string, key string, now time.Time) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if _, seen := c.unpriced[key]; seen || len(c.unpriced) >= maxUnpriced {
+	if _, seen := c.unpriced[key]; seen {
+		return
+	}
+	if len(c.unpriced) >= maxUnpriced && !c.evictExpiredRetry(now) {
 		return
 	}
 	if c.unpriced == nil {
 		c.unpriced = map[string]unpricedModel{}
 	}
 	c.unpriced[key] = unpricedModel{providers, now}
+}
+
+func (c *Catalogue) evictExpiredRetry(now time.Time) bool {
+	if now.Before(c.fullUntil) {
+		return false
+	}
+	var oldest string
+	var since time.Time
+	for key, m := range c.unpriced {
+		if since.IsZero() || m.since.Before(since) {
+			oldest, since = key, m.since
+		}
+	}
+	c.fullUntil = since.Add(unpricedFor)
+	if now.Before(c.fullUntil) {
+		return false
+	}
+	delete(c.unpriced, oldest)
+	return true
 }
 
 func (c *Catalogue) waitsForPrice(now time.Time) bool {
@@ -382,9 +405,7 @@ func (c *Catalogue) Refresh(ctx context.Context) error {
 	c.mu.Lock()
 	c.byProvider = mergeProviders(c.base, parsed)
 	c.prices = mergePrices(c.basePrices, parsedPrices)
-	if newETag != "" {
-		c.etag = newETag
-	}
+	c.etag = newETag
 	c.asked = want
 	maps.DeleteFunc(c.unpriced, func(key string, m unpricedModel) bool {
 		_, ok := c.price(m.providers, key)

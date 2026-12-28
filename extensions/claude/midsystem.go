@@ -59,6 +59,7 @@ func textBlocks(raw json.RawMessage) []json.RawMessage {
 	}
 	var out []json.RawMessage
 	for _, item := range list {
+		var s string
 		if json.Unmarshal(item, &s) == nil {
 			if strings.TrimSpace(s) != "" {
 				out = append(out, block(s))

@@ -4,11 +4,12 @@ import (
 	"bytes"
 	"cmp"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"regexp"
 	"slices"
 	"sort"
-	"strings"
 
 	"github.com/stdotwork/pluxy/sdk/format/internal/rawjson"
 	"github.com/stdotwork/pluxy/sdk/llm"
@@ -24,22 +25,19 @@ func malformedCall(message string) *llm.Error {
 	return &llm.Error{Code: llm.CodeUpstream, Scope: llm.ScopeRequest, ProviderCode: MalformedFunctionCall, Message: msg}
 }
 
+var simpleResponseID = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,64}$`)
+
 func callIDPrefix(responseID string) string {
-	var b strings.Builder
-	for _, r := range responseID {
-		if r == '-' || r == '_' || (r >= '0' && r <= '9') || (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') {
-			b.WriteRune(r)
-		}
-		if b.Len() == 64 {
-			break
-		}
+	if responseID == "" {
+		var r [8]byte
+		_, _ = rand.Read(r[:])
+		return hex.EncodeToString(r[:])
 	}
-	if b.Len() > 0 {
-		return b.String()
+	if simpleResponseID.MatchString(responseID) {
+		return responseID
 	}
-	var r [8]byte
-	_, _ = rand.Read(r[:])
-	return hex.EncodeToString(r[:])
+	sum := sha256.Sum256([]byte(responseID))
+	return hex.EncodeToString(sum[:12])
 }
 
 type fnRef struct{ id, name string }

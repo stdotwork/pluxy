@@ -359,20 +359,28 @@ impl<'a> Transactions<'a> {
     }
 
     fn put(&self, label: &str, bytes: &[u8]) -> Result<String, Error> {
+        self.put_pieces(&format!("{LABEL}{label}"), bytes, &mut Vec::new())
+    }
+
+    fn put_pieces(
+        &self,
+        label: &str,
+        bytes: &[u8],
+        ids: &mut Vec<String>,
+    ) -> Result<String, Error> {
+        let start = ids.len();
         let (first, rest) = bytes.split_at(bytes.len().min(MAX_PIECE));
-        let mut ids = self.put_piece(label, first)?;
+        ids.push(self.put_piece(label, first)?);
         for piece in rest.chunks(MAX_PIECE) {
-            ids = format!("{ids} {}", self.put_piece(label, piece)?);
+            ids.push(self.put_piece(label, piece)?);
         }
-        Ok(ids)
+        Ok(ids[start..].join(" "))
     }
 
     fn put_piece(&self, label: &str, bytes: &[u8]) -> Result<String, Error> {
         let v = self.vault.vault(
             "backup.put",
-            fields(
-                json!({"label": format!("{LABEL}{label}"), "data": pluxy_program::base64(bytes)}),
-            ),
+            fields(json!({"label": label, "data": pluxy_program::base64(bytes)})),
         )?;
         v["backup"]
             .as_str()

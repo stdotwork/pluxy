@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"net/http"
 
 	"github.com/stdotwork/pluxy/sdk/llm"
 )
@@ -24,6 +25,6 @@ func fitServiceTier(m map[string]any, req llm.Request, tr *llm.Translation) {
 }
 
 func droppedError(tr *llm.Translation) *llm.Error {
-	return &llm.Error{Code: llm.CodeUnsupported, Scope: llm.ScopeCredential, Retryable: true, Dropped: tr.DroppedPaths(),
+	return &llm.Error{Code: llm.CodeUnsupported, Status: http.StatusBadRequest, Scope: llm.ScopeCredential, Retryable: true, Dropped: tr.DroppedPaths(),
 		Message: "Responses cannot carry parts of this request"}
 }

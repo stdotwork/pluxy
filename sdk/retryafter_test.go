@@ -57,8 +57,17 @@ func TestRetryAfter(t *testing.T) {
 			t.Errorf("%s: RetryAfter(%q) = %d, want %d", tc.name, tc.value, got, tc.want)
 		}
 	}
-	if got := RetryAfter(date(10*time.Second), now.Add(500*time.Millisecond)); got != 9500 {
-		t.Errorf("date measured from a fractional now = %d, want 9500", got)
+	for _, tc := range []struct {
+		left time.Duration
+		want int64
+	}{
+		{500 * time.Microsecond, 1},
+		{1500 * time.Microsecond, 2},
+		{9500 * time.Millisecond, 9500},
+	} {
+		if got := RetryAfter(date(0), now.Add(-tc.left)); got != tc.want {
+			t.Errorf("HTTP date %s ahead = %d, want %d", tc.left, got, tc.want)
+		}
 	}
 }
 
@@ -177,6 +186,10 @@ func TestRateLimitRetryAfter(t *testing.T) {
 	now := time.Date(2026, 3, 4, 5, 6, 7, 0, time.UTC)
 	exhausted := []string{"x-ratelimit-remaining-tokens", "0", "x-ratelimit-reset-tokens", "20s"}
 	with := func(kv ...string) http.Header { return headerOf(append(kv, exhausted...)...) }
+	h := with("Retry-After", now.Format(http.TimeFormat))
+	if got := RateLimitRetryAfter(llm.CodeRateLimit, h, now.Add(-500*time.Microsecond)); got != 1 {
+		t.Errorf("HTTP date just ahead of now with a longer reset header = %d, want 1", got)
+	}
 	for _, tc := range []struct {
 		name   string
 		code   string

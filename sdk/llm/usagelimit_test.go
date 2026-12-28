@@ -55,6 +55,13 @@ func TestUsageLimitCountdownRoundsUp(t *testing.T) {
 	}
 }
 
+func TestUsageLimitDistantReset(t *testing.T) {
+	u := &UsageLimit{ResetsAt: time.Date(9999, 12, 31, 23, 59, 59, 0, time.UTC), At: time.Unix(1_800_000_000, 0)}
+	if got := u.ErrorObject()["reset_seconds"]; got != int64(9_223_372_036) {
+		t.Errorf("reset_seconds = %v, want 9223372036", got)
+	}
+}
+
 func TestUsageLimitAnthropicHeaders(t *testing.T) {
 	at := time.Unix(1_800_000_000, 0)
 	refused := [][2]string{{"Anthropic-Ratelimit-Unified-Status", "rejected"}, {"Anthropic-Ratelimit-Unified-Reset", "1800007200"},

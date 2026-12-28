@@ -57,7 +57,7 @@ func RetryAfter(value string, now time.Time) int64 {
 	}
 	if t, err := http.ParseTime(value); err == nil {
 		if d := t.Sub(now); d > 0 {
-			return min(d.Milliseconds(), maxMS)
+			return (min(d, MaxRetryAfter) + time.Millisecond - 1).Milliseconds()
 		}
 	}
 	return 0

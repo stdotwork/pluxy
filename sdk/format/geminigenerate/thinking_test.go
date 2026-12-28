@@ -299,6 +299,15 @@ func TestApplyEffortReport(t *testing.T) {
 	}
 }
 
+func TestApplySummaryRejectsNullBody(t *testing.T) {
+	req := llm.Request{Model: "gemini-3-flash-preview", Origin: &llm.Origin{
+		Format: llm.FormatAnthropicMessages, Raw: json.RawMessage(`{"thinking":{"display":"summarized"}}`),
+	}}
+	if _, _, _, err := ApplySummary([]byte("null"), req.Model, req); err == nil {
+		t.Fatal("expected an error for a null request body")
+	}
+}
+
 func TestApplySummary(t *testing.T) {
 	for _, c := range []struct {
 		name        string

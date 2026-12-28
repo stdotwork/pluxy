@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"slices"
 
 	"github.com/stdotwork/pluxy/sdk/format/openairesponses"
 	"github.com/stdotwork/pluxy/sdk/llm"
@@ -14,13 +15,19 @@ import (
 // (llm.FormatOpenAIResponsesCompact), which writes it as a body with the Stream methods or as
 // events with Send, and keeps it for CompactionTurn.
 type CompactionReply struct {
-	stream *Stream
-	body   bytes.Buffer
-	usage  *llm.Usage
+	stream      *Stream
+	body        bytes.Buffer
+	usage       *llm.Usage
+	translation *llm.Translation
 }
 
 func (c *CompactionReply) Send(ev llm.Event) error {
 	switch ev.Type {
+	case llm.EventResponseStart:
+		if ev.Response != nil && ev.Response.Translation != nil {
+			tr := ev.Response.Translation
+			c.translation = &llm.Translation{From: llm.FormatOpenAIResponses, To: tr.To, Losses: slices.Clone(tr.Losses)}
+		}
 	case llm.EventNative:
 		var chunk string
 		if json.Unmarshal(ev.Raw, &chunk) == nil {
@@ -69,6 +76,9 @@ func CompactionTurn(ctx context.Context, call Call, out *Stream, compact func(co
 		return true, err
 	}
 	for _, ev := range events {
+		if ev.Type == llm.EventResponseStart && ev.Response != nil && reply.translation != nil {
+			ev.Response.Translation = reply.translation
+		}
 		if ev.Type == llm.EventFinish && reply.usage != nil {
 			ev.Usage = reply.usage
 		}

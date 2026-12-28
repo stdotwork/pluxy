@@ -39,7 +39,7 @@ pub struct PickerRow {
     pub provider: String,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Role {
     pub model: String,
     pub one_m: bool,
@@ -71,8 +71,8 @@ pub struct Settings {
 pub fn split_one_m(model: &str) -> (String, bool) {
     let mut m = model.trim();
     let mut one_m = false;
-    while m.len() >= ONE_M.len() && m[m.len() - ONE_M.len()..].eq_ignore_ascii_case(ONE_M) {
-        m = m[..m.len() - ONE_M.len()].trim_end();
+    while let Some(rest) = m.strip_suffix(ONE_M).or_else(|| m.strip_suffix("[1M]")) {
+        m = rest.trim_end();
         one_m = true;
     }
     (m.to_string(), one_m)
@@ -150,7 +150,11 @@ impl Settings {
         check_base_url(base_url)?;
         check_key(key)?;
         let role = |name: &str| -> Result<Role, Error> {
-            let (m, suffixed) = split_one_m(&model(input, name, name == "fable")?);
+            let optional = name == "fable";
+            if optional && input.get(name).is_none() {
+                return Ok(Role::default());
+            }
+            let (m, suffixed) = split_one_m(&model(input, name, optional)?);
             let flag = input[format!("{name}_1m")].as_bool().unwrap_or(false);
             Ok(Role {
                 one_m: !m.is_empty() && (flag || suffixed),

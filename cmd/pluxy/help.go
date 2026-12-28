@@ -126,8 +126,10 @@ func welcome(w io.Writer) {
 	fmt.Fprintln(w, "pluxy help lists every command; pluxy serve -h lists what serve takes, such as -port.")
 }
 
+const serveSummary = "run core in the foreground until Ctrl-C. With no arguments, pluxy shows live status or how to start when both input and output are terminals. Otherwise it runs core."
+
 func help(w io.Writer, prefix string) {
-	fmt.Fprintln(w, "usage: pluxy serve [--config file] [flags]           run core (pluxy with no subcommand does too, except on a terminal, where it says how to start)")
+	fmt.Fprintln(w, "usage: pluxy serve [--config file] [flags]           "+serveSummary)
 	fmt.Fprintln(w, "       pluxy init [--config file] [--port n] [--json]  write a first config (pluxy serve does when there is none)")
 	fmt.Fprintln(w, "       pluxy [--json] [--verbose] [--config file | --url address --key key] <command>   (these flags also go after the command)")
 	fmt.Fprintln(w, "       pluxy version [--json]                         print the build's version, commit and build date")
@@ -212,7 +214,7 @@ func runHelp(args []string, stdout, stderr io.Writer, getenv func(string) string
 		return exitOK
 	}
 	if len(args) == 1 && args[0] == "serve" {
-		fmt.Fprintln(stdout, "usage: pluxy serve [--config file] [flags]   run core (pluxy with no subcommand does too, except on a terminal, where it says how to start)")
+		fmt.Fprintln(stdout, "usage: pluxy serve [--config file] [flags]   "+serveSummary)
 		fmt.Fprintln(stdout, "  run pluxy serve -h for flags")
 		return exitOK
 	}

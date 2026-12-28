@@ -257,16 +257,17 @@ func (e *encoder) clientGeneration(req llm.Request, opts EncodeOptions, rest map
 			}
 		}
 	}
-	if raw, ok := client["candidateCount"]; ok {
-		if n, whole := wholeJSONNumber(raw); whole && n >= 1 {
-			if req.Options.CandidateCount == 0 {
-				delete(client, "candidateCount")
-				e.candidateCount(req, opts, n, rawjson.Join(path, "candidateCount"), gen)
-			} else if n != req.Options.CandidateCount {
-				overridden("candidateCount")
-			} else {
-				delete(client, "candidateCount")
-			}
+	if raw := client["candidateCount"]; !isNull(raw) {
+		delete(client, "candidateCount")
+		const countPath = path + ".candidateCount"
+		var n int32Number
+		switch {
+		case json.Unmarshal(raw, &n) != nil || n < 1:
+			e.lose(llm.LossDropped, countPath, "GenerateContent candidateCount must be a positive integer")
+		case req.Options.CandidateCount == 0:
+			e.candidateCount(req, opts, int(n), countPath, gen)
+		case int(n) != req.Options.CandidateCount:
+			overridden("candidateCount")
 		}
 	}
 	if tc := object(client["thinkingConfig"]); tc != nil {

@@ -274,6 +274,46 @@ fn the_1m_suffix_is_split_in_any_case_and_repeated() {
 }
 
 #[test]
+fn unicode_models_round_trip_with_and_without_the_1m_suffix() {
+    let mut i = input();
+    i["opus"] = json!("éabc");
+    i["haiku"] = json!("\u{3000}éabc\u{3000}[1M][1m]\u{3000}");
+    let out = apply(None, &settings(&i)).unwrap();
+    let written: Value = serde_json::from_slice(&out).unwrap();
+    assert_eq!(written["env"]["ANTHROPIC_DEFAULT_HAIKU_MODEL"], "éabc[1m]");
+    let read = read_back(Some(&out), None).unwrap();
+    assert_eq!(read["opus"], "éabc");
+    assert_eq!(read["opus_1m"], false);
+    assert_eq!(read["haiku"], "éabc");
+    assert_eq!(read["haiku_1m"], true);
+}
+
+#[test]
+fn read_back_handles_unicode_in_existing_role_models() {
+    let file = r#"{"env":{"ANTHROPIC_DEFAULT_OPUS_MODEL":"éabc"}}"#;
+    let read = read_back(Some(file.as_bytes()), None).unwrap();
+    assert_eq!(read["opus"], "éabc");
+    assert_eq!(read["opus_1m"], false);
+}
+
+#[test]
+fn only_fable_may_be_omitted_and_it_falls_back_to_sonnet() {
+    let mut i = input();
+    i.as_object_mut().unwrap().remove("fable");
+    let out = apply(None, &settings(&i)).unwrap();
+    assert_eq!(out, apply(None, &settings(&input())).unwrap());
+    let read = read_back(Some(&out), None).unwrap();
+    assert_eq!(read["fable"], "gpt-6.1-sol");
+    assert_eq!(read["fable_1m"], true);
+
+    for field in ["opus", "sonnet", "haiku", "startup_model", "subagent_model"] {
+        let mut i = input();
+        i.as_object_mut().unwrap().remove(field);
+        assert!(Settings::from_input(&i, "the-key").is_err(), "{field}");
+    }
+}
+
+#[test]
 fn inputs_out_of_range_are_refused() {
     for (field, value) in [
         ("max_context_tokens", json!(99_999)),
@@ -287,6 +327,8 @@ fn inputs_out_of_range_are_refused() {
         ("haiku", json!("h".repeat(241))),
         ("opus", json!("[1m]")),
         ("fable", json!(" [1M] ")),
+        ("fable", Value::Null),
+        ("fable", json!(42)),
         ("startup_model", json!("[1m]")),
         ("subagent_model", json!("[1m][1m]")),
     ] {

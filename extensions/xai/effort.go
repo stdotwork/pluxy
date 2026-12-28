@@ -76,8 +76,19 @@ func fitEffort(body []byte, accountID string, req llm.Request) ([]byte, []llm.Lo
 		return body, nil, nil
 	}
 	fitted, loss := fittedEffort(effort, accountID, req.Model)
+	var losses []llm.Loss
+	if loss != "" {
+		kind := llm.LossApproximated
+		if fitted == "" {
+			kind = llm.LossDropped
+		}
+		losses = []llm.Loss{{Kind: kind, Path: "reasoning.effort", Detail: loss}}
+		if kind == llm.LossDropped && req.DropPolicy == llm.DropReject {
+			return nil, nil, droppedError(&llm.Translation{Losses: losses})
+		}
+	}
 	if current, _ := reasoning["effort"].(string); fitted == current {
-		return body, nil, nil
+		return body, losses, nil
 	}
 	if reasoning == nil {
 		reasoning = map[string]any{}
@@ -95,14 +106,6 @@ func fitEffort(body []byte, accountID string, req llm.Request) ([]byte, []llm.Lo
 	out, err := marshal(m)
 	if err != nil {
 		return nil, nil, err
-	}
-	var losses []llm.Loss
-	if loss != "" {
-		kind := llm.LossApproximated
-		if fitted == "" {
-			kind = llm.LossDropped
-		}
-		losses = []llm.Loss{{Kind: kind, Path: "reasoning.effort", Detail: loss}}
 	}
 	return out, losses, nil
 }

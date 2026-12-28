@@ -460,6 +460,25 @@ func resolveJSONPointer(root any, ref string) (any, bool) {
 }
 
 func cleanSchemaNode(m map[string]any, isToolRoot, openAPI bool) map[string]any {
+	out := cleanSchemaFields(m, isToolRoot, openAPI)
+	if req, has := out["required"]; has {
+		pm, _ := out["properties"].(map[string]any)
+		var valid []any
+		for _, r := range stringSlice(req) {
+			if _, ok := pm[r]; ok && !slices.Contains(valid, any(r)) {
+				valid = append(valid, r)
+			}
+		}
+		if len(valid) == 0 {
+			delete(out, "required")
+		} else {
+			out["required"] = valid
+		}
+	}
+	return out
+}
+
+func cleanSchemaFields(m map[string]any, isToolRoot, openAPI bool) map[string]any {
 	out := maps.Clone(m)
 	if c, ok := out["const"]; ok {
 		if _, has := out["enum"]; !has {
@@ -471,13 +490,13 @@ func cleanSchemaNode(m map[string]any, isToolRoot, openAPI bool) map[string]any 
 	if pm, ok := out["properties"].(map[string]any); ok {
 		cleaned := make(map[string]any, len(pm))
 		for name, sub := range pm {
-			cleaned[name] = cleanChild(sub, openAPI)
+			cleaned[name] = cleanChild(sub, "properties", openAPI)
 		}
 		out["properties"] = cleaned
 	}
 	for _, k := range []string{"items", "additionalProperties", "then", "else", "prefixItems", "allOf", "anyOf", "oneOf"} {
 		if val, has := out[k]; has {
-			out[k] = cleanChild(val, openAPI)
+			out[k] = cleanChild(val, k, openAPI)
 		}
 	}
 
@@ -510,14 +529,17 @@ func cleanSchemaNode(m map[string]any, isToolRoot, openAPI bool) map[string]any 
 	return out
 }
 
-func cleanChild(v any, openAPI bool) any {
+func cleanChild(v any, keyword string, openAPI bool) any {
 	switch x := v.(type) {
 	case map[string]any:
+		if keyword == "allOf" {
+			return cleanSchemaFields(x, false, openAPI)
+		}
 		return cleanSchemaNode(x, false, openAPI)
 	case []any:
 		out := make([]any, len(x))
 		for i, sub := range x {
-			out[i] = cleanChild(sub, openAPI)
+			out[i] = cleanChild(sub, keyword, openAPI)
 		}
 		return out
 	default:
@@ -977,25 +999,8 @@ func numericEnumType(declared any, values []any) (any, bool) {
 }
 
 func enforceObjectAndItems(m map[string]any, openAPI bool) {
-	if pm, ok := m["properties"].(map[string]any); ok {
-		if !typeIncludes(m["type"], "object") {
-			m["type"] = "object"
-		}
-		if req, has := m["required"]; has {
-			var valid []any
-			for _, r := range stringSlice(req) {
-				if _, ok := pm[r]; ok && !slices.Contains(valid, any(r)) {
-					valid = append(valid, r)
-				}
-			}
-			if len(valid) == 0 {
-				delete(m, "required")
-			} else {
-				m["required"] = valid
-			}
-		}
-	} else {
-		delete(m, "required")
+	if _, ok := m["properties"].(map[string]any); ok && !typeIncludes(m["type"], "object") {
+		m["type"] = "object"
 	}
 
 	if tuple, ok := m["items"].([]any); ok {

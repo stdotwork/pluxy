@@ -16,6 +16,7 @@ import {
   billingOf,
   groupedIds,
   ProblemList,
+  type QuotaList,
   StaleNotice,
   StatePane,
   sharedProblems,
@@ -164,6 +165,7 @@ function useRound() {
   const { api, unauthorized } = useKit();
   const [round, setRound] = useState<Round>(LOADING);
   const pending = useRef<Partial<Record<Part, PendingRead>>>({});
+  const quotaList = useRef<QuotaList | undefined>(undefined);
   const timers = useRef<Partial<Record<Part, ReturnType<typeof setTimeout>>>>({});
   const settling = useRef<ReturnType<typeof setTimeout>>(undefined);
   const counts = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -206,8 +208,18 @@ function useRound() {
         };
         return readInTurn(pending.current, part, load, progress);
       };
+      const listAccounts = () => {
+        if (!progress) return api.accounts();
+        const started = Date.now();
+        const reply = api.accounts(AbortSignal.timeout(READ_MS));
+        quotaList.current = { started, reply };
+        queueMicrotask(() => {
+          quotaList.current = undefined;
+        });
+        return reply;
+      };
       const [accounts, status, outages, usage, today, latest] = await Promise.all([
-        read("accounts", api.accounts, (prev, r) => ({
+        read("accounts", listAccounts, (prev, r) => ({
           accounts: settle(prev.accounts, r, (b) => b.accounts ?? []),
         })),
         read("status", api.status, (prev, r) => ({ status: settle(prev.status, r, (b) => b) })),
@@ -309,7 +321,7 @@ function useRound() {
     }
     settling.current ??= setTimeout(() => void refresh(ACCOUNT_PARTS), EVENT_SETTLE_MS);
   });
-  return { round, again, deviceUsage, reloadOutages };
+  return { round, again, deviceUsage, reloadOutages, quotaList };
 }
 
 function useOnce() {
@@ -410,7 +422,7 @@ function NoAccounts(props: { setup?: Setup; children: ComponentChildren }) {
 export function HomePage() {
   const p = usePrivacy();
   const { api } = useKit();
-  const { round, again, deviceUsage, reloadOutages } = useRound();
+  const { round, again, deviceUsage, reloadOutages, quotaList } = useRound();
   const naming = useNaming(round.accounts.data);
   const { setup, keys, packages, settings, readSettings, readPackages, readSetup } = useOnce();
   const outages = round.outages.data ?? [];
@@ -449,6 +461,8 @@ export function HomePage() {
       ...grouped.unchecked,
     ],
     running,
+    undefined,
+    () => quotaList.current,
   );
   usePageRefresh();
 

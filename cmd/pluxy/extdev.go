@@ -54,7 +54,6 @@ func runExtDev(x *invocation) error {
 		return usageError{fmt.Sprintf("%s is not a package folder: %v", x.args[0], err)}
 	}
 	d := &devLoop{x: x, dir: dir, id: m.ID}
-	d.skip(m)
 
 	ctx, cancel := context.WithCancel(x.ctx)
 	defer cancel()
@@ -73,7 +72,8 @@ func runExtDev(x *invocation) error {
 		return errors.New("core did not open its event stream")
 	}
 
-	if err := d.load(); err != nil {
+	seen := d.snapshot()
+	if err := d.load(seen); err != nil {
 		return err
 	}
 	defer d.remove()
@@ -82,7 +82,6 @@ func runExtDev(x *invocation) error {
 	} else {
 		x.eprintf("pluxy: watching %s; the next save tries again\n", x.errCell(d.dir))
 	}
-	seen := d.snapshot()
 	tick := time.NewTicker(devPoll)
 	defer tick.Stop()
 	for {
@@ -116,17 +115,10 @@ func runExtDev(x *invocation) error {
 			}
 			now = settled
 		}
-		if err := d.load(); err != nil {
+		seen = now
+		if err := d.load(seen); err != nil {
 			return err
 		}
-		seen = d.snapshot()
-	}
-}
-
-func (d *devLoop) skip(m *host.Manifest) {
-	d.skipped = map[string]bool{}
-	for _, prog := range m.Programs {
-		d.skipped[filepath.Clean(filepath.FromSlash(prog))] = true
 	}
 }
 
@@ -163,7 +155,7 @@ func (d *devLoop) snapshot() map[string]fileStamp {
 	return files
 }
 
-func (d *devLoop) load() error {
+func (d *devLoop) load(seen map[string]fileStamp) error {
 	x := d.x
 	m, err := host.LoadManifest(filepath.Join(d.dir, host.ManifestFile))
 	if err != nil {
@@ -174,7 +166,12 @@ func (d *devLoop) load() error {
 		x.eprintf("pluxy: the manifest's id is now %s, not %s: stop pluxy ext dev and start it again to try the new ID\n", x.errCell(m.ID), x.errCell(d.id))
 		return nil
 	}
-	d.skip(m)
+	d.skipped = map[string]bool{}
+	for _, prog := range m.Programs {
+		name := filepath.Clean(filepath.FromSlash(prog))
+		d.skipped[name] = true
+		delete(seen, name)
+	}
 	if !d.build(m) {
 		return nil
 	}

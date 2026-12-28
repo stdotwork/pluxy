@@ -318,6 +318,18 @@ func TestTranscriptionErrors(t *testing.T) {
 	if n := len(r.srv.Requests()); n != 0 {
 		t.Errorf("the upstream got %d requests for refused ones", n)
 	}
+	r.srv.Media = func(w http.ResponseWriter, _ *http.Request, _ xaitest.Request) { io.WriteString(w, "null") }
+	for _, format := range []string{"json", "text", "verbose_json"} {
+		t.Run("null/"+format, func(t *testing.T) {
+			wantError(t, r.call(protocol.CredentialAPIKey, llm.FormatOpenAIAudioTranscriptions, "grok-voice-transcribe-2.0", false, transcriptionBody(`,"response_format":"`+format+`"`)), llm.CodeUpstream, llm.ScopeEndpoint, false)
+		})
+	}
+	r.srv.Media = func(w http.ResponseWriter, _ *http.Request, _ xaitest.Request) { io.WriteString(w, `{"text":""}`) }
+	res := r.call(protocol.CredentialAPIKey, llm.FormatOpenAIAudioTranscriptions, "grok-voice-transcribe-2.0", false, transcriptionBody(""))
+	if res.err != nil {
+		t.Fatal(res.err)
+	}
+	sameJSON(t, "silence", []byte(res.body), `{"text":""}`)
 	r.srv.Media = func(w http.ResponseWriter, _ *http.Request, _ xaitest.Request) { _, _ = w.Write([]byte(`<html>`)) }
 	wantError(t, r.call(protocol.CredentialAPIKey, llm.FormatOpenAIAudioTranscriptions, "grok-voice-transcribe-2.0", false, transcriptionBody(``)), llm.CodeUpstream, llm.ScopeEndpoint, false)
 	r.srv.Media = func(w http.ResponseWriter, _ *http.Request, _ xaitest.Request) {

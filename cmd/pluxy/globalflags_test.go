@@ -137,6 +137,7 @@ func TestLeadingFlagsWithNoCommandStayServes(t *testing.T) {
 
 func TestLeadingFlagsMoveAfterStandaloneCommands(t *testing.T) {
 	for _, c := range []struct{ args, want []string }{
+		{[]string{"--config", "f", "mcp", "--allow-changes"}, []string{"mcp", "--config", "f", "--allow-changes"}},
 		{[]string{"--json", "version"}, []string{"version", "--json"}},
 		{[]string{"--config", "f", "init", "--port", "0"}, []string{"init", "--config", "f", "--port", "0"}},
 		{[]string{"--config", "f", "serve"}, []string{"serve", "--config", "f"}},
@@ -151,6 +152,27 @@ func TestLeadingFlagsMoveAfterStandaloneCommands(t *testing.T) {
 	_, code, handled, _, _ := leading("--url", "http://x", "help")
 	if !handled || code != exitUsage {
 		t.Errorf("help with --url: handled %v exit %d", handled, code)
+	}
+}
+
+func TestTerminalHelpShowsOnlySupportedFlags(t *testing.T) {
+	onTerminal(t, 80)
+	for _, words := range []string{"repair", "service install", "uninstall", "ext new", "status"} {
+		var out, errOut bytes.Buffer
+		code := runCLIWithInput(strings.Fields(words+" -h"), strings.NewReader(""), &out, &errOut, noEnv, false)
+		if code != exitOK || errOut.Len() != 0 {
+			t.Fatalf("%s -h: exit %d, %s", words, code, errOut.String())
+		}
+		_, flags, _ := strings.Cut(out.String(), "\nflags:\n")
+		cmd, _ := find(strings.Fields(words))
+		fs, _, _, _, _, _ := flagSetFor(cmd, new(opts))
+		for _, name := range commonFlags {
+			want := fs.Lookup(name) != nil
+			if strings.Contains(flags, "--"+name) != want {
+				t.Errorf("%s -h: want --%s shown=%t\n%s", words, name, want, out.String())
+				break
+			}
+		}
 	}
 }
 

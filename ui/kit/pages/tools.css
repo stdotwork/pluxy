@@ -1132,6 +1132,10 @@
   }
 
   @container (max-width: 34em) {
+    .tools-fresh-key code {
+      flex-basis: 100%;
+    }
+
     .tool-key-bar {
       display: none;
     }

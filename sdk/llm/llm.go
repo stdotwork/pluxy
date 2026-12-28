@@ -78,16 +78,19 @@ type Loss struct {
 // MaxLosses is how many losses a translation lists in full.
 const MaxLosses = 100
 
-// AddLoss appends l to losses. The loss that would be the one past MaxLosses gets one entry in its
-// place, of its kind, that says more were left out; the list does not grow after that.
+// AddLoss appends l to losses. One entry summarizes losses past MaxLosses.
+// Its kind is LossDropped if any of the omitted losses was dropped.
 func AddLoss(losses []Loss, l Loss) []Loss {
 	switch {
 	case len(losses) < MaxLosses:
 		return append(losses, l)
-	case len(losses) == MaxLosses:
-		return append(losses, Loss{Kind: l.Kind, Path: "...", Detail: "more losses not listed"})
+	case len(losses) > MaxLosses:
+		if l.Kind != LossDropped || losses[MaxLosses].Kind == LossDropped {
+			return losses
+		}
+		losses = losses[:MaxLosses:MaxLosses]
 	}
-	return losses
+	return append(losses, Loss{Kind: l.Kind, Path: "...", Detail: "more losses not listed"})
 }
 
 // Translation reports how an upstream request was built from the client's request. When

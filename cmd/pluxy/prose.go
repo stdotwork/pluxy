@@ -228,9 +228,10 @@ func flagError(err error) error {
 var commonFlags = []string{"config", "fields", "json", "key", "url", "verbose"}
 
 func ownFlags(w io.Writer, fs *flag.FlagSet) {
-	if !drawnTo(w).drawn() {
-		fmt.Fprintln(w, "\nflags:")
-		printFlagDefaults(w, fs)
+	out := prose(w)
+	if !drawnTo(w).drawn() || slices.ContainsFunc(commonFlags, func(name string) bool { return fs.Lookup(name) == nil }) {
+		fmt.Fprintln(out, "\nflags:")
+		printFlagDefaults(out, fs)
 		return
 	}
 	own := flag.NewFlagSet(fs.Name(), flag.ContinueOnError)
@@ -242,12 +243,11 @@ func ownFlags(w io.Writer, fs *flag.FlagSet) {
 	})
 	count := 0
 	own.VisitAll(func(*flag.Flag) { count++ })
-	out := prose(w)
 	if count > 0 {
 		fmt.Fprintln(out, "\nflags:")
 		printFlagDefaults(out, own)
 	}
-	fmt.Fprintln(out, "\nevery command takes --json (and --fields), --url, --key, --config and --verbose: pluxy help all explains them")
+	fmt.Fprintln(out, "\nYou can also use --url, --key, --config, --verbose and --json [--fields names].")
 }
 
 func flagHint(fs *flag.FlagSet, err error) string {

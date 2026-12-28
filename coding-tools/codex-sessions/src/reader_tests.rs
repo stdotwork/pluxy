@@ -207,6 +207,43 @@ fn local_prefixed_threads_and_their_rollouts_are_one_session() {
 }
 
 #[test]
+fn aliases_do_not_hide_the_next_page() {
+    for (table, column) in [("threads", "id"), ("automation_runs", "thread_id")] {
+        for limit in [1, 50] {
+            let root = Root::new("alias-pages");
+            sql(
+                &root.join("state_5.sqlite"),
+                &format!(
+                    "CREATE TABLE {table} ({column} TEXT PRIMARY KEY, updated_at INTEGER);
+                     INSERT INTO {table} VALUES ('local:first', 101), ('first', 100);
+                     WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i < {limit})
+                     INSERT INTO {table} SELECT 'session-' || i, 100-i FROM n;"
+                ),
+            );
+            let first = list(&root, 0, limit);
+            assert_eq!(first.total, limit + 1);
+            assert_eq!(first.sessions.len(), limit);
+            assert!(
+                first.has_more,
+                "missing next page for {table} with limit {limit}"
+            );
+            let last = list(&root, limit, limit);
+            assert!(!last.has_more);
+            let ids = first
+                .sessions
+                .into_iter()
+                .chain(last.sessions)
+                .map(|s| s.id)
+                .collect::<Vec<_>>();
+            let expected = std::iter::once("local:first".to_string())
+                .chain((1..=limit).map(|i| format!("session-{i}")))
+                .collect::<Vec<_>>();
+            assert_eq!(ids, expected);
+        }
+    }
+}
+
+#[test]
 fn links_in_the_session_folders_are_skipped() {
     if !links_allowed() {
         return;

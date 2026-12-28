@@ -76,6 +76,7 @@ func TestChatGeminiGenerationOptions(t *testing.T) {
 		{"response_format wins over generationConfig",
 			`"response_format":{"type":"json_schema","json_schema":{"name":"a","schema":{"type":"object"}}},"generationConfig":{"responseSchema":{"type":"STRING"}}`,
 			`{"responseMimeType":"application/json","responseJsonSchema":{"type":"object"}}`, []string{"generationConfig.responseSchema"}},
+		{"null candidate count", `"generationConfig":{"candidateCount":null,"seed":7}`, `{"seed":7}`, nil},
 		{"generationConfig not an object", `"generationConfig":3`, "", []string{"generationConfig"}},
 		{"unmapped fields stay lost", `"seed":1,"top_k":2`, `{"topK":2}`, []string{"seed"}},
 	}
@@ -89,18 +90,35 @@ func TestChatGeminiGenerationOptions(t *testing.T) {
 }
 
 func TestChatGenerationConfigCandidateCountFollowsTheRulesForN(t *testing.T) {
-	fields := `"generationConfig":{"candidateCount":3}`
-	body, dropped := encodeChat(t, "gemini-2.5-flash", fields, geminigenerate.EncodeOptions{CandidateCount: true})
-	wantMember(t, body, "generationConfig", `{"candidateCount":3}`)
-	wantDropped(t, dropped)
+	enabled := geminigenerate.EncodeOptions{CandidateCount: true}
+	for _, count := range []string{`3`, `3.0`, `3e0`, `"3"`} {
+		t.Run(count, func(t *testing.T) {
+			fields := `"generationConfig":{"candidateCount":` + count + `}`
+			body, dropped := encodeChat(t, "gemini-2.5-flash", fields, enabled)
+			wantMember(t, body, "generationConfig", `{"candidateCount":3}`)
+			wantDropped(t, dropped)
 
-	body, dropped = encodeChat(t, "gemini-2.5-flash", fields, geminigenerate.EncodeOptions{})
-	wantMember(t, body, "generationConfig", "")
-	wantDropped(t, dropped, "generationConfig.candidateCount")
+			body, dropped = encodeChat(t, "gemini-2.5-flash", fields, geminigenerate.EncodeOptions{})
+			wantMember(t, body, "generationConfig", "")
+			wantDropped(t, dropped, "generationConfig.candidateCount")
 
-	body, dropped = encodeChat(t, "gemini-2.5-flash", `"n":2,`+fields, geminigenerate.EncodeOptions{CandidateCount: true})
-	wantMember(t, body, "generationConfig", `{"candidateCount":2}`)
-	wantDropped(t, dropped, "generationConfig.candidateCount")
+			body, dropped = encodeChat(t, "gemini-1.0-pro", fields, enabled)
+			wantMember(t, body, "generationConfig", "")
+			wantDropped(t, dropped, "generationConfig.candidateCount")
+
+			body, dropped = encodeChat(t, "gemini-2.5-flash", `"n":2,`+fields, enabled)
+			wantMember(t, body, "generationConfig", `{"candidateCount":2}`)
+			wantDropped(t, dropped, "generationConfig.candidateCount")
+		})
+	}
+	for _, count := range []string{`9e0`, `1.5`, `0`, `true`} {
+		t.Run(count, func(t *testing.T) {
+			fields := `"generationConfig":{"candidate_count":` + count + `}`
+			body, dropped := encodeChat(t, "gemini-2.5-flash", fields, enabled)
+			wantMember(t, body, "generationConfig", "")
+			wantDropped(t, dropped, "generationConfig.candidateCount")
+		})
+	}
 }
 
 func TestChatGoogleExtras(t *testing.T) {

@@ -25,7 +25,7 @@ func TestRequestPathCleansToolSchema(t *testing.T) {
 					"path": {"type": "string"},
 					"tags": {"type": "array", "items": true}
 				},
-				"required": ["path"]
+				"allOf": [{"required": ["path"]}]
 			}
 		},
 		"anyOf": [
@@ -127,6 +127,9 @@ func TestRequestPathCleansToolSchema(t *testing.T) {
 			}
 			if _, hasRef := target["$ref"]; hasRef {
 				t.Errorf("target property still has $ref: %#v", target)
+			}
+			if !reflect.DeepEqual(target["required"], []any{"path"}) {
+				t.Errorf("target required = %#v, want [path]", target["required"])
 			}
 			targetProps, _ := target["properties"].(map[string]any)
 			tags, _ := targetProps["tags"].(map[string]any)
@@ -351,6 +354,28 @@ func TestCleanConditionalsAndAllOf(t *testing.T) {
 	req, _ := m["required"].([]any)
 	if !reflect.DeepEqual(req, []any{"env"}) {
 		t.Errorf("required = %#v, want [\"env\"]", req)
+	}
+}
+
+func TestAllOfRequiredAcrossBranches(t *testing.T) {
+	in := `{
+		"type": "object",
+		"properties": {"x": {"type":"string"}},
+		"allOf": [
+			{"required": ["x", "x", "missing"]},
+			{"properties": {"y": {"type":"integer"}}, "required": ["x", "z"]},
+			{"properties": {"z": {"type":"integer"}}, "allOf": [{"required":["y"]}]}
+		]
+	}`
+	for _, openAPI := range []bool{false, true} {
+		cleaned, _ := cleanToolSchema(json.RawMessage(in), openAPI, newRefBudget())
+		var m map[string]any
+		if err := json.Unmarshal(cleaned, &m); err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(m["required"], []any{"x", "z", "y"}) {
+			t.Errorf("openAPI=%v: want required [x z y], got %s", openAPI, cleaned)
+		}
 	}
 }
 

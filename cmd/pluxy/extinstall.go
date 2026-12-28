@@ -69,9 +69,7 @@ func parseInstall(arg, named string, f installFlags) (installSpec, error) {
 			return installSpec{}, usageError{"give the package's id after the registry URL: <url> <publisher/name>"}
 		}
 		src = &packages.Source{Kind: packages.SourceURL, URL: arg}
-	case isPathArg(arg):
-		return parsePath(arg, named, f, req, withVersion)
-	default:
+	case !isPathArg(arg):
 		if named != "" {
 			return installSpec{}, usageError{"a package name from the configured registries takes no second argument: give publisher/name alone, or a registry URL followed by publisher/name"}
 		}
@@ -84,9 +82,14 @@ func parseInstall(arg, named string, f installFlags) (installSpec, error) {
 	if f.registry != "" {
 		return installSpec{}, usageError{"--registry is only for a package name from the configured registries: leave it out for a source, file or folder"}
 	}
-	if src.ID, err = withVersion(named); err != nil {
+	id, err := withVersion(named)
+	if err != nil {
 		return installSpec{}, err
 	}
+	if src == nil {
+		return parsePath(arg, id, req)
+	}
+	src.ID = id
 	req.Source = src
 	return installSpec{req: req}, nil
 }
@@ -102,14 +105,7 @@ func isPathArg(arg string) bool {
 	return err == nil
 }
 
-func parsePath(arg, named string, f installFlags, req management.InstallRequest, withVersion func(string) (string, error)) (installSpec, error) {
-	if f.registry != "" {
-		return installSpec{}, usageError{"--registry is only for a package name from the configured registries: leave it out for a source, file or folder"}
-	}
-	id, err := withVersion(named)
-	if err != nil {
-		return installSpec{}, err
-	}
+func parsePath(arg, id string, req management.InstallRequest) (installSpec, error) {
 	abs, err := filepath.Abs(arg)
 	if err != nil {
 		return installSpec{}, err
@@ -203,7 +199,7 @@ func sendUpload(x *invocation, file string, req management.InstallRequest) ([]by
 
 func withAgreed(req management.InstallRequest, gate packages.Gate) management.InstallRequest {
 	req.AllowUnverified, req.ExpectSHA256 = true, gate.SHA256
-	if gate.Version != "" {
+	if req.Version == "" {
 		req.Version = gate.Version
 	}
 	return req

@@ -121,7 +121,7 @@ func compactionTurn(ctx context.Context, call sdk.Call, reply *sdk.CompactionRep
 }
 
 type compactionOut interface {
-	StartBody(format, contentType string) error
+	sdk.EventSender
 	Body(chunk string) error
 	Finish(f llm.Finish, usage *llm.Usage) error
 }
@@ -149,11 +149,12 @@ func compact(ctx context.Context, call sdk.Call, out compactionOut) error {
 	native := *req.Native
 	native.Format = llm.FormatOpenAIResponses
 	req.Native = &native
-	body, _, err := buildBody(req)
+	req.DropPolicy = llm.DropReport
+	body, tr, err := buildBody(req)
 	if err != nil {
 		return err
 	}
-	body, _, err = fitEffort(body, call.Account.ID, req)
+	body, losses, err := fitEffort(body, call.Account.ID, req)
 	if err != nil {
 		return err
 	}
@@ -161,8 +162,24 @@ func compact(ctx context.Context, call sdk.Call, out compactionOut) error {
 	if err != nil {
 		return err
 	}
-	for _, k := range []string{"stream", "tools", "tool_choice", "max_output_tokens", "temperature", "top_p", "top_k", "stop"} {
+	for _, loss := range losses {
+		tr.Losses = llm.AddLoss(tr.Losses, loss)
+	}
+	delete(m, "stream")
+	for _, k := range []string{"tools", "tool_choice", "max_output_tokens", "temperature", "top_p", "top_k"} {
+		v := m[k]
 		delete(m, k)
+		raw := inputObject[k]
+		if v == nil || len(raw) == 0 || bytes.Equal(raw, []byte("null")) {
+			continue
+		}
+		if raw[0] == '[' && len(bytes.TrimSpace(raw[1:len(raw)-1])) == 0 {
+			continue
+		}
+		tr.Losses = llm.AddLoss(tr.Losses, llm.Loss{Kind: llm.LossDropped, Path: k, Detail: "not sent to xAI for compaction"})
+	}
+	if call.Request.DropPolicy == llm.DropReject && tr.Dropped() {
+		return droppedError(tr)
 	}
 	var original struct {
 		Previous string          `json:"previous_response_id"`
@@ -224,7 +241,10 @@ func compact(ctx context.Context, call sdk.Call, out compactionOut) error {
 		return &llm.Error{Code: llm.CodeUpstream, Scope: llm.ScopeEndpoint, Message: "the upstream compaction reply is not a JSON object"}
 	}
 	usage := usageFrom(r.Usage)
-	if err := out.StartBody(llm.FormatOpenAIResponsesCompact, "application/json"); err != nil {
+	tr.From, tr.To = llm.FormatOpenAIResponsesCompact, llm.FormatOpenAIResponsesCompact
+	raw, _ := json.Marshal(llm.EndpointReply{ContentType: "application/json"})
+	info := &llm.ResponseInfo{Format: llm.FormatOpenAIResponsesCompact, Raw: raw, Translation: tr}
+	if err := out.Send(llm.Event{Type: llm.EventResponseStart, Response: info}); err != nil {
 		return err
 	}
 	if err := out.Body(string(reply)); err != nil {

@@ -187,9 +187,11 @@ function EditAlerts({ initial }: { initial: Settings }) {
               aria-label={t("address")}
               data-slot="input"
               value={url}
+              disabled={saving || testing}
               placeholder={saved.connected ? t("saved") : "https://…"}
               onInput={(e) => {
                 setURL(e.currentTarget.value);
+                tick.clear();
                 setSent(false);
                 setError(undefined);
               }}

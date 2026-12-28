@@ -1,4 +1,4 @@
-import { useState } from "preact/hooks";
+import { useEffect, useState } from "preact/hooks";
 import type { ApprovalGroup, Device, DevicesReply, LinkRequest } from "../api/devices";
 import { Button, Select } from "../base";
 import { Icon } from "../icons";
@@ -54,8 +54,19 @@ export function LinkRequests(props: {
     devices.flatMap((d) => (d.group ? [d.group] : [])),
     usePrivacy(),
   );
-  const [approved, setApproved] = useState<Device[]>([]);
-  const linked = approved.map((a) => devices.find((d) => d.id === a.id) ?? a);
+  const [approved, setApproved] = useState<{ id: string; linked_at: string; request: string }[]>([]);
+  useEffect(() => {
+    if (requests.length === 0) return;
+    setApproved((all) => {
+      const kept = all.filter((a) => !requests.some((r) => r.core_id === a.id && r.id !== a.request));
+      return kept.length === all.length ? all : kept;
+    });
+  }, [requests]);
+  const linked = devices.filter(
+    (d) =>
+      approved.some((a) => a.id === d.id && a.linked_at === d.linked_at) &&
+      !requests.some((r) => r.core_id === d.id),
+  );
   if (requests.length + linked.length === 0) return null;
   return (
     <div class="link-requests" data-part="link-requests">
@@ -70,7 +81,10 @@ export function LinkRequests(props: {
               replacing={devices.find((d) => d.id === r.core_id)}
               rows={rows}
               reload={reload}
-              approved={(d) => props.follow && setApproved((all) => [...all.filter((x) => x.id !== d.id), d])}
+              approved={({ id, linked_at }) =>
+                props.follow &&
+                setApproved((all) => [...all.filter((x) => x.id !== id), { id, linked_at, request: r.id }])
+              }
             />
           ))}
         </SettingGroup>

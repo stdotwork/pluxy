@@ -237,13 +237,6 @@
         {
           "type": "message_stop"
         }
-      ],
-      "losses": [
-        {
-          "kind": "dropped",
-          "path": "choices",
-          "detail": "reply data in openai.responses with no place in a Message"
-        }
       ]
     },
     "gemini.generate_content": {

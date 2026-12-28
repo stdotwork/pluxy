@@ -267,6 +267,35 @@ test("every setting sits in a closed disclosure with the rows in three lists", a
   expect(rows).toContain("Sign-in file qwen-a.jsonno extension takes it");
 });
 
+test("both choices wait for the config check and preview before a new choice is offered", async () => {
+  const version = Promise.withResolvers<Reply<unknown>>();
+  const preview = Promise.withResolvers<Reply<unknown>>();
+  const { w, m } = await mountAt(
+    CPA,
+    (call) => (call.path === "/setup/switch" ? preview.promise : { status: 200, body: copyReport(true) }),
+    {
+      reply: (call) => (call.path === "/settings" ? version.promise : undefined),
+    },
+  );
+  const locked = () => ["switch", "copy"].map((mode) => radio(m.root, mode).disabled);
+  await pickSwitch(m);
+  expect(state(m.root)).toBe("asking");
+  expect(w.sent("POST", "/setup/switch")).toHaveLength(0);
+  expect(locked()).toEqual([true, true]);
+  expect(hasButton(step(m.root), "Back")).toBe(false);
+  version.resolve({ status: 200, body: {}, etag: SEEN_VERSION });
+  await flush();
+  expect(w.sent("POST", "/setup/switch")).toHaveLength(1);
+  expect(locked()).toEqual([true, true]);
+  expect(hasButton(step(m.root), "Back")).toBe(false);
+  preview.resolve({ status: 200, body: plan(true) });
+  await flush();
+  expect(locked()).toEqual([false, false]);
+  await pickCopy(m);
+  expect(checked(m.root)).toEqual(["copy"]);
+  expect(sentTo(w, "/setup/import").map((b) => b.dry_run)).toEqual([true]);
+});
+
 test("changing the card runs the other preview, and nothing is sent that changes anything", async () => {
   const { w, m } = await mountAt(CPA, (c, dry) =>
     c.path === "/setup/import" ? { status: 200, body: copyReport(dry) } : { status: 200, body: plan(dry) },

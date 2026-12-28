@@ -16,9 +16,9 @@ const (
 )
 
 func bodyBetas(body []byte, count bool) ([]byte, []string) {
-	if !bytes.Contains(body, []byte(`"tools"`)) && !bytes.Contains(body, []byte(`"betas"`)) &&
-		!bytes.Contains(body, []byte(`"1h"`)) && !bytes.Contains(body, []byte(`"block_binding"`)) &&
-		!bytes.Contains(body, []byte(`"tool_addition"`)) && !bytes.Contains(body, []byte(`"tool_removal"`)) {
+	if !jsonscan.MayHold(body, "tools") && !jsonscan.MayHold(body, "betas") &&
+		!jsonscan.MayHold(body, "1h") && !jsonscan.MayHold(body, "block_binding") &&
+		!jsonscan.MayHold(body, "tool_addition") && !jsonscan.MayHold(body, "tool_removal") {
 		return body, nil
 	}
 	var m map[string]json.RawMessage
@@ -130,7 +130,7 @@ func hasHourTTL(m map[string]json.RawMessage, tools []cacheable) bool {
 
 func toolChangeBeta(m map[string]json.RawMessage) string {
 	raw := m["messages"]
-	if !bytes.Contains(raw, []byte(`"tool_addition"`)) && !bytes.Contains(raw, []byte(`"tool_removal"`)) {
+	if !jsonscan.MayHold(raw, "tool_addition") && !jsonscan.MayHold(raw, "tool_removal") {
 		return ""
 	}
 	var messages []struct {

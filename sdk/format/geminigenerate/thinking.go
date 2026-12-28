@@ -342,6 +342,9 @@ func ApplySummary(body []byte, model string, req llm.Request) ([]byte, []llm.Los
 	if err := json.Unmarshal(body, &m); err != nil {
 		return nil, nil, false, err
 	}
+	if m == nil {
+		return nil, nil, false, invalid("request body must be a JSON object")
+	}
 	gen := map[string]json.RawMessage{}
 	if raw, exists := m["generationConfig"]; exists && !isNull(raw) {
 		if err := json.Unmarshal(raw, &gen); err != nil {

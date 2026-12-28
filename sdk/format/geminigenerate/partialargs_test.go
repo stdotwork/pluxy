@@ -141,6 +141,10 @@ func TestPartialArgsThatDoNotFitAreAnError(t *testing.T) {
 		`{"jsonPath":"$..b","stringValue":"x"}`,
 		`{"jsonPath":"$[0]","stringValue":"x"}`,
 		`{"jsonPath":"$.a.b","stringValue":"x"},{"jsonPath":"$.a[0]","stringValue":"x"}`,
+		`{"jsonPath":"$.a","numberValue":2},{"jsonPath":"$.a","stringValue":"x"}`,
+		`{"jsonPath":"$.a","stringValue":"x"},{"jsonPath":"$.a","numberValue":2}`,
+		`{"jsonPath":"$.a.b","stringValue":"y"},{"jsonPath":"$.a","stringValue":"x"}`,
+		`{"jsonPath":"$.a","nullValue":null},{"jsonPath":"$.a","stringValue":"x"}`,
 	} {
 		got, _, _, err := toolCalls(t, []string{partChunk("", `{"functionCall":{"name":"f","willContinue":true}}`),
 			partChunk("STOP", `{"functionCall":{"partialArgs":[`+pieces+`]}}`)})
