@@ -1,4 +1,4 @@
-import type { ComponentChildren } from "preact";
+import type { ComponentChildren, RefObject } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { problem } from "../api";
 import type {
@@ -14,6 +14,7 @@ import { Button, StateChip } from "../base";
 import { homePanel } from "../homeLink";
 import type { Reply } from "../host";
 import { Icon } from "../icons";
+import { isEveryHost, isLoopbackHost } from "../loopback";
 import { usePrivacy } from "../privacy";
 import { rich, strings } from "../strings";
 import { ConfirmButton, Facts, Notice, Time, useKit, when } from "../ui";
@@ -21,7 +22,7 @@ import { kindName } from "./addComputer";
 import { type Computer, shownNames } from "./computers";
 import { Panel, Section } from "./detailPane";
 import { StatusLine } from "./devicePanel";
-import { codeEnd, homeName, readLinkInput } from "./devices.helpers";
+import { codeEnd, homeName, type LinkInput, readLinkInput, withPort } from "./devices.helpers";
 import { useHere } from "./devicesMap";
 import { SettingGroup } from "./settingGroup";
 
@@ -33,6 +34,11 @@ const t = strings("deviceLink", {
   codeOrAddress: "Join code or address",
   codeOrAddressFrom: "On your home, choose Add a computer to get a join code.",
   codeOrAddressPlaceholder: "pxj_… or 192.168.1.20",
+  panelLink: "You pasted a panel link. Check that your home is at {address}.",
+  localPanel:
+    "{address} points to the computer running this pluxy. If your home is on another computer, get a join code there.",
+  fixPanel: "Use this address",
+  invalidAddress: "Paste a join code or enter just your home's address, such as 192.168.1.20:7589.",
   name: "Name for this computer",
   ask: "Ask to link",
   join: "Link",
@@ -472,6 +478,60 @@ function NearbyHomeList(props: {
   );
 }
 
+type AddressIssue = { kind: "invalid" } | { kind: "panel"; url: URL };
+
+function addressIssue({ address, joins }: LinkInput): AddressIssue | undefined {
+  if (!address || (joins && /^[\w\s-]+$/.test(address))) return;
+  const host = address.replace(/^https?:\/\//i, "");
+  if (/^(?:[^:/@?#\\\s]+|\[[^/@?#\\\s]+\])(?::\d+)?\/?$/.test(host)) return;
+
+  const at = address.indexOf("/panel/");
+  if (at < 0) return { kind: "invalid" };
+  const route = address.slice(at + "/panel/".length);
+  if (route && !/^#\/(?:[\w-]+\/)*[\w-]*$/.test(route)) return { kind: "invalid" };
+
+  const base = address.slice(0, at);
+  const name = /^https?:\/\/([\w.-]+|\[[\da-f:.]+\])(?::[1-9]\d{0,4})?$/i.exec(base)?.[1];
+  if (!name || !URL.canParse(base)) return { kind: "invalid" };
+  const url = new URL(base);
+  if (isEveryHost(url.hostname)) return { kind: "invalid" };
+  if (!name.startsWith("[")) {
+    const labels = name.replace(/\.$/, "").split(".");
+    if (name.toLowerCase() !== url.hostname || labels.some((label) => !label || label.length > 63))
+      return { kind: "invalid" };
+  }
+  return { kind: "panel", url };
+}
+
+function AddressHelp({
+  issue,
+  field,
+  edit,
+}: {
+  issue: AddressIssue;
+  field: RefObject<HTMLInputElement | null>;
+  edit: (address: string) => void;
+}) {
+  const p = usePrivacy();
+  if (issue.kind === "invalid") return <Notice tone="warn">{t("invalidAddress")}</Notice>;
+  const address = withPort(issue.url.origin);
+  const local = isLoopbackHost(issue.url.hostname);
+  const useAddress = () => {
+    edit(address);
+    field.current?.focus();
+  };
+  return (
+    <div class="notice devices-actions" data-tone={local ? "warn" : "info"} role="status">
+      <span>
+        {rich(t(local ? "localPanel" : "panelLink"), { address: <strong>{p.id(address)}</strong> })}
+      </span>
+      <Button size="small" onClick={useAddress}>
+        {t("fixPanel")}
+      </Button>
+    </div>
+  );
+}
+
 export function LinkToHome(props: {
   name: string;
   about: string;
@@ -504,6 +564,7 @@ export function LinkToHome(props: {
     if (props.takeLostFocus && document.activeElement === document.body) opener.current?.focus();
   }, []);
   const input = readLinkInput(address);
+  const issue = addressIssue(input);
   const act = useLinkRun(props.reload, linkFailure(input.joins));
   const [accepted, setAccepted] = useState(false);
   useEffect(() => {
@@ -539,9 +600,14 @@ export function LinkToHome(props: {
     );
   }
   const picked = found.find((h) => h.address === input.address);
+  const edit = (value: string) => {
+    setAddress(value);
+    setMissing(false);
+    act.clear();
+  };
   const submit = async (e: Event) => {
     e.preventDefault();
-    if (busy) return;
+    if (busy || issue) return;
     if (!input.address) {
       setMissing(true);
       field.current?.focus();
@@ -567,11 +633,12 @@ export function LinkToHome(props: {
             value={address}
             readOnly={busy}
             placeholder={t("codeOrAddressPlaceholder")}
-            aria-invalid={missing ? "true" : undefined}
-            onInput={(e) => setAddress(e.currentTarget.value)}
+            aria-invalid={missing || issue?.kind === "invalid" ? "true" : undefined}
+            onInput={(e) => edit(e.currentTarget.value)}
           />
-          <span class="devices-muted">{t("codeOrAddressFrom")}</span>
+          {!issue && <span class="devices-muted">{t("codeOrAddressFrom")}</span>}
         </label>
+        {issue && <AddressHelp issue={issue} field={field} edit={edit} />}
         <label class="field" data-part="field">
           <span class="label">{t("name")}</span>
           <input
@@ -589,7 +656,7 @@ export function LinkToHome(props: {
         {missing && <Notice tone="danger">{t("needsCodeOrAddress")}</Notice>}
         {act.error && <LinkError error={act.error} />}
         <div class="devices-actions">
-          <Button variant="primary" type="submit" busy={busy} buttonRef={submitter}>
+          <Button variant="primary" type="submit" disabled={!!issue} busy={busy} buttonRef={submitter}>
             {t(input.joins ? "join" : "ask")}
           </Button>
           <Button
@@ -614,9 +681,7 @@ export function LinkToHome(props: {
           disabled={busy}
           found={setFound}
           pick={(h) => {
-            setAddress(h.address);
-            setMissing(false);
-            act.clear();
+            edit(h.address);
             submitter.current?.focus();
           }}
         />
@@ -858,11 +923,20 @@ function HomeMoved(props: { link: LinkStatus; reload: () => void }) {
   const [conflictingCode, setConflictingCode] = useState<string>();
   const revision = useRef(0);
   const form = useRef<HTMLFormElement>(null);
+  const field = useRef<HTMLInputElement>(null);
   const input = readLinkInput(address);
+  const issue = addressIssue(input);
   const act = useLinkRun(props.reload, linkFailure(input.joins));
+  const edit = (value: string) => {
+    revision.current++;
+    setConflictingCode(undefined);
+    setMissing(false);
+    act.clear();
+    setAddress(value);
+  };
   const submit = async (e: Event) => {
     e.preventDefault();
-    if (act.busy) return;
+    if (act.busy || issue) return;
     setMissing(!input.address);
     setConflictingCode(undefined);
     if (!input.address) return;
@@ -915,17 +989,15 @@ function HomeMoved(props: { link: LinkStatus; reload: () => void }) {
           autocomplete="off"
           value={address}
           placeholder={t("codeOrAddressPlaceholder")}
-          aria-invalid={missing ? "true" : undefined}
-          onInput={(e) => {
-            revision.current++;
-            setConflictingCode(undefined);
-            setAddress(e.currentTarget.value);
-          }}
+          aria-invalid={missing || issue?.kind === "invalid" ? "true" : undefined}
+          ref={field}
+          onInput={(e) => edit(e.currentTarget.value)}
         />
       </label>
-      <Button type="submit" busy={act.busy}>
+      <Button type="submit" busy={act.busy} disabled={!!issue}>
         {t("useAddress")}
       </Button>
+      {issue && <AddressHelp issue={issue} field={field} edit={edit} />}
       {missing && <Notice tone="danger">{t("needsNewAddress")}</Notice>}
       {conflictingCode && (
         <div class="notice" data-tone="warn" role="alert">
