@@ -3152,6 +3152,24 @@ test("a pending approval updates the active tool keys of a returning computer", 
   expect(m.text()).not.toContain("Only Build");
 });
 
+test("a group with all accounts shows what the home lends without changing future access", async () => {
+  const api: Account = { ...codexAccount, id: "key", label: "Studio", kind: "api_key" };
+  const group = home({ ...laptop, group: "Work" });
+  const w = world({
+    devices: { ...group, accounts: [...group.accounts, { id: api.id, lent: true }] },
+    accounts: [codexAccount, api],
+  });
+  const m = await w.mount();
+  await w.click(button(m.root, "Work · 1"));
+  expect(m.text()).toContain("Available nowWork Codex, Studio · API key");
+  expect(m.text()).not.toContain("Changes on save");
+  expect(ticks(m.root)).toHaveLength(1);
+  w.state.devices = { ...group, accounts: [] };
+  await w.emit("devices.changed");
+  expect(m.text()).toContain("Available nowNo accounts");
+  expect(m.text()).not.toContain("Changes on save");
+});
+
 test("a group shows inactive account choices and names each removal in the review", async () => {
   const d = { ...laptop, group: "Work", limited_to: ["acc-1", "old", "former"] };
   const w = world({
@@ -3170,6 +3188,9 @@ test("a group shows inactive account choices and names each removal in the revie
   expect(parts(m.root, "group-changes")[0]?.textContent).toContain(
     "Accounts removedOld · Inactive, former · Inactive",
   );
+  await change(radio(m.root, "all"));
+  expect(m.text()).toContain("Available nowWork Codex");
+  expect(m.text()).not.toContain("Available nowWork Codex, Old");
 });
 
 test("a group compares active choices and future additions, excluding computers that leave", async () => {
@@ -3230,6 +3251,9 @@ test("group review masks names, groups long lists and warns if a selected comput
   expect(review()?.textContent).toContain("Tool keys removed");
   for (const name of [laptop.name, "Workspace", "Personal build"])
     expect(review()?.textContent).not.toContain(name);
+  await change(radio(m.root, "all"));
+  expect(m.text()).toContain("Available nowAll 6");
+  expect(m.text()).not.toContain("Workspace");
   w.state.devices = home({ ...laptop, group: "Other" }, offlineBox);
   await w.emit("devices.changed");
   expect(review()).toBeUndefined();

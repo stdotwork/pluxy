@@ -49,6 +49,8 @@ const t = strings("deviceGroups", {
   checking: "Checking tool keys…",
   unknown: "Couldn’t check which tool keys are active.",
   accounts: "Accounts for this group",
+  available: "Available now",
+  noAccounts: "No accounts",
   all: "Every account this home lends, including future accounts and API keys.",
   chosen: "Only checked accounts. New accounts stay off until you add them here.",
   toolKeys: "Tool keys from home",
@@ -236,6 +238,11 @@ export function DeviceGroups({ computers, rows: offered, revisions, reload }: Pr
                 about={{ all: t("all"), chosen: t("chosen") }}
                 onChange={setAccounts}
               />
+              {accounts === null &&
+                groupLine(
+                  t("available"),
+                  rows.flatMap(({ id, lent }) => (lent ? (choices.labels.get(id) ?? []) : [])),
+                )}
               {rows.some((r) => r.account?.kind === "api_key") && (
                 <div>
                   <Button
@@ -428,22 +435,26 @@ function GroupChanges(props: Review & { keys: Choice[] | undefined; keyName?: (i
           {title && <span class="devices-muted">{t(title)} · </span>}
           <strong>{names.join(", ")}</strong>
           {lines.length
-            ? lines.map(([label, items]) => (
-                <div class="group-change">
-                  <span class="devices-muted">{label}</span>
-                  {items.length > 4 ? (
-                    <details>
-                      <summary>{t("many", { count: items.length })}</summary>
-                      {items.join(", ")}
-                    </details>
-                  ) : (
-                    items.join(", ")
-                  )}
-                </div>
-              ))
+            ? lines.map(([label, items]) => groupLine(label, items))
             : (keys || title === "leaving") && <div class="devices-muted">{t("keep")}</div>}
         </div>
       ))}
+    </div>
+  );
+}
+
+function groupLine(label: string, items: string[]) {
+  return (
+    <div class="group-change">
+      <span class="devices-muted">{label}</span>
+      {items.length > 4 ? (
+        <details>
+          <summary>{t("many", { count: items.length })}</summary>
+          {items.join(", ")}
+        </details>
+      ) : (
+        items.join(", ") || t("noAccounts")
+      )}
     </div>
   );
 }
