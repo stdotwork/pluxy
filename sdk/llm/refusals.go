@@ -110,11 +110,13 @@ var refusals = []struct {
 // status is 0 because the upstream gave none. It returns false for a refusal it does not know,
 // which the caller then classifies by its status.
 func RefusalOf(status int, message string, codes ...string) (Refusal, bool) {
-	message = strings.ToLower(message)
 	for _, r := range refusals {
-		if slices.ContainsFunc(codes, func(code string) bool { return slices.Contains(r.codes, normalName(code)) }) {
+		if len(r.codes) != 0 && slices.ContainsFunc(codes, func(code string) bool { return slices.Contains(r.codes, normalName(code)) }) {
 			return r.Refusal, true
 		}
+	}
+	message = strings.ToLower(message)
+	for _, r := range refusals {
 		if (status == 0 || slices.Contains(r.statuses, status)) &&
 			slices.ContainsFunc(r.phrases, func(phrase string) bool { return strings.Contains(message, phrase) }) {
 			return r.Refusal, true

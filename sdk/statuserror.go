@@ -78,7 +78,7 @@ func StatusError(status int, header http.Header, raw []byte, opts StatusOptions)
 	if now.IsZero() {
 		now = time.Now()
 	}
-	body := parseStatusBody(raw)
+	body, details := parseStatusBody(raw)
 	body.Raw, body.Header = raw, header
 	if opts.Message != "" {
 		body.Message = opts.Message
@@ -123,7 +123,7 @@ func StatusError(status int, header http.Header, raw []byte, opts StatusOptions)
 		}
 		e.RetryAfterMS = RateLimitRetryAfter(e.Code, header, now)
 		if e.RetryAfterMS == 0 {
-			e.RetryAfterMS = retryInfoDelay(raw)
+			e.RetryAfterMS = retryInfoDelay(details)
 		}
 	case status == http.StatusServiceUnavailable || status == 529:
 		e.Code, e.Scope, e.Retryable = llm.CodeUnavailable, llm.ScopeEndpoint, true
@@ -160,6 +160,7 @@ type statusFields struct {
 	Type    json.RawMessage `json:"type"`
 	Code    json.RawMessage `json:"code"`
 	Status  json.RawMessage `json:"status"`
+	Details json.RawMessage `json:"details"`
 }
 
 func (f statusFields) body() StatusBody {
@@ -186,7 +187,7 @@ func jsonText(raw json.RawMessage) string {
 // the first element of an array of them, or a string, in "error", in "response.error" or at the
 // top of the body. Raw is the body; Header is left empty.
 func ReadStatusBody(raw []byte) StatusBody {
-	b := parseStatusBody(raw)
+	b, _ := parseStatusBody(raw)
 	b.Raw = raw
 	return b
 }
@@ -194,18 +195,14 @@ func ReadStatusBody(raw []byte) StatusBody {
 const retryInfoType = "type.googleapis.com/google.rpc.RetryInfo"
 
 func retryInfoDelay(raw []byte) int64 {
-	var body struct {
-		Error struct {
-			Details []struct {
-				Type       string `json:"@type"`
-				RetryDelay string `json:"retryDelay"`
-			} `json:"details"`
-		} `json:"error"`
+	var details []struct {
+		Type       string `json:"@type"`
+		RetryDelay string `json:"retryDelay"`
 	}
-	if json.Unmarshal(firstElement(raw), &body) != nil {
+	if json.Unmarshal(raw, &details) != nil {
 		return 0
 	}
-	for _, d := range body.Error.Details {
+	for _, d := range details {
 		if d.Type != retryInfoType {
 			continue
 		}
@@ -228,11 +225,8 @@ func firstElement(raw []byte) []byte {
 	return list[0]
 }
 
-func parseStatusBody(raw []byte) StatusBody {
+func parseStatusBody(raw []byte) (StatusBody, json.RawMessage) {
 	raw = firstElement(raw)
-	if raw == nil {
-		return StatusBody{}
-	}
 	var top struct {
 		statusFields
 		Error    json.RawMessage `json:"error"`
@@ -241,24 +235,31 @@ func parseStatusBody(raw []byte) StatusBody {
 		} `json:"response"`
 	}
 	if json.Unmarshal(raw, &top) != nil {
-		return StatusBody{}
+		return StatusBody{Message: jsonString(raw)}, nil
 	}
 	out := top.statusFields.body()
+	details := top.Details
 	for _, errMember := range []json.RawMessage{top.Error, top.Response.Error} {
+		errMember = firstElement(errMember)
+		if len(errMember) == 0 {
+			continue
+		}
 		var f statusFields
 		if json.Unmarshal(errMember, &f) == nil {
 			nested := f.body()
 			if nested.Message != "" || nested.Type != "" || nested.Code != "" || nested.Status != "" {
-				return nested.fillFrom(out)
+				return nested.fillFrom(out), f.Details
+			}
+			if f.Details != nil {
+				details = f.Details
 			}
 			continue
 		}
-		var msg string
-		if json.Unmarshal(errMember, &msg) == nil && msg != "" {
-			return StatusBody{Message: msg}.fillFrom(out)
+		if msg := jsonString(errMember); msg != "" {
+			return StatusBody{Message: msg}.fillFrom(out), nil
 		}
 	}
-	return out
+	return out, details
 }
 
 func (b StatusBody) fillFrom(top StatusBody) StatusBody {

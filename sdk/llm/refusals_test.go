@@ -41,6 +41,7 @@ func TestRefusalOf(t *testing.T) {
 		{403, "invalid_request_error", "Your organization must be verified to use the model `m1`. Please go to: https://platform.openai.com/settings/organization/general and click on Verify Organization.", model},
 		{400, "", "The 'm1' model is not supported when using Codex with a ChatGPT account.", model},
 		{403, "content_policy_violation", "Content violates usage guidelines", request},
+		{403, "content_policy_violation", "Your project does not have access to this model", request},
 		{403, "image_content_policy_violation", "", request},
 		{0, "cyber_policy", "This request was flagged for possible cybersecurity risk.", request},
 		{400, "cyber_policy_violation", "", request},

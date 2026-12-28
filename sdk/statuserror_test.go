@@ -106,6 +106,27 @@ func TestStatusError(t *testing.T) {
 			want: want{code: llm.CodeInvalidRequest, scope: llm.ScopeRequest, provider: "1001", message: "bad", status: 400, raw: true},
 		},
 		{
+			name: "top-level string", status: 400,
+			body: `"Reduce the number of images."`,
+			want: want{code: llm.CodeInvalidRequest, scope: llm.ScopeRequest, message: "Reduce the number of images.", status: 400, raw: true},
+		},
+		{
+			name: "array under error", status: 404,
+			body: `{"error":[{"code":"model_not_found","message":"No such model"},{"message":"More details"}]}`,
+			opts: StatusOptions{Model: "gpt-6.1-sol"},
+			want: want{code: llm.CodeNotFound, scope: llm.ScopeModel, provider: "model_not_found", message: "No such model", status: 404, retryable: true, raw: true},
+		},
+		{
+			name: "array under response.error", status: 400,
+			body: `{"type":"response.failed","response":{"error":["Reduce the number of images."]}}`,
+			want: want{code: llm.CodeInvalidRequest, scope: llm.ScopeRequest, provider: "response.failed", message: "Reduce the number of images.", status: 400, raw: true},
+		},
+		{
+			name: "retry delay in an array under response.error", status: 429,
+			body: `{"response":{"error":[{"code":429,"message":"Slow down.","status":"RESOURCE_EXHAUSTED","details":[{"@type":"type.googleapis.com/google.rpc.RetryInfo","retryDelay":"34s"}]}]}}`,
+			want: want{code: llm.CodeRateLimit, scope: llm.ScopeCredential, provider: "RESOURCE_EXHAUSTED", message: "Slow down.", status: 429, retryable: true, retryAfterMS: 34000, raw: true},
+		},
+		{
 			name: "array of one string error", status: 400,
 			body: `[{"error":"plain text failure"}]`,
 			want: want{code: llm.CodeInvalidRequest, scope: llm.ScopeRequest, message: "plain text failure", status: 400, raw: true},
@@ -164,6 +185,11 @@ func TestStatusError(t *testing.T) {
 			name: "403 refusing every model", status: 403,
 			body: `{"error":{"message":"Your organization has no access to models"}}`,
 			want: want{code: llm.CodePermission, scope: llm.ScopeCredential, message: "Your organization has no access to models", status: 403, retryable: true, raw: true},
+		},
+		{
+			name: "403 policy code overrides model access wording", status: 403,
+			body: `{"error":{"code":"content_policy_violation","message":"Your project does not have access to this model"}}`,
+			want: want{code: llm.CodeInvalidRequest, scope: llm.ScopeRequest, provider: "content_policy_violation", message: "Your project does not have access to this model", status: 403, raw: true},
 		},
 		{
 			name: "403 refusing one model", status: 403,
