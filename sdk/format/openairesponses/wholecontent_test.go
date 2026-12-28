@@ -203,3 +203,36 @@ func TestStreamKeepsReasoningOfAnItemThatWasNeverAdded(t *testing.T) {
 	}
 	t.Error("the item's encrypted reasoning is lost")
 }
+
+func TestReasoningClosedByFinalResponse(t *testing.T) {
+	for _, c := range []struct {
+		name, added, final string
+		want               *llm.Opaque
+	}{
+		{"matching item", thoughtStarted, thoughtFinished, &llm.Opaque{Format: llm.FormatOpenAIResponses, Data: "gAAA"}},
+		{"another item", thoughtStarted, strings.Replace(thoughtFinished, "rs_1", "rs_2", 1), nil},
+		{"another kind", strings.Replace(messageStarted, "msg_1", "rs_1", 1), thoughtFinished, nil},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			d := NewStreamDecoder()
+			var ends []*llm.Opaque
+			for _, data := range []string{streamCreated, itemAdded(0, c.added), streamCompleted(c.final)} {
+				evs, err := d.Decode([]byte(data))
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, ev := range evs {
+					if ev.Type == llm.EventItemEnd {
+						ends = append(ends, ev.Opaque)
+					}
+				}
+			}
+			if len(ends) != 1 {
+				t.Fatalf("got %d item ends, want one", len(ends))
+			}
+			if !reflect.DeepEqual(ends[0], c.want) {
+				t.Errorf("reasoning metadata = %+v, want %+v", ends[0], c.want)
+			}
+		})
+	}
+}

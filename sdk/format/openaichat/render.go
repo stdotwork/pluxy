@@ -1068,7 +1068,11 @@ func (a *audioAgg) value() any {
 		var raw []byte
 		ok := true
 		for _, p := range a.dataParts {
-			b, err := base64.StdEncoding.DecodeString(p)
+			encoding := base64.RawStdEncoding
+			if strings.Contains(p, "=") {
+				encoding = base64.StdEncoding
+			}
+			b, err := encoding.DecodeString(p)
 			if err != nil {
 				ok = false
 				break

@@ -263,14 +263,7 @@ func namesPreviousResponse(e *llm.Error, id string) bool {
 }
 
 func PreviousResponseID(body []byte) string {
-	if !bytes.Contains(body, []byte(`"previous_response_id"`)) {
-		return ""
-	}
-	var req struct {
-		PreviousResponseID string `json:"previous_response_id"`
-	}
-	_ = json.Unmarshal(body, &req)
-	return strings.TrimSpace(req.PreviousResponseID)
+	return openairesponses.PreviousResponseID(body)
 }
 
 func errorText(e *llm.Error) []byte {
