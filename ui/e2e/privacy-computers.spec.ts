@@ -150,8 +150,11 @@ test("browser tabs name the linked computer until names are hidden or the sessio
   await expect(page).toHaveTitle("Requests · Device · pluxy");
   await goTo(page, "General");
   await expect(page).toHaveTitle("General · Device · pluxy");
+  await expect(settingsModal(page).getByText("Linked computer", { exact: true })).toBeVisible();
+  await expect(settingsModal(page)).not.toContainText(HERE);
   await page.getByRole("switch", { name: "Hide names" }).uncheck();
   await expect(page).toHaveTitle(`General · ${HERE} · pluxy`);
+  await expect(settingsModal(page)).toContainText(HERE);
   await page.getByRole("button", { name: "Sign out", exact: true }).click();
   await page.getByRole("button", { name: "Yes, sign out", exact: true }).click();
   await expect(page).toHaveTitle("pluxy");
