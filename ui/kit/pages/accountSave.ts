@@ -6,7 +6,7 @@ import { useKit } from "../ui";
 import { sameEditableAccount } from "./accountSettings.helpers";
 
 const t = strings("accountSave", {
-  failed: "Couldn’t load the latest settings. Try again to reload them. Your edit is still here.",
+  failed: "Couldn’t refresh settings. Your edit is still here. Try again to refresh.",
   replaced: "This account or its sign-in changed. Reopen the account before editing.",
 });
 

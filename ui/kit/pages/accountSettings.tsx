@@ -116,7 +116,7 @@ const t = strings("accountSettings", {
   discard: "Discard changes",
   keepEditing: "Keep editing",
   changed: "This account changed elsewhere. Nothing was saved.",
-  readFailed: "Couldn’t load the latest settings. Your draft is intact. Select Save again to retry loading.",
+  readFailed: "Couldn’t refresh settings. Your draft is intact. Select Save to try again.",
   replaced:
     "This account or its sign-in changed. Copy any edits you need. Close and reopen settings to start a new draft.",
   updated: "Your draft will use the latest {fields}.",
