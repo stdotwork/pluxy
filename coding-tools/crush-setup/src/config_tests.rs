@@ -126,12 +126,30 @@ fn the_state_is_read_from_the_provider_and_the_large_model() {
         "\"provider\": \"other\"\n    },\n    \"small\"",
     );
     assert_eq!(state(Some(&other_model), None), "needs-update");
-    let off = APPLIED_NEW.replace("\"discover_models\": true", "\"disable\": true");
-    assert_eq!(state(Some(&off), None), "needs-update");
     let v = read_back(Some(APPLIED_NEW.as_bytes()), None).unwrap();
     assert_eq!(v["model"], "gpt-6.1-sol");
     assert_eq!(v["key_set"], true);
     assert!(!v.to_string().contains("sk-1"));
+}
+
+#[test]
+fn disabling_pluxy_blocks_connect_but_keeps_disconnect_available() {
+    let off = APPLIED_NEW.replace("\"discover_models\": true", "\"disable\": true");
+    let bytes = Some(off.as_bytes());
+    let preview = crate::config_of(bytes, None);
+    assert_eq!(preview["state"], "refused");
+    let e = apply(bytes, &s("m")).unwrap_err();
+    assert!(e.message.contains("providers.pluxy.disable"), "{e}");
+    assert_eq!(preview["reason"], e.message);
+    let original = br#"{"options":{"debug":true}}"#;
+    let restored = Checked.merge(0, Some(original), bytes, bytes).unwrap();
+    assert_eq!(restored.unwrap(), original);
+    let on = off.replace("\"disable\": true", "\"disable\": false");
+    let applied = apply(Some(on.as_bytes()), &s("m")).unwrap();
+    assert_eq!(
+        read_back(Some(&applied), None).unwrap()["state"],
+        "configured"
+    );
 }
 
 #[test]
