@@ -1,4 +1,5 @@
 import { useEffect, useState } from "preact/hooks";
+import { SHOW_LOG_SETTING } from "../nav";
 import { strings } from "../strings";
 import { PageHead } from "../ui";
 import { useAddressQuery } from "./addressQuery";
@@ -14,10 +15,7 @@ const t = strings("logging", {
   recordOff: "Turn on Keep a record of requests first.",
 });
 
-const SHOW = "show";
 const PULSE_MS = 1300;
-
-export const requestLogSetting = `#/settings/logging?${SHOW}=logs.request_log`;
 
 function ShowSetting(props: { name: string; n: number }) {
   useEffect(() => {
@@ -42,7 +40,7 @@ function ShowSetting(props: { name: string; n: number }) {
 
 function useShownSetting(): { key: string; n: number } {
   const [query, setQuery] = useAddressQuery("settings/logging");
-  const asked = query.get(SHOW) ?? "";
+  const asked = query.get(SHOW_LOG_SETTING) ?? "";
   const [shown, setShown] = useState({ key: "", n: 0 });
   useEffect(() => {
     if (!asked) return;

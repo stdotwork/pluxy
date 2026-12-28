@@ -5,11 +5,11 @@ import { accessWarning, type Reach } from "./configAccess.rules";
 import { CoreSettingsFrame, useCoreSettings } from "./coreSettings";
 import { Fold } from "./fold";
 import { ListenNotices, useListenChange } from "./listenNotices";
-import { useNetwork } from "./remoteAccess";
 import { settingField } from "./settingFields";
 import { SettingGroup } from "./settingGroup";
 import { FieldRows, useWarningDialog } from "./settingRows";
 import { pageTitle } from "./titles";
+import { useNetwork } from "./useNetwork";
 
 const t = strings("network", {
   address: "Where pluxy answers",

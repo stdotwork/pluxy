@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type ErrorLogFile, type LogContent, problem } from "../api";
 import { Button, Empty as EmptyState, LinkButton } from "../base";
-import { TRACE_LOG_ADDRESS, traceLogAddress } from "../nav";
+import { requestLogSetting, TRACE_LOG_ADDRESS, traceLogAddress } from "../nav";
 import { Phases, requestHref } from "../parts";
 import { useKnownNames, usePrivacy } from "../privacy";
 import { usePageRefresh } from "../refresh";
@@ -9,7 +9,6 @@ import { useSave } from "../save";
 import { strings } from "../strings";
 import { Detail, List, MasterDetail, Notice, PageHead, Time, useKit, useLoad } from "../ui";
 import { CopyButton } from "./copyButton";
-import { requestLogSetting } from "./logging";
 import { bodiesOf, failedRequest, fileSize, TRACE_EXAMPLE, TRACE_SHAPE } from "./logs.helpers";
 import { t } from "./logsStrings";
 import { cameFromRequest } from "./requestsVisit";

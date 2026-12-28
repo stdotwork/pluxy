@@ -12,11 +12,12 @@ import { type ChangeSetting, CoreSettingsFrame, useCoreSettings } from "./coreSe
 import { ListenNotices, useListenChange } from "./listenNotices";
 import { BrowserSessions, usePanelSessions } from "./panelSessions";
 import { ReachGuide } from "./reachGuide";
-import { type AccessOptions, LocalReach, OtherMethods, useNetwork } from "./remoteAccess";
+import { type AccessOptions, LocalReach, OtherMethods } from "./remoteAccess";
 import { settingField } from "./settingFields";
 import { SettingGroup } from "./settingGroup";
 import { FieldRows, listenNote, RestartCoreButton, useWarningDialog } from "./settingRows";
 import { pageTitle } from "./titles";
+import { useNetwork } from "./useNetwork";
 
 const t = strings("access", {
   others: "Other computers",
