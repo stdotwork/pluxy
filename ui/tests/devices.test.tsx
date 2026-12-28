@@ -2384,6 +2384,11 @@ test("provider totals keep past requests when sharing stops and explain missing 
   expect(m.text()).toContain("1 request with no provider shown");
   expect(nodeOf(m.root, laptop.id).textContent).toContain("Gets no accounts");
   expect(nodeOf(m.root, "provider:pluxy/codex").textContent).toContain("29 requests");
+  w.state.devices = home({ ...laptop, limited_to: [], online: false, last_seen: EARLIER });
+  await w.emit("devices.changed");
+  const offline = nodeOf(m.root, laptop.id);
+  expect(offline.textContent).toContain("No accounts selected");
+  expect(attr(offline, "aria-label")).toContain("Offline, No accounts selected");
 });
 
 test("a request a computer starts shows on the map at once, and is gone when it ends", async () => {

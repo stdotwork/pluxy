@@ -62,6 +62,7 @@ const t = strings("devicesMap", {
   adding: "Adding {providers}",
   addingMany: "Adding {count} providers",
   noAccounts: "Gets no accounts",
+  noneSelected: "No accounts selected",
   failures: "{count} failed",
   health: { one: "1 issue", other: "{count} issues" },
   outdated: "Older pluxy",
@@ -175,6 +176,7 @@ export function Tools(props: { computer: Pick<Computer, "traffic"> }) {
 
 function accountAccess(c: Computer) {
   if (!c.device || (c.problem?.kind === "noAccounts" && c.state !== "offline")) return;
+  if (c.state === "offline" && c.device.limited_to?.length === 0) return t("noneSelected");
   return accessSummary(c.device.limited_to) ?? t("allAccounts");
 }
 
