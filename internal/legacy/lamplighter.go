@@ -162,6 +162,13 @@ func (x *translator) lamplighter() {
 	}
 
 	provs, _ := lt["providers"].(tree)
+	for key, block := range provs {
+		if _, ok := lampNoIgnition[strings.ToLower(strings.TrimSpace(key))]; ok {
+			lampLeaves("providers."+key, block, func(q string, _ any) {
+				row(q, NotBrought, Row{Why: "the plugin starts no windows for this provider either, and pluxy has no usage notifications, so nothing is lost"})
+			})
+		}
+	}
 	exts := map[string]any{}
 	var names []string
 	for _, p := range lampProviders {
@@ -239,9 +246,11 @@ func (x *translator) lamplighter() {
 					row(base+"groups", Changed, Row{As: as + ".windows", Why: windowsWhy})
 				}
 			}
-			models := map[string]string{}
+			type groupModel struct{ label, name string }
+			models := map[string]groupModel{}
 			mt, _ := block["models"].(tree)
-			for _, label := range slices.Sorted(maps.Keys(mt)) {
+			labels := slices.Sorted(maps.Keys(mt))
+			for _, label := range labels {
 				m, err := scalar(mt[label], "")
 				rest := base + "models." + label
 				switch {
@@ -250,27 +259,31 @@ func (x *translator) lamplighter() {
 				case !on:
 					row(rest, NotBrought, Row{Why: "the plugin starts no windows for this provider here, so nothing is lost"})
 				default:
-					models[lampLabel(label)] = strings.TrimSpace(m)
+					models[lampLabel(label)] = groupModel{label, strings.TrimSpace(m)}
 				}
 			}
 			if len(groups) == 0 {
-				groups = append([]string{"Gemini", "Claude / GPT"}, slices.Sorted(maps.Keys(mt))...)
+				groups = append([]string{"Gemini", "Claude / GPT"}, labels...)
 			}
 			windows := map[string]any{}
 			started := map[string]bool{}
 			for _, g := range groups {
-				windows[lampWindow(g)] = models[lampLabel(g)]
+				windows[lampWindow(g)] = models[lampLabel(g)].name
 				started[lampLabel(g)] = true
 			}
-			for _, label := range slices.Sorted(maps.Keys(mt)) {
+			for _, label := range labels {
 				rest := base + "models." + label
 				if _, done := rows[rest]; done {
 					continue
 				}
-				if started[lampLabel(label)] {
-					row(rest, Brought, Row{As: as + ".windows." + lampWindow(label)})
-				} else {
+				group := lampLabel(label)
+				switch {
+				case !started[group]:
 					row(rest, NotBrought, Row{Why: "the plugin starts no window for this group (groups does not name it), so nothing is lost"})
+				case models[group].label != label:
+					row(rest, NotBrought, Row{Why: "pluxy uses models." + models[group].label + " for the same group"})
+				default:
+					row(rest, Brought, Row{As: as + ".windows." + lampWindow(label)})
 				}
 			}
 			ext["windows"] = windows
@@ -330,13 +343,6 @@ func (x *translator) lamplighter() {
 			}
 			x.mark(NotBrought, p, Row{Why: why})
 			return
-		}
-		if top == "providers" {
-			pid, _, _ := strings.Cut(strings.TrimPrefix(rest, "providers."), ".")
-			if _, ok := lampNoIgnition[strings.ToLower(strings.TrimSpace(pid))]; ok {
-				x.mark(NotBrought, p, Row{Why: "the plugin starts no windows for this provider either, and pluxy has no usage notifications, so nothing is lost"})
-				return
-			}
 		}
 		if rest == "ignition" || rest == "providers" || top == "providers" && strings.Count(rest, ".") == 1 {
 			x.mark(NotBrought, p, Row{Why: "empty or not a mapping, so the plugin's defaults apply, here too"})

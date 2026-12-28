@@ -210,21 +210,29 @@ plugins:
         Claude: {ignite: false}
         claude: {model: claude-haiku-5-5}
         codex: false
+        x.ai: {ignite: true}
+        xai: {ignite: true}
         antigravity:
           ignite: true
-          models: {"Claude / GPT": gpt-oss-120b-medium}
+          models: {"Claude / GPT": gpt-oss-120b-medium, Gemini: first, gemini: last}
 `
 	res, err := ImportConfig([]byte(doc), t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
 	b, _ := json.Marshal(res.Config["routing"].(map[string]any)["ignition"])
-	want := `{"enabled":true,"extensions":{"pluxy/antigravity":{"enabled":true,"windows":{"gemini_models_five_hour":""}},"pluxy/claude":{"enabled":true,"model":"claude-haiku-5-5"},"pluxy/codex":{"enabled":true}}}`
+	want := `{"enabled":true,"extensions":{"pluxy/antigravity":{"enabled":true,"windows":{"gemini_models_five_hour":"last"}},"pluxy/claude":{"enabled":true,"model":"claude-haiku-5-5"},"pluxy/codex":{"enabled":true}}}`
 	if string(b) != want {
-		t.Fatalf("routing.ignition = %s\nwant %s", b, want)
+		t.Errorf("routing.ignition = %s\nwant %s", b, want)
 	}
 	rows := rowsOf(t, res)
+	if r := rows["plugins.configs.lamplighter.providers.antigravity.models.gemini"]; r[0] != "brought" || !strings.Contains(r[1], "gemini_models_five_hour") {
+		t.Errorf("winning model: %v", r)
+	}
 	for what, want := range map[string]string{
+		"plugins.configs.lamplighter.providers.x.ai.ignite":                     "the plugin starts no windows",
+		"plugins.configs.lamplighter.providers.xai.ignite":                      "the plugin starts no windows",
+		"plugins.configs.lamplighter.providers.antigravity.models.Gemini":       "models.gemini",
 		"plugins.configs.lamplighter.providers.Claude.ignite":                   "the file sets providers.claude too",
 		"plugins.configs.lamplighter.providers.codex":                           "the plugin's defaults apply",
 		"plugins.configs.lamplighter.ignition":                                  "the plugin's defaults apply",
