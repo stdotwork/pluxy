@@ -2839,7 +2839,7 @@ test("an offline computer keeps its group until save and a newer choice blocks a
 });
 
 test("an offline computer says it is offline before what it lacks", async () => {
-  const away = { ...lackingBox, online: false };
+  const away = { ...lackingBox, online: false, providers: [{ id: "pluxy/codex", state: "needs_ok" }] };
   const w = world({ devices: home(away), accounts: [codexAccount] });
   const m = await w.mount();
   const node = nodeOf(m.root, away.id);
@@ -2848,6 +2848,8 @@ test("an offline computer says it is offline before what it lacks", async () => 
   await w.click(node);
   const said = pane(m.root).textContent;
   expect(said).toContain("pluxy link status");
+  expect(said).not.toContain("pluxy link providers");
+  expect(said).toContain("Last reported missing on studio");
   expect(said.indexOf("pluxy link status")).toBeLessThan(said.indexOf("when it is online again"));
 });
 
@@ -2858,6 +2860,7 @@ test("a computer without a provider says so on the map, and its details say what
   expect(nodeOf(m.root, lackingBox.id).textContent).toContain("Cannot use ChatGPT (Codex)");
   await w.click(nodeOf(m.root, lackingBox.id));
   expect(pane(m.root).textContent).toContain("pluxy ext install pluxy/codex");
+  expect(pane(m.root).textContent).not.toContain("Needs approval");
 });
 
 test("a computer adding its providers says which, and one that needs a person says where to act", async () => {
@@ -2880,7 +2883,9 @@ test("a computer adding its providers says which, and one that needs a person sa
   await w.emit("devices.changed");
   const text = pane(m.root).textContent;
   expect(text).toContain("the disk is full");
-  expect(text).toContain("Needs an OK on that computer");
+  expect(text).toContain("Needs approval");
+  expect(text).toContain("On studio, open Devices and choose “Look at them and install”");
+  expect(w.calls.filter((c) => c.method === "POST")).toEqual([]);
   expect(text).toContain("pluxy link providers");
   await w.click(button(pane(m.root), "Try again now"));
   expect(w.calls.filter((c) => c.method === "POST").map((c) => c.path)).toEqual([
@@ -2905,7 +2910,7 @@ test("on a linked computer one button shows each provider nobody vouches for, an
     },
   });
   const m = await w.mount();
-  expect(m.text()).toContain("laptop cannot use the accounts of 2 providers yet");
+  expect(m.text()).toContain("laptop needs these 2 providers");
   await w.click(button(m.root, "Look at them and install"));
   await w.click(button(m.root, "Cancel"));
   await w.click(button(m.root, "Install anyway"));
@@ -2917,7 +2922,7 @@ test("on a linked computer one button shows each provider nobody vouches for, an
       body: { allow: [{ id: "beta/chat", sha256: "sum-beta/chat" }] },
     },
   ]);
-  expect(m.text()).toContain("laptop cannot use these accounts yet");
+  expect(m.text()).toContain("laptop needs this provider");
   expect(all(m.root, "button").some((b) => b.textContent === "Install anyway")).toBe(false);
 });
 
@@ -4021,6 +4026,41 @@ test("a failed request offers a test only for an account actually lent by this h
   }
 });
 
+test("sign-in help follows the account source and the current connection", async () => {
+  const local = {
+    id: "acc-1",
+    extension: "pluxy/codex",
+    name: "Work",
+    state: "needs_login",
+    source: "login",
+  };
+  const status = { reported_at: EARLIER, packages: [], accounts: [local] };
+  const d = { ...laptop, status };
+  const w = world({ devices: home(d), accounts: [codexAccount], hash: `#/devices/${d.id}` });
+  const m = await w.mount();
+  const detail = () => pane(m.root).textContent;
+  const show = async (device: Device) => {
+    w.state.devices = home(device);
+    await w.emit("devices.changed");
+  };
+  expect(detail()).toContain("On work laptop, open Accounts");
+  expect(all(pane(m.root), "a").some((a) => a.textContent === "Work")).toBe(false);
+  for (const change of [{ online: false }, { since: LATER }, { since: undefined }]) {
+    await show({ ...d, ...change });
+    expect(detail()).not.toContain("open Accounts");
+  }
+  for (const change of [{ disabled: true }, { state: "ready" }, { source: "home" }]) {
+    await show({ ...d, status: { ...status, accounts: [{ ...local, ...change }] } });
+    expect(detail()).not.toContain("open Accounts");
+  }
+  await show({
+    ...d,
+    status: { ...status, accounts: [{ ...local, source: "config", state: "reauth_required" }] },
+  });
+  expect(detail()).toContain("settings file on work laptop");
+  expect(w.calls.filter((c) => c.method === "POST")).toEqual([]);
+});
+
 test("a sign-in that needs attention at home opens its own sign-in flow", async () => {
   const d = {
     ...laptop,
@@ -4039,7 +4079,16 @@ test("a sign-in that needs attention at home opens its own sign-in flow", async 
   const m = await w.mount();
   await w.click(nodeOf(m.root, laptop.id));
   expect(pane(m.root).textContent).not.toContain("Test from home");
+  expect(pane(m.root).textContent).toContain("Managed at home");
   expect(all(pane(m.root), "a").some((a) => attr(a, "href") === "#/accounts/acc-1/sign-in")).toBe(true);
+
+  w.state.devices = { ...home(d), accounts: [{ id: "acc-1", lent: false }] };
+  await w.emit("devices.changed");
+  const links = all(pane(m.root), "a");
+  expect(links.some((a) => attr(a, "href") === "#/accounts/acc-1/sign-in")).toBe(false);
+  expect(
+    links.some((a) => a.textContent === "Check Accounts at home" && attr(a, "href") === "#/accounts"),
+  ).toBe(true);
 });
 
 test("a returning home offers to move or to resume renewals after confirmation", async () => {

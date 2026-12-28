@@ -557,6 +557,7 @@ export function ComputerPanel(props: {
   const health = d?.status && (
     <DeviceHealth
       key={d.id}
+      name={c.shown}
       device={d}
       status={d.status}
       rows={props.rows}
