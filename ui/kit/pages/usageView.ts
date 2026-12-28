@@ -1,4 +1,5 @@
 import type { UsageBucket, UsageGroup, UsageSummary } from "../api/usage";
+import { clockRange } from "../time";
 import { dayFrom, dayValue, type Filters, hereZone, PICKED, type Picked } from "./activity";
 
 export const RANGES = ["day", "7d", "30d", "90d"] as const;
@@ -61,15 +62,28 @@ export function withPick(view: UsageView, by: Picked, value?: string): UsageView
 }
 
 const HOUR_MS = 3_600_000;
-export const ceilHour = (at: Date) => new Date(Math.ceil(at.getTime() / HOUR_MS) * HOUR_MS);
+const ceilHour = (at: Date) => new Date(Math.ceil(at.getTime() / HOUR_MS) * HOUR_MS);
 const nearHour = (at: Date) => new Date(Math.round(at.getTime() / HOUR_MS) * HOUR_MS);
-const iso = (at: Date) => at.toISOString().replace(".000Z", "Z");
-const midnight = (at: Date, days = 0) => new Date(at.getFullYear(), at.getMonth(), at.getDate() + days);
-const daysBack = (at: Date, days: number) => {
+export const iso = (at: Date) => at.toISOString().replace(".000Z", "Z");
+export const midnight = (at: Date, days = 0) =>
+  new Date(at.getFullYear(), at.getMonth(), at.getDate() + days);
+export const daysBack = (at: Date, days: number) => {
   const d = new Date(at);
   d.setDate(d.getDate() - days);
   return d;
 };
+
+const nextHour = (at: Date) => (Math.floor(at.getTime() / HOUR_MS) + 1) * HOUR_MS;
+
+export function hoursOf(start: Date, until: Date): Date[] {
+  const starts = [start];
+  for (let at = nextHour(start); at < until.getTime(); at += HOUR_MS) starts.push(new Date(at));
+  return starts;
+}
+
+export const hourEnd = (at: Date) => new Date(Math.min(nextHour(at), midnight(at, 1).getTime()));
+
+export const hourName = (at: Date) => clockRange(at, hourEnd(at));
 
 export interface UsageSpan {
   asOf: Date;
@@ -85,19 +99,15 @@ export function spanOf(view: Pick<UsageView, "range" | "day">, now = new Date())
   if (view.range === "day") {
     const day = (view.day && dayFrom(view.day, now)) || midnight(now);
     const today = dayValue(day) === dayValue(now);
-    const [since, until] = [ceilHour(day), ceilHour(midnight(day, 1))];
-    const previous = ceilHour(midnight(day, -1));
-    const cutoff = today ? nearHour(daysBack(now, 1)) : since;
-    const starts: Date[] = [];
-    for (let at = since.getTime(); at < until.getTime(); at += HOUR_MS) starts.push(new Date(at));
+    const until = midnight(day, 1);
     return {
       asOf: now,
       unit: "hour",
-      since,
+      since: day,
       until: today ? undefined : until,
-      starts,
+      starts: hoursOf(day, until),
       back: 1,
-      before: { since: previous, until: new Date(Math.max(previous.getTime(), cutoff.getTime())) },
+      before: { since: midnight(day, -1), until: today ? daysBack(now, 1) : day },
     };
   }
   const days = DAYS[view.range];
@@ -164,13 +174,15 @@ export const spanFilters = (view: UsageView, span: UsageSpan): Partial<Filters> 
   until: span.until && iso(span.until),
 });
 
-export function columnFilters(view: UsageView, span: UsageSpan, column: number): Partial<Filters> {
+export function columnWindow(span: UsageSpan, column: number) {
   const start = span.starts[column] ?? span.since;
-  const end =
-    span.unit === "hour"
-      ? new Date(start.getTime() + HOUR_MS)
-      : (span.starts[column + 1] ?? midnight(start, 1));
-  return { ...spanFilters(view, span), since: iso(ceilHour(start)), until: iso(ceilHour(end)) };
+  return span.unit === "hour"
+    ? { since: iso(start), until: iso(hourEnd(start)) }
+    : { since: iso(ceilHour(start)), until: iso(ceilHour(midnight(start, 1))) };
+}
+
+export function columnFilters(view: UsageView, span: UsageSpan, column: number) {
+  return { ...spanFilters(view, span), ...columnWindow(span, column) };
 }
 
 const OF_BUCKET: Record<Measure, (b: Omit<UsageBucket, "start">) => number> = {
@@ -250,14 +262,10 @@ export function chartOf(
   const left = every.map((v, i) =>
     Math.max(0, cents(v - series.reduce((sum, s) => sum + (s.values[i] ?? 0), 0))),
   );
-  const shift = span.starts.map(
-    (at) =>
-      new Date(
-        span.unit === "hour"
-          ? at.getTime() - span.since.getTime() + span.before.since.getTime()
-          : daysBack(at, span.back).getTime(),
-      ),
-  );
+  const shift =
+    span.unit === "hour"
+      ? hoursOf(span.before.since, span.since)
+      : span.starts.map((at) => daysBack(at, span.back));
   return {
     series,
     rest: total(left) > 0 ? { values: left, folded: all.length - series.length } : undefined,

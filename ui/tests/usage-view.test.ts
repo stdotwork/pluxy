@@ -10,9 +10,11 @@ import {
   addressOf,
   chartOf,
   columnFilters,
+  columnWindow,
   comparable,
   computerByKey,
   costDriver,
+  hourName,
   movedBy,
   moversOf,
   queriesOf,
@@ -23,7 +25,7 @@ import {
   withPick,
   yesterdayCosts,
 } from "../kit/pages/usageView";
-import { hourRange } from "../kit/time";
+import { formatTime, hourRange } from "../kit/time";
 
 const zone = process.env.TZ;
 afterEach(() => {
@@ -149,7 +151,7 @@ test("a day has 24 hours, 23 or 25 where the clocks change, and today is compare
   const today = spanOf({ range: "day" }, at);
   expect(today.until).toBeUndefined();
   expect(today.before.since.toISOString()).toBe("2026-12-24T00:00:00.000Z");
-  expect(today.before.until.toISOString()).toBe("2026-12-24T10:00:00.000Z");
+  expect(today.before.until.toISOString()).toBe("2026-12-24T09:30:00.000Z");
 });
 
 test("30 days start at a local midnight, and a zone off the hour asks from its next whole hour", () => {
@@ -216,9 +218,11 @@ test("day links cover the UTC hours counted in each column, including split seri
         until: "2026-12-24T19:00:00Z",
       });
       expect(columnFilters(v, span, end).since).toBe(yesterday.until);
-      const day = spanOf({ range: "day", day: "2026-12-24" }, at);
-      expect(columnFilters(v, day, 0).since).toBe(yesterday.since);
-      expect(columnFilters(v, day, 23).until).toBe(yesterday.until);
+      expect(columnWindow(span, end - 1)).toEqual({ since: yesterday.since, until: yesterday.until });
+      const chip = windowName({ ...NO_FILTERS, ...yesterday }, at.getTime());
+      expect(chip).toContain("Dec 24");
+      expect(chip).toContain("Dec 25");
+      expect(chip).toContain(formatTime(new Date(2026, 11, 24, 0, minutes), "clock"));
       const start = new Date(2026, 11, 24).toISOString();
       const was = new Date(2026, 11, 24 - span.back).toISOString();
       const chart = chartOf(
@@ -244,11 +248,58 @@ test("the two edges of a day follow different offsets when clocks move by half a
   });
 });
 
-test("before the first counted hour, today's comparison cannot end before it begins", () => {
+test("today compares the same local time even in the first partial hour", () => {
   inZone("Asia/Kathmandu");
   const today = spanOf({ range: "day" }, new Date(2026, 11, 25, 0, 4));
   expect(today.until).toBeUndefined();
-  expect(today.before.until).toEqual(today.before.since);
+  expect(today.before.until).toEqual(new Date(2026, 11, 24, 0, 4));
+});
+
+test("a picked date clips both ends of the chart, including the split series and clicks", () => {
+  for (const [zone, day, first, last, count] of [
+    ["Asia/Kolkata", "2026-12-24", 30, 30, 25],
+    ["Asia/Kathmandu", "2026-12-24", 45, 45, 25],
+    ["Australia/Adelaide", "2026-10-04", 30, 30, 24],
+    ["Australia/Adelaide", "2026-04-05", 30, 30, 26],
+    ["Australia/Lord_Howe", "2026-10-04", 30, 0, 24],
+    ["Australia/Lord_Howe", "2026-04-05", 0, 30, 25],
+  ] as const) {
+    inZone(zone);
+    const v = view(`day=${day}`);
+    const span = spanOf(v, now);
+    const start = new Date(`${day}T00:00:00`),
+      end = new Date(start);
+    end.setDate(end.getDate() + 1);
+    expect(span.since).toEqual(start);
+    expect(span.until).toEqual(end);
+    expect(span.starts).toHaveLength(count);
+    expect(span.before.until).toEqual(start);
+    const firstEnd = new Date(start.getTime() + (first || 60) * 60000);
+    const lastStart = new Date(end.getTime() - (60 - last) * 60000);
+    const a = columnFilters(v, span, 0);
+    const b = columnFilters(v, span, count - 1);
+    expect([a.since, a.until, b.since, b.until].map((x) => new Date(x))).toEqual([
+      start,
+      firstEnd,
+      lastStart,
+      end,
+    ]);
+    if (first) {
+      expect(hourName(start)).toContain(formatTime(firstEnd, "clock"));
+      expect(windowName({ ...NO_FILTERS, ...a })).toContain(hourName(start));
+    }
+    if (last) expect(windowName({ ...NO_FILTERS, ...b })).toContain(hourName(lastStart));
+    const series = [
+      bucket(new Date(start.getTime() - ((60 - first) % 60) * 60000).toISOString(), 1),
+      bucket(lastStart.toISOString(), 2),
+    ];
+    const chart = chartOf(summary({ series, split: [{ name: "m", series }] }), undefined, span, "requests");
+    expect(chart.total).toBe(3);
+    expect(chart.series[0]?.values[0]).toBe(1);
+    expect(chart.series[0]?.values.at(-1)).toBe(2);
+    for (let i = 1; i < count; i++)
+      expect(columnFilters(v, span, i - 1).until).toBe(columnFilters(v, span, i).since);
+  }
 });
 
 test("a column opens the requests of its own day", () => {

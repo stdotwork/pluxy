@@ -1,9 +1,9 @@
 import { OTHER_COLOUR, type Series, StackedBars } from "../charts";
 import { strings } from "../strings";
-import { dateText, daysFrom, formatTime, hourRange } from "../time";
+import { dateText, daysFrom, formatTime } from "../time";
 import { dayValue, type Filters, NO_WINDOW, type Within } from "./activity";
 import { useUsage } from "./usageRead";
-import { placed, type UsageSpan, type UsageView } from "./usageView";
+import { columnWindow, hourName, placed, type UsageSpan, type UsageView } from "./usageView";
 
 const t = strings("requests.chart", {
   label: "Requests over time",
@@ -40,14 +40,6 @@ export function chartView(f: Filters, account: string, now = new Date()): UsageV
   return { range: "30d", ...same };
 }
 
-export function columnWindow(span: UsageSpan, i: number): Pick<Filters, "since" | "until"> {
-  const start = span.starts[i] ?? span.since;
-  const next = new Date(start);
-  if (span.unit === "hour") next.setTime(start.getTime() + 3_600_000);
-  else next.setDate(start.getDate() + 1);
-  return { since: start.toISOString(), until: next.toISOString() };
-}
-
 export function RequestsChart(props: {
   filters: Filters;
   account: string;
@@ -69,14 +61,16 @@ export function RequestsChart(props: {
   const columns = span.starts.map((at, i) => {
     const bad = failed[i] ?? 0;
     const window = columnWindow(span, i);
-    const picked = filters.since === window.since && filters.until === window.until;
+    const picked =
+      Date.parse(filters.since ?? "") === Date.parse(window.since) &&
+      Date.parse(filters.until ?? "") === Date.parse(window.until);
     const today = daysFrom(at.getTime(), now) === 0;
     const hours = span.unit === "hour";
     return {
       key: String(at.getTime()),
-      name: hours ? hourRange(at) : today ? t("today") : formatTime(at, "day"),
+      name: hours ? hourName(at) : today ? t("today") : formatTime(at, "day"),
       tick: hours
-        ? formatTime(at, "hour")
+        ? formatTime(at, at.getMinutes() ? "clock" : "hour")
         : today
           ? t("today")
           : read.view.range === "7d"

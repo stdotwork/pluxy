@@ -5,7 +5,7 @@ import type { UsageEvent } from "../kit/api/usageEvents";
 import { providersOf } from "../kit/pages/home.helpers";
 import { accountTiles, shownOf, unusedSoon } from "../kit/pages/homeAccounts";
 import { outProblems, toolProblems } from "../kit/pages/homeProblems";
-import { daysAt, flowsQuery, surgeOf, trendOf, trendQuery } from "../kit/pages/homeToday";
+import { daysAt, homeQueries, surgeOf, trendOf } from "../kit/pages/homeToday";
 import type { Windows } from "../kit/parts/hooks";
 
 const HOUR = 3_600_000;
@@ -70,43 +70,68 @@ describe("today against yesterday", () => {
     total_tokens: 0,
   });
 
-  test("a day starts at the first whole bucket at or after local midnight", () => {
-    expect(new URLSearchParams(flowsQuery(NOW)).get("since")).toBe("2026-12-09T13:00:00Z");
-    expect(new URLSearchParams(trendQuery(NOW)).get("since")).toBe("2026-12-08T13:00:00Z");
+  test("the two reads meet at midnight even when it falls inside a UTC hour", () => {
+    const now = new Date(NOW);
+    expect(new URLSearchParams(homeQueries(now).today).get("since")).toBe("2026-12-09T13:00:00Z");
+    expect(new URLSearchParams(homeQueries(now).yesterday).get("since")).toBe("2026-12-08T13:00:00Z");
     process.env.TZ = "Asia/Kolkata";
-    expect(new URLSearchParams(flowsQuery(NOW)).get("since")).toBe("2026-12-09T19:00:00Z");
-    expect(new URLSearchParams(trendQuery(NOW)).get("since")).toBe("2026-12-08T19:00:00Z");
-    const first = Date.parse("2026-12-09T19:00:00Z");
-    expect(trendOf([bucket(first - HOUR, 1), bucket(first, 3)], "requests", NOW).sum).toBe(3);
-    process.env.TZ = "Australia/Sydney";
+    try {
+      const at = new Date(2026, 11, 10, 0, 15);
+      const q = homeQueries(at);
+      const before = new URLSearchParams(q.yesterday);
+      expect(new URLSearchParams(q.today).get("since")).toBe("2026-12-09T18:30:00Z");
+      expect(before.get("since")).toBe("2026-12-08T18:30:00Z");
+      expect(before.get("until")).toBe("2026-12-09T18:30:00Z");
+      const first = Date.parse("2026-12-09T18:00:00Z");
+      const trend = trendOf(
+        [bucket(first, 1)],
+        [bucket(first - 24 * HOUR, 4), bucket(first, 2)],
+        "requests",
+        daysAt(at),
+      );
+      expect(trend.today).toEqual([1]);
+      expect(trend.before.at(-1)).toBe(2);
+      expect(trend.byNow).toBe(2);
+      expect(trend.beforeSum).toBe(6);
+    } finally {
+      process.env.TZ = "Australia/Sydney";
+    }
   });
 
   test("yesterday counts up to the same time of day, its last hour in part", () => {
-    const { today, before } = daysAt(NOW);
+    const days = daysAt(new Date(NOW));
+    const today = new Date(2026, 11, 10).getTime();
+    const before = new Date(2026, 11, 9).getTime();
     const trend = trendOf(
-      [
-        bucket(before, 4),
-        bucket(before + 14 * HOUR, 10),
-        bucket(before + 20 * HOUR, 100),
-        bucket(today + 2 * HOUR, 7),
-      ],
+      [bucket(today + 2 * HOUR, 7)],
+      [bucket(before, 4), bucket(before + 14 * HOUR, 10), bucket(before + 20 * HOUR, 100)],
       "requests",
-      NOW,
+      days,
     );
     expect([trend.sum, trend.byNow, trend.beforeSum]).toEqual([7, 9, 114]);
     expect([trend.today.length, trend.before.length]).toEqual([15, 24]);
   });
 
   test("a tool that sends far more than by now yesterday is named, a small or steady one is not", () => {
-    const { today, before } = daysAt(NOW);
-    const split = (name: string, then: number, now: number) => ({
+    const days = daysAt(new Date(NOW));
+    const split = (name: string, day: number, count: number) => ({
       name,
-      series: [bucket(before, then), bucket(today, now)],
+      series: [bucket(new Date(2026, 11, day).getTime(), count)],
     });
-    expect(surgeOf([split("steady", 100, 120), split("small", 1, 9), split("new", 0, 400)], NOW)).toBe(
-      undefined,
-    );
-    expect(surgeOf([split("steady", 500, 520), split("runaway", 40, 250)], NOW)).toMatchObject({
+    expect(
+      surgeOf(
+        [split("steady", 10, 120), split("small", 10, 9), split("new", 10, 400)],
+        [split("small", 9, 1), split("steady", 9, 100)],
+        days,
+      ),
+    ).toBe(undefined);
+    expect(
+      surgeOf(
+        [split("steady", 10, 520), split("runaway", 10, 250)],
+        [split("runaway", 9, 40), split("steady", 9, 500)],
+        days,
+      ),
+    ).toMatchObject({
       key: "runaway",
       requests: 250,
       times: 6,

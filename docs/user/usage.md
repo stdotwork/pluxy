@@ -37,10 +37,15 @@ In the panel, **Usage** answers who used what, when and what it cost:
 - Select a day or part of its column to open Requests for the same time range.
 - Select a cell in **When you work** to open Requests for that hour of the week.
 
-The panel groups requests into whole UTC hours. Where those hours start partway through a local
-hour, it shows when daily totals start. For example, in Kolkata a day runs from 00:30 to 00:30
-the next day. A request at 00:15 counts toward the previous day. In **When you work**, selecting
-Saturday 00:30–01:30 opens that same interval each Saturday.
+**Today** on Overview, **Day** in Usage and **Today** in Requests start at local midnight.
+For example, in Kolkata a request at 00:15 appears in the first column, from 00:00 to 00:30.
+The last column runs from 23:30 to midnight. Older versions of core and days with only hourly
+totals can include a whole UTC hour at either end.
+
+The 7, 30 and 90 day charts group whole UTC hours. In Kolkata their days run from 00:30 to
+00:30 the next day, so that same request appears in the previous day's column. Select a column
+to see its time range in Requests. In **When you work**, selecting Saturday 00:30–01:30 opens
+that same interval each Saturday.
 
 When the clocks change, a cell can include hours with different local start times. On Lord Howe
 Island, for example, the first Friday cell covers 00:30–01:30 in winter and 00:00–01:00 in summer.

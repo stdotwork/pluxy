@@ -7,18 +7,15 @@ import { keyName, tryAgainWord } from "../parts";
 import { money } from "../parts/cost";
 import { usePrivacy } from "../privacy";
 import { strings } from "../strings";
-import { formatTime, hourRange } from "../time";
+import { formatTime } from "../time";
 import { Button } from "../ui";
 import { type Filters, requestsHref, shortCount } from "./activity";
 import type { Read } from "./home.helpers";
-import { daysAt, type Measure, surgeOf, type Trend, trendOf } from "./homeToday";
-import { yesterdayCosts } from "./usageView";
+import { daysAt, surgeOf, type Trend, trendOf } from "./homeToday";
+import { hourEnd, hourName, type Measure, yesterdayCosts } from "./usageView";
 
 const t = strings("home.today", {
   title: "Today",
-  from: "Today from {time}",
-  starts: "Hourly totals start at {time}.",
-  sinceMidnight: "See requests since midnight",
   costs: "Tokens and costs",
   usage: "Usage",
   yesterdaySpend: "Yesterday’s costs",
@@ -53,12 +50,8 @@ const t = strings("home.today", {
   see: "See them",
 });
 
-const priceValue = ({ sum }: Trend, missing?: number) =>
-  sum > 0
-    ? t("about", { amount: money(sum) })
-    : missing === undefined || missing > 0
-      ? t("notKnown")
-      : money(0);
+const priceValue = ({ sum }: Trend, missing: number) =>
+  sum > 0 ? t("about", { amount: money(sum) }) : missing > 0 ? t("notKnown") : money(0);
 
 function againstYesterday({ sum, byNow }: Trend): string | undefined {
   if (sum === 0 && byNow === 0) return undefined;
@@ -104,19 +97,18 @@ function Figure(props: FigureProps) {
   );
 }
 
-function Hours({ requests, failed, now }: { requests: Trend; failed: Trend; now: number }) {
-  const { today } = daysAt(now);
-  const columns = requests.today.map((total, i) => {
-    const start = today + i * 3_600_000;
+function Hours({ requests, failed, starts }: { requests: Trend; failed: Trend; starts: Date[] }) {
+  const columns = starts.map((start, i) => {
+    const total = requests.today[i] ?? 0;
     const bad = failed.today[i] ?? 0;
-    const since = new Date(start).toISOString();
+    const since = start.toISOString();
     return {
       key: since,
-      name: hourRange(start),
-      tick: formatTime(start, new Date(start).getMinutes() ? "clock" : "hour"),
+      name: hourName(start),
+      tick: formatTime(start, start.getMinutes() ? "clock" : "hour"),
       values: [total - bad, bad],
       before: requests.beforeSum > 0 ? requests.before[i] : undefined,
-      href: total ? requestsHref({ since, until: new Date(start + 3_600_000).toISOString() }) : undefined,
+      href: total ? requestsHref({ since, until: hourEnd(start).toISOString() }) : undefined,
     };
   });
   return (
@@ -137,7 +129,7 @@ function Hours({ requests, failed, now }: { requests: Trend; failed: Trend; now:
 
 export function HomeFigures(props: {
   usage: Read<UsageSummary>;
-  today?: UsageSummary;
+  yesterday?: UsageSummary;
   keys?: ClientKey[];
   subscriptions: boolean;
   perUse: boolean;
@@ -162,29 +154,20 @@ export function HomeFigures(props: {
         {t("recordOff")} <a href="#/settings/logging">{t("recordOn")}</a>
       </p>
     );
-  const start = new Date(daysAt(now).today);
-  const time = formatTime(start, "clock");
-  if (now < start.getTime())
-    return (
-      <p class="home-card home-quiet" data-part="home-today">
-        {t("starts", { time })} <a href={requestsHref({ within: "today" })}>{t("sinceMidnight")}</a>
-      </p>
-    );
-  const shifted = start.getMinutes() !== 0;
-  const title = shifted ? t("from", { time }) : t("title");
-  const range: Partial<Filters> = shifted ? { since: start.toISOString() } : { within: "today" };
-  const of = (measure: Measure) => trendOf(summary.series, measure, now);
+  const days = daysAt(new Date(now));
+  const range: Partial<Filters> = { within: "today" };
+  const of = (measure: Measure) => trendOf(summary.series, props.yesterday?.series ?? [], measure, days);
   const requests = of("requests");
   const tokens = of("tokens");
   const perUse = of("perUse");
   const inPlan = of("inPlan");
   const failed = of("failed");
-  const unpricedPlan = props.today?.unpriced_subscription_requests ?? 0;
-  const unpricedKeys = (props.today?.unpriced_requests ?? 0) - unpricedPlan;
+  const unpricedPlan = summary.unpriced_subscription_requests ?? 0;
+  const unpricedKeys = (summary.unpriced_requests ?? 0) - unpricedPlan;
   const change = (trend: Trend) => (requests.beforeSum > 0 ? againstYesterday(trend) : undefined);
   const priceNote = (trend: Trend, missing: number) =>
-    !props.today ? undefined : missing > 0 ? t("unpriced", { count: missing }) : change(trend);
-  const surge = surgeOf(summary.split ?? [], now);
+    missing > 0 ? t("unpriced", { count: missing }) : change(trend);
+  const surge = surgeOf(summary.split ?? [], props.yesterday?.split ?? [], days);
   const surging = surge && (keyName(surge.key, props.keys, surge.label, p.id) ?? t("aTool"));
   const costs = (
     <div class="ht-costs">
@@ -200,7 +183,7 @@ export function HomeFigures(props: {
         <Figure
           measure="perUse"
           name={t("perUse")}
-          value={priceValue(perUse, props.today && unpricedKeys)}
+          value={priceValue(perUse, unpricedKeys)}
           note={priceNote(perUse, unpricedKeys)}
           help={t("perUseHelp")}
           href="#/usage?range=day&show=perUse"
@@ -211,7 +194,7 @@ export function HomeFigures(props: {
         <Figure
           measure="inPlan"
           name={t("inPlan")}
-          value={priceValue(inPlan, props.today && unpricedPlan)}
+          value={priceValue(inPlan, unpricedPlan)}
           note={priceNote(inPlan, unpricedPlan)}
           help={t("inPlanHelp")}
           href="#/usage?range=day&show=inPlan"
@@ -221,9 +204,9 @@ export function HomeFigures(props: {
     </div>
   );
   return (
-    <section class="home-today" data-part="home-today" aria-label={title}>
+    <section class="home-today" data-part="home-today" aria-label={t("title")}>
       <header class="home-section-head">
-        <h2 class="home-section-title">{title}</h2>
+        <h2 class="home-section-title">{t("title")}</h2>
         <span class="home-section-links">
           {perUse.beforeSum > 0 && (
             <a class="home-section-link" href={yesterdayCosts(new Date(now))}>
@@ -273,7 +256,7 @@ export function HomeFigures(props: {
           />
         </div>
         {(requests.sum > 0 || requests.beforeSum > 0) && (
-          <Hours requests={requests} failed={failed} now={now} />
+          <Hours requests={requests} failed={failed} starts={days.today} />
         )}
         {phone ? (
           <details class="ht-more">

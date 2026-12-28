@@ -1,22 +1,25 @@
-import { flowsQuery, trendQuery } from "../kit/pages/homeToday";
+import { homeQueries } from "../kit/pages/homeToday";
 import { API, EARLY, type EarlyReplies, KEY } from "./places";
 
 const HOME = /^#?\/?(home)?$/;
 
-export const homeReads = (now: number): string[] => [
-  "/setup",
-  "/accounts",
-  "/status",
-  `/usage?${flowsQuery(now)}`,
-  `/usage?${trendQuery(now)}`,
-  "/usage/events?before=0&limit=40&since=7d",
-  "/client-keys",
-  "/devices",
-  "/settings",
-  "/link",
-  "/packages",
-  "/outages",
-];
+export function homeReads(now: number): string[] {
+  const { today, yesterday } = homeQueries(new Date(now));
+  return [
+    "/setup",
+    "/accounts",
+    "/status",
+    `/usage?${today}`,
+    `/usage?${yesterday}`,
+    "/usage/events?before=0&limit=40&since=7d",
+    "/client-keys",
+    "/devices",
+    "/settings",
+    "/link",
+    "/packages",
+    "/outages",
+  ];
+}
 
 export const everyPageReads = ["/setup", "/accounts", "/status", "/packages", "/link"];
 

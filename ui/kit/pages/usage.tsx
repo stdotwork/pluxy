@@ -8,7 +8,7 @@ import { Phases, timeTaken, useNaming } from "../parts";
 import { usePrivacy } from "../privacy";
 import { usePageRefresh, useSaidInHeader } from "../refresh";
 import { strings } from "../strings";
-import { dateText, daysFrom, formatTime, hourRange } from "../time";
+import { dateText, daysFrom, formatTime } from "../time";
 import { type Loaded, PageHead, useKit, useLoad, usePoll } from "../ui";
 import {
   dayFrom,
@@ -50,12 +50,12 @@ import { type UsageRead, useUsage } from "./usageRead";
 import {
   addressOf,
   amountOf,
-  ceilHour,
   chartOf,
   columnFilters,
   comparable,
   computerByKey,
   groupsOf,
+  hourName,
   MEASURES,
   type Measure,
   RANGES,
@@ -102,6 +102,8 @@ const t = strings("usage", {
   chartTitle: "{measure} by {by}",
   hour: "Hour",
   starts: "Daily totals start at {time} local time. Earlier requests count toward the previous day.",
+  edges:
+    "Days start at local midnight. Older cores and hourly totals can include requests from the previous or next day.",
   startsChange: "Daily totals start at {first} or {second} local time as the clocks change.",
   time: "Avg time",
   first: "Avg time to first word",
@@ -279,9 +281,9 @@ function UsageBody(props: {
       ...chart.series.map((s) => s.values[i] ?? 0),
       ...(chart.rest ? [chart.rest.values[i] ?? 0] : []),
     ];
-    const ahead = ceilHour(at).getTime() > now;
+    const ahead = at.getTime() > now;
     const word =
-      span.unit === "hour" ? hourRange(at) : daysFrom(at, now) === 0 ? t("today") : formatTime(at, "day");
+      span.unit === "hour" ? hourName(at) : daysFrom(at, now) === 0 ? t("today") : formatTime(at, "day");
     const tick =
       span.unit === "hour"
         ? formatTime(at, at.getMinutes() ? "clock" : "hour")
@@ -444,7 +446,11 @@ function UsageFilters(props: {
       {view.range === "day" && <DayStepper view={view} onView={onView} />}
       {first && (
         <span class="usage-quiet">
-          {second ? t("startsChange", { first, second }) : t("starts", { time: first })}
+          {view.range === "day"
+            ? t("edges")
+            : second
+              ? t("startsChange", { first, second })
+              : t("starts", { time: first })}
         </span>
       )}
       {picked.map((by) => {

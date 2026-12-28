@@ -2,8 +2,8 @@ import { expect, test } from "bun:test";
 import type { ActiveRequest } from "../kit/api";
 import { coreFilters, filtersOf, NO_FILTERS, queryOf, SLOW_MS } from "../kit/pages/activity";
 import { runningState } from "../kit/pages/requestLines";
-import { chartView, columnWindow, firstShown } from "../kit/pages/requestsChart";
-import { spanOf } from "../kit/pages/usageView";
+import { chartView, firstShown } from "../kit/pages/requestsChart";
+import { columnWindow, spanOf } from "../kit/pages/usageView";
 
 const NOW = new Date(2026, 11, 26, 15, 30);
 const at = (seconds: number) => new Date(NOW.getTime() - seconds * 1_000).toISOString();
