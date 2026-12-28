@@ -2,7 +2,7 @@ import { type HeatAxis, Heatmap } from "../charts";
 import { exactMoney, money } from "../parts/cost";
 import { strings } from "../strings";
 import { formatTime, hourRange } from "../time";
-import { type Picked, requestsHref, type WeekHour, weekOffsets } from "./activity";
+import { bucketHourName, type Picked, requestsHref, type WeekHour, weekOffsets } from "./activity";
 import { changeWord, figure, KindMark, kindName, measureName, type NameOf } from "./usageNames";
 import type { UsageRead } from "./usageRead";
 import { type Measure, moversOf, paidBy, spanFilters, WEEKDAYS, weekOf, yesterdayCosts } from "./usageView";
@@ -31,6 +31,8 @@ const t = strings("usage.cards", {
     "Cells open one hour starting {time} minutes past the hour. Counts can differ for unsaved requests or missing details.",
   mixedHours:
     "The clocks changed during this period. Select a cell for the exact local hour in Requests. Counts may differ.",
+  bucketHours:
+    "The clocks changed during this period. Select a cell to see the requests counted in it. Counts can differ for unsaved requests or missing details.",
   weekHour: "Hour",
 });
 
@@ -189,22 +191,48 @@ const dayAt = (weekday: number, hour = 0, minutes = 0) => new Date(2026, 1, 1 + 
 function clockHour(weekday: number, hour: number, offset?: number): WeekHour {
   if (!offset) return { weekday, hour };
   const start = new Date(Date.UTC(2026, 1, 1 + weekday, hour + Math.ceil(offset / 60)));
-  return { weekday: start.getUTCDay(), hour: start.getUTCHours(), utc: true };
+  return { weekday: start.getUTCDay(), hour: start.getUTCHours(), basis: "utc" };
+}
+
+function weekHours(read: UsageRead): {
+  note?: string;
+  name: (hour: number) => string;
+  at: (weekday: number, hour: number) => WeekHour;
+} {
+  const offsets = weekOffsets(read.span.since.getTime(), read.span.asOf.getTime());
+  const shifted = offsets.some((offset) => offset % 60 !== 0);
+  if (shifted && offsets.length > 1) {
+    if (read.now.clock_basis === "utc_hour") {
+      return {
+        note: t("bucketHours"),
+        name: (hour) => bucketHourName(hour, offsets),
+        at: (weekday, hour) => ({ weekday, hour, basis: "bucket" }),
+      };
+    }
+    return {
+      note: t("mixedHours"),
+      name: (hour) => t("approximate", { hours: hourRange(dayAt(0, hour)) }),
+      at: (weekday, hour) => ({ weekday, hour }),
+    };
+  }
+  const minutes = read.span.since.getMinutes();
+  return {
+    note: shifted ? t("shiftedHours", { time: minutes }) : undefined,
+    name: (hour) => hourRange(dayAt(0, hour, minutes)),
+    at: (weekday, hour) => clockHour(weekday, hour, shifted ? offsets[0] : undefined),
+  };
 }
 
 export function UsageWeek({ read }: { read: UsageRead }) {
   const { measure } = read.view;
-  const offsets = weekOffsets(read.span.since.getTime(), read.span.asOf.getTime());
-  const shifted = offsets.some((offset) => offset % 60 !== 0);
-  const mixed = shifted && offsets.length > 1;
-  const minutes = read.span.since.getMinutes();
+  const hours = weekHours(read);
   const rows: HeatAxis[] = WEEKDAYS.map((day) => ({
     key: String(day),
     name: formatTime(dayAt(day), "weekday"),
   }));
   const columns: HeatAxis[] = Array.from({ length: 24 }, (_, hour) => ({
     key: String(hour),
-    name: mixed ? t("approximate", { hours: hourRange(dayAt(0, hour)) }) : hourRange(dayAt(0, hour, minutes)),
+    name: hours.name(hour),
     tick: hour % 3 === 0 ? formatTime(dayAt(0, hour), "hour") : undefined,
   }));
   return (
@@ -213,7 +241,7 @@ export function UsageWeek({ read }: { read: UsageRead }) {
         <h2 id="usage-week-title">{t("week")}</h2>
         <p>{t("weekAbout", { measure: measureName(measure) })}</p>
       </header>
-      {shifted && <p class="usage-quiet">{mixed ? t("mixedHours") : t("shiftedHours", { time: minutes })}</p>}
+      {hours.note && <p class="usage-quiet">{hours.note}</p>}
       <Heatmap
         label={measureName(measure)}
         corner={t("weekHour")}
@@ -224,7 +252,7 @@ export function UsageWeek({ read }: { read: UsageRead }) {
         hrefOf={(row, column) =>
           requestsHref({
             ...spanFilters(read.view, read.span),
-            at: clockHour(WEEKDAYS[row] ?? 0, column, shifted && !mixed ? offsets[0] : undefined),
+            at: hours.at(WEEKDAYS[row] ?? 0, column),
           })
         }
       />

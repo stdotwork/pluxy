@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -170,6 +171,55 @@ func TestManageUsageRangesByKeyAndBefore(t *testing.T) {
 	code, raw = callUsageMgmt(t, c, fmt.Sprintf("/usage/events?before=%d&limit=2", page1.Next), &page2)
 	if code != http.StatusOK || len(page2.Events) != 2 || !page2.More || page2.Events[0].Model != "today-0" || page2.Events[1].Model != "m-beta" {
 		t.Fatalf("GET /usage/events?before=%d&limit=2: code=%d page=%+v body=%s", page1.Next, code, page2, raw)
+	}
+}
+
+func TestUsageClockOpensTheRequestsCountedInAnHour(t *testing.T) {
+	day := time.Now().UTC().Truncate(24*time.Hour).AddDate(0, 0, -5)
+	c := startTestCoreWithUsage(t, func(dir string) {
+		writeRawUsageDay(t, dir, day, []usage.Event{
+			{Seq: 1, ID: "previous", Timestamp: day.Add(19*time.Hour - time.Minute)},
+			{Seq: 2, ID: "start", Timestamp: day.Add(19 * time.Hour)},
+			{Seq: 3, ID: "end", Timestamp: day.Add(20*time.Hour - time.Nanosecond)},
+			{Seq: 4, ID: "next", Timestamp: day.Add(20 * time.Hour)},
+		})
+	})
+	var summary management.UsageReply
+	code, raw := callUsageMgmt(t, c, "/usage?clock=true&zone=Asia/Kathmandu&since=7d&bucket=24h", &summary)
+	weekday := int(day.AddDate(0, 0, 1).Weekday())
+	if code != http.StatusOK || summary.ClockBasis != "utc_hour" || !slices.Contains(summary.Clock, usage.ClockHour{Weekday: weekday, Hour: 0, Requests: 2}) {
+		t.Fatalf("midnight in Kathmandu: %d %s", code, raw)
+	}
+	path := fmt.Sprintf("/usage/events?zone=Asia/Kathmandu&weekday=%d&hour=0&limit=1", weekday)
+	for _, bad := range []string{"/usage/events?hour_basis=utc_hour", path + "&hour_basis=invalid"} {
+		if code, _ := callUsageMgmt(t, c, bad, nil); code != http.StatusBadRequest {
+			t.Errorf("%s: status %d, want 400", bad, code)
+		}
+	}
+	for _, tc := range []struct {
+		query string
+		want  []string
+	}{
+		{"", []string{"start", "previous"}},
+		{"&hour_basis=utc_hour", []string{"end", "start"}},
+	} {
+		var ids []string
+		var before uint64
+		for range len(tc.want) + 1 {
+			var page management.UsageEventsReply
+			code, raw = callUsageMgmt(t, c, fmt.Sprintf("%s%s&before=%d", path, tc.query, before), &page)
+			if code != http.StatusOK || len(page.Events) != 1 {
+				t.Fatalf("page before %d: %d %s", before, code, raw)
+			}
+			ids = append(ids, page.Events[0].ID)
+			if !page.More {
+				break
+			}
+			before = page.Next
+		}
+		if !slices.Equal(ids, tc.want) {
+			t.Errorf("%s opened %v, want %v", path+tc.query, ids, tc.want)
+		}
 	}
 }
 

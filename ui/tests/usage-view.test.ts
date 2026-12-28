@@ -342,7 +342,47 @@ test("shifted clock cells link to the UTC hour counted, even across a week bound
   }
 });
 
-test("the clock falls back to local hours across offset changes even when both start at :30", () => {
+test("a clock link selects the UTC hours starting in the cell on both sides of a clock change", () => {
+  for (const [zone, first, second, label] of [
+    ["Australia/Lord_Howe", "2026-10-01T14:00Z", "2026-10-08T13:00Z", "12:00 AM or 12:30 AM"],
+    ["America/St_Johns", "2026-10-30T03:00Z", "2026-11-06T04:00Z", "12:30 AM"],
+    ["Australia/Melbourne", "2026-10-01T14:00Z", "2026-10-08T13:00Z", "12:00 – 1:00 AM"],
+    ["Europe/London", "2026-10-01T23:00Z", "2026-10-30T00:00Z", "12:00 – 1:00 AM"],
+  ] as const) {
+    inZone(zone);
+    const v = view("range=90d&show=failed&key=k1");
+    const now = new Date(2026, 11, 20, 12);
+    const span = spanOf(v, now);
+    const data = summary({ clock_basis: "utc_hour", clock: [{ ...hourOf(5, 0, 7), failure_count: 4 }] });
+    const html = renderToString(h(UsageWeek, { read: { key: "week", view: v, span, now: data } }));
+    const href = html.match(/data-href="([^"]+)"/)?.[1]?.replaceAll("&amp;", "&");
+    const query = href?.split("?")[1] ?? "";
+    const filters = filtersOf(new URLSearchParams(query));
+    expect(queryOf(filters)).toBe(query);
+    const selected = coreFilters(filters);
+    expect(selected).toMatchObject({ weekday: "5", hour: "0", failed: "true", key_id: "k1" });
+    for (const start of [first, second]) {
+      for (const delta of [-1, 0, 3599999, 3600000]) {
+        const timestamp = new Date(Date.parse(start) + delta).toISOString();
+        const e: UsageEvent = {
+          seq: 1,
+          model: "m",
+          timestamp,
+          failed: true,
+          key_id: "k1",
+          latency_ms: 100,
+          tokens: {},
+        };
+        expect(matchesFilters(e, selected)).toBe(delta >= 0 && delta < 3600000);
+      }
+    }
+    expect(html).toContain(`${label}: 4`);
+    expect(html).not.toContain("About");
+    expect(windowName(filters, now.getTime())).toContain(label);
+  }
+});
+
+test("an older core falls back to local hours across offset changes even when both start at :30", () => {
   for (const zone of ["America/St_Johns", "Australia/Lord_Howe"]) {
     inZone(zone);
     const v = view("range=90d");
