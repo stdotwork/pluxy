@@ -7,7 +7,6 @@ import (
 	"io"
 	"net"
 	"net/http"
-	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -18,13 +17,6 @@ import (
 )
 
 func toolChoiceEcho(minor int) {
-	socket := os.Getenv(protocol.EnvSocket)
-	ln, err := net.Listen("unix", socket)
-	if err != nil {
-		os.Exit(1)
-	}
-	fmt.Print(protocol.HandshakeLine(protocol.Version, socket))
-	exitWhenStdinCloses()
 	reply := func(conn net.Conn, req *llm.Request) {
 		raw, _ := json.Marshal(map[string]any{"tool_choice": req.Options.ToolChoice, "tools": req.Tools})
 		tr := &llm.Translation{From: llm.FormatOpenAIChat, To: llm.FormatOpenAIResponses,
@@ -33,35 +25,21 @@ func toolChoiceEcho(minor int) {
 			Response: &llm.ResponseInfo{ID: "r", Model: "m", Raw: raw, Translation: tr}}})
 		_ = protocol.WriteFrame(conn, protocol.Reply{Event: llm.Event{Type: llm.EventFinish, Finish: &llm.Finish{Reason: llm.FinishStop}}})
 	}
-	for {
-		conn, err := ln.Accept()
-		if err != nil {
-			os.Exit(0)
-		}
-		go func() {
-			defer conn.Close()
-			var call protocol.Call
-			if protocol.ReadFrame(conn, &call) != nil {
+	info := protocol.Info{ProtocolMinor: minor, Operations: []string{protocol.OpGenerate, protocol.OpSession}}
+	serveRawFake(info, func(conn net.Conn, call protocol.Call) {
+		switch call.Op {
+		case protocol.OpGenerate:
+			reply(conn, call.Request)
+		case protocol.OpSession:
+			_ = protocol.WriteFrame(conn, protocol.Reply{Event: llm.Event{Type: protocol.TypeSessionReady}})
+			var turn protocol.Call
+			if protocol.ReadFrame(conn, &turn) != nil {
 				return
 			}
-			switch call.Op {
-			case protocol.OpDescribe:
-				_ = protocol.WriteFrame(conn, protocol.Reply{Event: llm.Event{Type: protocol.TypeDescribeResult},
-					Info: &protocol.Info{ID: os.Getenv(protocol.EnvExtensionID), Version: "0.0.0", Protocol: protocol.Version, ProtocolMinor: minor,
-						Operations: []string{protocol.OpGenerate, protocol.OpSession}}})
-			case protocol.OpGenerate:
-				reply(conn, call.Request)
-			case protocol.OpSession:
-				_ = protocol.WriteFrame(conn, protocol.Reply{Event: llm.Event{Type: protocol.TypeSessionReady}})
-				var turn protocol.Call
-				if protocol.ReadFrame(conn, &turn) != nil {
-					return
-				}
-				reply(conn, turn.Request)
-				_, _ = io.Copy(io.Discard, conn)
-			}
-		}()
-	}
+			reply(conn, turn.Request)
+			_, _ = io.Copy(io.Discard, conn)
+		}
+	})
 }
 
 func allowedChoice(policy string) llm.Request {

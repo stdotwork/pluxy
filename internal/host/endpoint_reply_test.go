@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"net"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -16,41 +15,20 @@ import (
 )
 
 func endpointReplyFake(minor int) {
-	socket := os.Getenv(protocol.EnvSocket)
-	ln, err := net.Listen("unix", socket)
-	if err != nil {
-		os.Exit(1)
-	}
-	fmt.Print(protocol.HandshakeLine(protocol.Version, socket))
-	exitWhenStdinCloses()
-	for {
-		conn, err := ln.Accept()
-		if err != nil {
-			os.Exit(0)
+	info := protocol.Info{ProtocolMinor: minor, Operations: []string{protocol.OpGenerate, protocol.OpEndpoint}}
+	serveRawFake(info, func(conn net.Conn, call protocol.Call) {
+		if call.Op != protocol.OpEndpoint {
+			return
 		}
-		go func() {
-			defer conn.Close()
-			var call protocol.Call
-			if protocol.ReadFrame(conn, &call) != nil {
-				return
-			}
-			switch call.Op {
-			case protocol.OpDescribe:
-				_ = protocol.WriteFrame(conn, protocol.Reply{Event: llm.Event{Type: protocol.TypeDescribeResult},
-					Info: &protocol.Info{ID: os.Getenv(protocol.EnvExtensionID), Version: "0.0.0", Protocol: protocol.Version, ProtocolMinor: minor,
-						Operations: []string{protocol.OpGenerate, protocol.OpEndpoint}}})
-			case protocol.OpEndpoint:
-				raw := `{"content_type":"video/mp4","status":202,"headers":{"content-disposition":"attachment"}}`
-				if call.Request.Model == "bad" {
-					raw = `{"content_type":"video/mp4","status":"202"}`
-				}
-				_ = protocol.WriteFrame(conn, protocol.Reply{Event: llm.Event{Type: llm.EventResponseStart,
-					Response: &llm.ResponseInfo{Format: llm.FormatOpenAIREST, Raw: json.RawMessage(raw)}}})
-				_ = protocol.WriteFrame(conn, protocol.Reply{Event: llm.Event{Type: llm.EventNative, Raw: json.RawMessage(`"mp4"`)}})
-				_ = protocol.WriteFrame(conn, protocol.Reply{Event: llm.Event{Type: llm.EventFinish, Finish: &llm.Finish{Reason: llm.FinishStop}}})
-			}
-		}()
-	}
+		raw := `{"content_type":"video/mp4","status":202,"headers":{"content-disposition":"attachment"}}`
+		if call.Request.Model == "bad" {
+			raw = `{"content_type":"video/mp4","status":"202"}`
+		}
+		_ = protocol.WriteFrame(conn, protocol.Reply{Event: llm.Event{Type: llm.EventResponseStart,
+			Response: &llm.ResponseInfo{Format: llm.FormatOpenAIREST, Raw: json.RawMessage(raw)}}})
+		_ = protocol.WriteFrame(conn, protocol.Reply{Event: llm.Event{Type: llm.EventNative, Raw: json.RawMessage(`"mp4"`)}})
+		_ = protocol.WriteFrame(conn, protocol.Reply{Event: llm.Event{Type: llm.EventFinish, Finish: &llm.Finish{Reason: llm.FinishStop}}})
+	})
 }
 
 func endpointReplyStart(t *testing.T, minor int, model string) llm.Event {

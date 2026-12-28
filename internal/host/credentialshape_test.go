@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"net"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -23,41 +22,20 @@ const (
 var declaredShape = &protocol.CredentialShape{Public: []string{"environment"}, KeyPrefixes: []string{"sk-proj-"}}
 
 func credentialShapeFake(minor int) {
-	socket := os.Getenv(protocol.EnvSocket)
-	ln, err := net.Listen("unix", socket)
-	if err != nil {
-		os.Exit(1)
-	}
-	fmt.Print(protocol.HandshakeLine(protocol.Version, socket))
-	exitWhenStdinCloses()
-	for {
-		conn, err := ln.Accept()
-		if err != nil {
-			os.Exit(0)
+	info := protocol.Info{ProtocolMinor: minor, Operations: []string{protocol.OpGenerate}, Credential: declaredShape}
+	serveRawFake(info, func(conn net.Conn, call protocol.Call) {
+		if call.Op != protocol.OpGenerate {
+			return
 		}
-		go func() {
-			defer conn.Close()
-			var call protocol.Call
-			if protocol.ReadFrame(conn, &call) != nil {
-				return
-			}
-			switch call.Op {
-			case protocol.OpDescribe:
-				_ = protocol.WriteFrame(conn, protocol.Reply{Event: llm.Event{Type: protocol.TypeDescribeResult},
-					Info: &protocol.Info{ID: os.Getenv(protocol.EnvExtensionID), Version: "0.0.0", Protocol: protocol.Version, ProtocolMinor: minor,
-						Operations: []string{protocol.OpGenerate}, Credential: declaredShape}})
-			case protocol.OpGenerate:
-				c := call.Account.Credential
-				var data struct {
-					Environment string `json:"environment"`
-					IDToken     string `json:"id_token"`
-				}
-				_ = json.Unmarshal(c.Data, &data)
-				msg := fmt.Sprintf("refused in %s for project; id %s; key %s", data.Environment, data.IDToken, c.APIKey[:20])
-				_ = protocol.WriteFrame(conn, protocol.Reply{Event: llm.Event{Type: llm.EventError, Error: &llm.Error{Code: llm.CodeUpstream, Message: msg}}})
-			}
-		}()
-	}
+		c := call.Account.Credential
+		var data struct {
+			Environment string `json:"environment"`
+			IDToken     string `json:"id_token"`
+		}
+		_ = json.Unmarshal(c.Data, &data)
+		msg := fmt.Sprintf("refused in %s for project; id %s; key %s", data.Environment, data.IDToken, c.APIKey[:20])
+		_ = protocol.WriteFrame(conn, protocol.Reply{Event: llm.Event{Type: llm.EventError, Error: &llm.Error{Code: llm.CodeUpstream, Message: msg}}})
+	})
 }
 
 func TestCoreKeepsWhatTheExtensionDeclaresPublic(t *testing.T) {

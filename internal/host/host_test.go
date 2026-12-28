@@ -47,6 +47,37 @@ func exitWhenStdinCloses() {
 	}()
 }
 
+func serveRawFake(info protocol.Info, handle func(net.Conn, protocol.Call)) {
+	socket := os.Getenv(protocol.EnvSocket)
+	ln, err := net.Listen("unix", socket)
+	if err != nil {
+		os.Exit(1)
+	}
+	fmt.Print(protocol.HandshakeLine(protocol.Version, socket))
+	exitWhenStdinCloses()
+	info.ID = os.Getenv(protocol.EnvExtensionID)
+	info.Version = "0.0.0"
+	info.Protocol = protocol.Version
+	for {
+		conn, err := ln.Accept()
+		if err != nil {
+			os.Exit(0)
+		}
+		go func() {
+			defer conn.Close()
+			var call protocol.Call
+			if protocol.ReadFrame(conn, &call) != nil {
+				return
+			}
+			if call.Op == protocol.OpDescribe {
+				_ = protocol.WriteFrame(conn, protocol.Reply{Event: llm.Event{Type: protocol.TypeDescribeResult}, Info: &info})
+				return
+			}
+			handle(conn, call)
+		}()
+	}
+}
+
 func fakeExtension(mode string) {
 	if m, ok := strings.CutPrefix(mode, "raw-parts-"); ok {
 		minor, _ := strconv.Atoi(m)
