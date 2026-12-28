@@ -169,10 +169,11 @@ func compact(ctx context.Context, call sdk.Call, out compactionOut) error {
 	for _, k := range []string{"tools", "tool_choice", "max_output_tokens", "temperature", "top_p", "top_k"} {
 		v := m[k]
 		delete(m, k)
-		if v == nil || inputObject[k] == nil {
+		raw := inputObject[k]
+		if v == nil || len(raw) == 0 || bytes.Equal(raw, []byte("null")) {
 			continue
 		}
-		if list, ok := v.([]any); ok && len(list) == 0 {
+		if raw[0] == '[' && len(bytes.TrimSpace(raw[1:len(raw)-1])) == 0 {
 			continue
 		}
 		tr.Losses = llm.AddLoss(tr.Losses, llm.Loss{Kind: llm.LossDropped, Path: k, Detail: "not sent to xAI for compaction"})

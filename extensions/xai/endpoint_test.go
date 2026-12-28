@@ -102,16 +102,21 @@ func TestCompactEndpoint(t *testing.T) {
 func TestCompactRejectsDroppedControls(t *testing.T) {
 	r := newLiteRun(t)
 	account := protocol.Account{ID: "xai", Settings: r.srv.Settings(), Credential: &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: r.key}}
+	const history = `{"type":"additional_tools","role":"developer","tools":[{"type":"function","name":"history","parameters":{"type":"object"}}]},`
 	for _, tc := range []struct {
-		name, fields string
-		want         []string
+		name, prefix, fields string
+		want                 []string
 	}{
-		{"explicit controls", `"tools":[{"type":"x_search"}],"max_output_tokens":100,"temperature":0`, []string{"tools", "max_output_tokens", "temperature"}},
-		{"combined with stop", `"stop":["END"],"top_p":0.9`, []string{"stop", "top_p"}},
-		{"no choices", `"tools":[],"temperature":null,"stream":false`, nil},
+		{"explicit controls", "", `"tools":[{"type":"x_search"}],"max_output_tokens":100,"temperature":0`, []string{"tools", "max_output_tokens", "temperature"}},
+		{"combined with stop", "", `"stop":["END"],"top_p":0.9`, []string{"stop", "top_p"}},
+		{"no choices", "", `"tools":[],"temperature":null,"stream":false`, nil},
+		{"history with null tools", history, `"tools":null`, nil},
+		{"history with empty tools", history, `"tools":[ ]`, nil},
+		{"history with omitted tools", history, `"stream":false`, nil},
+		{"history with declared tools", history, `"tools":[{"type":"function","name":"declared"}]`, []string{"tools"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			body := `{"model":"grok-4.6","input":[{"role":"user","content":"hi"}],` + tc.fields + `}`
+			body := `{"model":"grok-4.6","input":[` + tc.prefix + `{"role":"user","content":"hi"}],` + tc.fields + `}`
 			req := llm.Request{Model: "grok-4.6", DropPolicy: llm.DropReject, Native: &llm.Native{Format: llm.FormatOpenAIResponsesCompact, Body: json.RawMessage(body)}}
 			before := len(r.srv.Requests())
 			s := r.ext.Endpoint(t.Context(), account, req)
@@ -119,7 +124,10 @@ func TestCompactRejectsDroppedControls(t *testing.T) {
 			ev := s.Next()
 			if tc.want == nil {
 				if ev.Type != llm.EventResponseStart || ev.Response == nil || ev.Response.Translation.Dropped() {
-					t.Fatalf("expected a lossless reply, got %+v", ev)
+					t.Fatalf("expected a lossless reply, got %s, error = %#v", ev.Type, ev.Error)
+				}
+				if n := len(r.srv.Requests()) - before; n != 1 {
+					t.Errorf("%d requests reached the fake, want one", n)
 				}
 				return
 			}
