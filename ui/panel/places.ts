@@ -5,11 +5,13 @@ export const EARLY_LASTS_MS = 8_000;
 export const EARLY_SHARED_MS = 1_000;
 export const CATCH_UP_AFTER_MS = 1_500;
 
+export type PanelResponse = Pick<Response, "ok" | "status" | "headers" | "text">;
+
 export interface EarlyReplies {
   key: string;
   at: number;
   taken?: number;
-  replies: Map<string, Promise<Response>>;
+  replies: Map<string, Promise<PanelResponse>>;
 }
 
 const held = () => (globalThis as { [EARLY]?: EarlyReplies })[EARLY];
@@ -21,7 +23,7 @@ export function takeEarly(path: string, key: string | undefined, now = Date.now(
   if (!early || early.key !== key || now - early.at > EARLY_LASTS_MS) return undefined;
   early.taken ??= now;
   if (now - early.taken > EARLY_SHARED_MS) return undefined;
-  return early.replies.get(path)?.then((reply) => reply.clone());
+  return early.replies.get(path);
 }
 
 export function forgetEarly() {
