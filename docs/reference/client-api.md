@@ -50,7 +50,8 @@ If pluxy returns HTTP 413 because the body exceeds this limit, start a new chat 
 attachments. pluxy refuses the request before it appears in history. Look for the trace ID
 from `X-CPA-TRACE-ID` in **Requests** → **pluxy's log** or run `pluxy log show --problems`.
 If a provider returns 413 and the request appears in history, run `pluxy why <trace>`.
-For token counts, read the error in the client reply. Token counts stay out of history.
+For Anthropic’s `/v1/messages/count_tokens` and Gemini’s `:countTokens`, read the error in the
+client reply. These two routes stay out of history.
 
 ### Which accounts serve what
 
