@@ -95,12 +95,15 @@ func (c *Core) handleUsage(m *server.Management) {
 				writeUsageError(w, errors.New("day_basis=local requires zone, bucket=24h and since, without buckets"))
 				return
 			}
-			end := f.Until
-			if end.IsZero() {
-				end = time.Now()
+			last := f.Until.Add(-time.Nanosecond)
+			if f.Until.IsZero() {
+				last = time.Now()
 			}
-			y, m, d := f.Since.In(zone).Date()
-			if !end.After(f.Since) || end.After(time.Date(y, m, d+maxUsageBuckets, 0, 0, 0, 0, zone)) {
+			date := func(t time.Time) time.Time {
+				y, m, d := t.In(zone).Date()
+				return time.Date(y, m, d, 0, 0, 0, 0, time.UTC)
+			}
+			if last.Before(f.Since) || date(last).Sub(date(f.Since)) >= maxUsageBuckets*24*time.Hour {
 				writeUsageError(w, fmt.Errorf("day_basis=local requires a positive range of at most %d calendar days", maxUsageBuckets))
 				return
 			}

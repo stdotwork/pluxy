@@ -485,3 +485,15 @@ func TestUsageCalendarDays(t *testing.T) {
 		}
 	}
 }
+
+func TestUsageCalendarLimitWhenMidnightIsSkipped(t *testing.T) {
+	c := startTestCoreWithUsage(t, nil)
+	path := "/usage?day_basis=local&bucket=24h&zone=America/Santiago&since=2022-09-27T03:00:00Z&until=2026-09-06T04:00:00"
+	var local management.UsageReply
+	if code, _ := callUsageMgmt(t, c, path+"Z", &local); code != http.StatusOK || len(local.Series) != 1440 {
+		t.Errorf("1,440 local dates returned status %d and %d days", code, len(local.Series))
+	}
+	if code, _ := callUsageMgmt(t, c, path+".000000001Z", nil); code != http.StatusBadRequest {
+		t.Errorf("1,441 local dates returned status %d", code)
+	}
+}
