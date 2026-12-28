@@ -743,12 +743,16 @@ func TestDisableDuringRenewalKeepsRotatedToken(t *testing.T) {
 		}
 	}()
 	wait(t, p.started)
-	if _, err := m.SetDisabled("acct", true); err != nil {
+	paused, err := m.SetDisabled("acct", true)
+	if err != nil {
 		t.Fatal(err)
 	}
 	p.gate <- struct{}{}
 	wait(t, done)
 	rec, _ := store.Get("acct")
+	if rec.PauseVersion != paused.PauseVersion || rec.SignInID() != paused.SignInID() {
+		t.Error("renewal invalidated the pause")
+	}
 	if rec.Credential.RefreshToken != "refresh-1" || !rec.Disabled || rec.State != StateActive {
 		t.Fatalf("record: refresh %q disabled %v state %q; want refresh-1, disabled, active", rec.Credential.RefreshToken, rec.Disabled, rec.State)
 	}

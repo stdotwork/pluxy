@@ -129,6 +129,10 @@ func TestAccountSettingsRevisionRejectsAReplacementWithTheSameID(t *testing.T) {
 		if w.Code != http.StatusConflict || errorCodeOf(t, w) != "settings_changed" || r.account(id).SpendPaidUsage {
 			t.Errorf("consent for the previous %s: %d %s", id, w.Code, w.Body)
 		}
+		w = manageCall(t, r.core.Management(), http.MethodPatch, "/accounts/"+id, fmt.Sprintf(`{"pause_revision":%q,"disabled":true}`, first.PauseRevision))
+		if w.Code != http.StatusConflict || errorCodeOf(t, w) != "conflict" || r.account(id).Disabled {
+			t.Errorf("pause for the previous %s: %d %s", id, w.Code, w.Body)
+		}
 	}
 }
 

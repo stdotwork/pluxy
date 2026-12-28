@@ -67,15 +67,28 @@ test("Undo after Turn on turns off only what was off", async ({ page }) => {
   expect(await turnedOff()).toEqual(["claude-team"]);
 });
 
-test("Undo restores each pause as it stood at Turn on, except those that have ended", async ({ page }) => {
+test("Turn on leaves a newer pause in place when another client replaces the selected pause", async ({
+  page,
+}) => {
   await picking(page);
-  for (const name of ["Team seat", "Work", "Home", "Main"]) await pick(page, name).check();
+  await pick(page, "Team seat").check();
+  expect((await setDisabled("claude-team", false)).status).toBe(200);
+  expect((await setDisabled("claude-team", true)).status).toBe(200);
+  await action(page, "Turn on").click();
+  await expect(page.getByRole("alert")).toContainText("Team seat");
+  expect(await turnedOff()).toEqual(["claude-team"]);
+  await expect(undo(page)).toHaveCount(0);
+});
+
+test("Undo restores each pause as it stood at Turn on, except those that have ended", async ({ page }) => {
   const now = Date.now();
   const until = new Date(now + 3_600_000).toISOString().replace("Z", "123456Z");
   const pause = async (id: string, deadline: string) =>
     core.mgmt("PATCH", `/accounts/${id}`, { disabled: true, disabled_until: deadline });
   expect((await pause("work-max", until)).status).toBe(200);
   expect((await pause("home-max", new Date(now + 60_000).toISOString())).status).toBe(200);
+  await picking(page);
+  for (const name of ["Team seat", "Work", "Home", "Main"]) await pick(page, name).check();
   await action(page, "Turn on").click();
   await expect(notice(page, "Turned on 3 accounts")).toBeVisible();
   expect(await turnedOff()).toEqual([]);
@@ -116,6 +129,40 @@ test("an account someone else turned off before the action stays off after Undo"
   await undo(page).click();
   await expect(notice(page, "Turned 1 account back on")).toBeVisible();
   expect(await turnedOff()).toEqual(["claude-team", "work-max"]);
+});
+
+test("Undo skips a new indefinite pause, even when another client replaces it during Undo", async ({
+  page,
+}) => {
+  await picking(page);
+  for (const name of ["Work", "Home", "Main"]) await pick(page, name).check();
+  await action(page, "Turn off").click();
+  await expect(notice(page, "Turned off 3 accounts")).toBeVisible();
+
+  const replace = async (id: string) => {
+    expect((await setDisabled(id, false)).status).toBe(200);
+    expect((await setDisabled(id, true)).status).toBe(200);
+  };
+  await replace("work-max");
+  const path = "/accounts/codex-pro";
+  const priority = async () => (await core.mgmt<{ account: Account }>("GET", path)).body.account.priority;
+  const previous = await priority();
+  const next = (previous ?? 0) + 1;
+  expect((await core.mgmt("PATCH", path, { priority: next })).status).toBe(200);
+  await page.route("**/v0/management/accounts/home-max", async (route) => {
+    if (route.request().method() === "PATCH") await replace("home-max");
+    await route.continue();
+  });
+  const reply = page.waitForResponse(
+    (r) => r.url().endsWith("/accounts/home-max") && r.request().method() === "PATCH",
+  );
+  await undo(page).click();
+  expect((await reply).status()).toBe(409);
+  await expect(notices(page)).toContainText("Turned 1 account back on");
+  expect(await turnedOff()).toEqual(["claude-team", "home-max", "work-max"]);
+  await expect(notices(page)).toContainText("Skipped 2 accounts");
+  expect(await priority()).toBe(next);
+  expect((await core.mgmt("PATCH", path, { priority: previous ?? null })).status).toBe(200);
 });
 
 test("Undo after a partial failure covers what was turned off, and still works from another page", async ({

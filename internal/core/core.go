@@ -1407,10 +1407,12 @@ func (c *Core) accountsChanged() {
 	c.checkAccounts(s, inService(accounts))
 }
 
-func (c *Core) setConfigAccountOff(id string, off bool, until *time.Time) error {
-	err := c.off.set(id, off, until, c.reserved)
-	c.accountsChanged()
-	return err
+func (c *Core) setConfigAccountOff(id string, turn cred.Switch, check func(cred.Switch) error) (cred.Switch, error) {
+	saved, err := c.off.set(id, turn, c.reserved, check)
+	if !errors.Is(err, cred.ErrConflict) {
+		c.accountsChanged()
+	}
+	return saved, err
 }
 
 func (c *Core) reserved(id string) bool {

@@ -1,3 +1,4 @@
+import type { ComponentChildren } from "preact";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Icon, type IconName } from "../icons";
 import { type Placement, place } from "./popover";
@@ -20,6 +21,7 @@ export function MenuButton(props: {
   text?: string;
   busy?: boolean;
   title?: string;
+  note?: ComponentChildren;
 }) {
   const [open, setOpen] = useState(false);
   const [at, setAt] = useState<Placement | undefined>(undefined);
@@ -52,9 +54,13 @@ export function MenuButton(props: {
       setAt({ ...spot, left });
     };
     measure();
+    const resize =
+      props.note && typeof ResizeObserver === "function" ? new ResizeObserver(measure) : undefined;
+    if (list.current) resize?.observe(list.current);
     window.addEventListener("resize", measure);
     window.addEventListener("scroll", measure, true);
     return () => {
+      resize?.disconnect();
       window.removeEventListener("resize", measure);
       window.removeEventListener("scroll", measure, true);
     };
@@ -150,6 +156,7 @@ export function MenuButton(props: {
           style={at ? { top: `${at.top}px`, left: `${at.left}px` } : undefined}
           onKeyDown={onListKey}
         >
+          {props.note}
           {props.items.map((item) => (
             <button
               key={item.label}

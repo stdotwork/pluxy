@@ -42,7 +42,7 @@ import { accountIdentities, usePrivacy } from "../privacy";
 import { usePageRefresh } from "../refresh";
 import { rich, strings } from "../strings";
 import { BUSY_SHOWS_AFTER_MS, Button, Facts, Notice, PageHead, useKit, useLoad, usePoll, when } from "../ui";
-import { AccountComputers, ManagedOnHome } from "./accountComputers";
+import { AccountComputers, LastShared, ManagedOnHome } from "./accountComputers";
 import { Callout, kindIcon, kindLine, LimitList, useRun } from "./accountParts";
 import { AccountEdit, AccountSettings } from "./accountSettings";
 import { linesOf, orderWord, sectionsOf, signsInWith } from "./accounts.helpers";
@@ -317,6 +317,7 @@ function Loaded(props: {
   const reload = () => void props.again();
   const fix = useFix(props.again);
   const act = useRun(reload);
+  const turnOff = (until?: Date) => act.run(() => api.setDisabled(a.id, true, until, a.pause_revision));
   const [notice, setNotice] = useState<string>();
   const [renaming, setRenaming] = useState(false);
   const signingIn = props.part === "sign-in" && a.source === "login";
@@ -400,11 +401,12 @@ function Loaded(props: {
               </BaseButton>
               {on ? (
                 <TurnOffButton
+                  all={props.all}
                   account={a}
                   label={t("turnOff")}
                   text={t("turnOff")}
                   busy={act.busy}
-                  turnOff={(until) => act.run(() => api.setDisabled(a.id, true, until))}
+                  turnOff={turnOff}
                 />
               ) : null}
             </>
@@ -414,7 +416,7 @@ function Loaded(props: {
               label={t("turnOff")}
               text={t("turnOff")}
               busy={act.busy}
-              turnOff={(until) => act.run(() => api.setDisabled(a.id, true, until))}
+              turnOff={turnOff}
             />
           ) : undefined
         }
@@ -542,6 +544,7 @@ function Loaded(props: {
           })}
         />
         <More
+          all={props.all}
           account={a}
           name={props.name}
           ids={ids}
@@ -717,6 +720,7 @@ function MoveToHome(props: { account: Account; name: string; reload: () => void;
 }
 
 function More(props: {
+  all: readonly Account[];
   account: Account;
   name: string;
   ids: readonly string[];
@@ -799,6 +803,7 @@ function More(props: {
       {removing && (
         <ConfigDialog title={t("removeTitle", { name: props.name })} close={() => setRemoving(false)}>
           <p>{t("removeText")}</p>
+          <LastShared accounts={[a]} all={props.all} />
           {act.error && <Notice tone="danger">{p.text(act.error, props.ids)}</Notice>}
           <div class="actions">
             <Button

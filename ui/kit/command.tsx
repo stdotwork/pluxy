@@ -211,9 +211,11 @@ export function CommandMenu(props: CommandMenuProps) {
     }
     const named = accounts.data ? accountCommands(accounts.data.accounts, naming.of) : [];
     const switches = accounts.data
-      ? accountSwitches(accounts.data.accounts, naming.of, async (a, off, until) =>
-          problem(await api.setDisabled(a.id, off, until)),
-        )
+      ? accountSwitches(accounts.data.accounts, naming.of, async (a, off, until) => {
+          const reply = await api.setDisabled(a.id, off, until, a.pause_revision);
+          if (reply.status === 409) accounts.reload();
+          return problem(reply);
+        })
       : [];
     const extended = fromExtensions.data ? extensionCommands(fromExtensions.data.commands) : [];
     return [...out, ...actions, ...switches, ...named, ...extended];

@@ -103,8 +103,8 @@ type Management struct {
 	Check             func(id string) *AccountCheck
 	AccountTags       func(id, owner string) []string
 	ChangeTag         func(id, owner, tag string, add bool) error
-	TurnedOff         func(id string) (off bool, until *time.Time)
-	TurnOff           func(id string, off bool, until *time.Time) error
+	TurnedOff         func(id string) cred.Switch
+	TurnOff           func(id string, turn cred.Switch, check func(cred.Switch) error) (cred.Switch, error)
 	ConfigFileOnly    func() string
 	ConfigLock        sync.Locker
 	EditConfigAccount func(w http.ResponseWriter, read *Config, id string, fields map[string]json.RawMessage) *Config
@@ -469,6 +469,7 @@ func (m *Management) view(r cred.Record) AccountView {
 		Disabled: r.Disabled, DisabledUntil: r.OffUntil, Reason: r.Reason, Label: r.Label, Version: r.Version, SignIn: r.SignInID(), ExpiresAt: r.Credential.ExpiresAt,
 		Refreshable: m.creds.Refreshable(r), RenewalError: m.creds.LastRenewalError(r)}
 	v.SettingsRevision = m.storedRevision(r)
+	v.PauseRevision = m.storedPauseRevision(r)
 	if m.AccountTags != nil {
 		v.Tags = m.AccountTags(r.ID, r.Registration)
 	}
@@ -598,6 +599,14 @@ func (m *Management) check(id string) *AccountCheck {
 }
 
 func (m *Management) configView(cfg *Config, a route.Account) AccountView {
+	var pause cred.Switch
+	if m.TurnedOff != nil {
+		pause = m.TurnedOff(a.ID)
+	}
+	return m.configViewAt(cfg, a, pause)
+}
+
+func (m *Management) configViewAt(cfg *Config, a route.Account, pause cred.Switch) AccountView {
 	v := AccountView{ID: a.ID, Name: a.ID, Source: "config", Extension: a.Extension, State: cred.StateActive, SettingsRevision: m.configRevision(cfg, a)}
 	if a.Credential != nil {
 		v.Kind = a.Credential.Kind
@@ -605,11 +614,8 @@ func (m *Management) configView(cfg *Config, a route.Account) AccountView {
 			v.Kind = m.Shape(a.Extension).SignInToken(*a.Credential).Kind
 		}
 	}
-	var hold route.Hold
-	if m.TurnedOff != nil {
-		off, until := m.TurnedOff(a.ID)
-		v.Disabled, v.DisabledUntil, hold.Disabled, hold.OffUntil = off, until, off, until
-	}
+	v.Disabled, v.DisabledUntil = pause.Off, pause.Until
+	hold := route.Hold{Disabled: pause.Off, OffUntil: pause.Until}
 	if why, action := m.providerGap(a.Extension, false); action != "" {
 		hold.NoProvider, hold.Why, hold.Action = true, why, action
 	}
@@ -621,6 +627,7 @@ func (m *Management) configView(cfg *Config, a route.Account) AccountView {
 		v.Tags = m.AccountTags(a.ID, "config:"+a.Extension)
 	}
 	v.SettingsIdentity = m.configIdentity(cfg, a, v.Settings)
+	v.PauseRevision = m.settingsRevision("config pause", v.SettingsIdentity, pause)
 	v.EditInFile = m.configFileOnly()
 	v.Check = m.check(a.ID)
 	return v
@@ -1061,6 +1068,14 @@ func (m *Management) patch(w http.ResponseWriter, r *http.Request) {
 		m.patchTag(w, r, req)
 		return
 	}
+	var pauseRevision string
+	if raw, sent := req["pause_revision"]; sent {
+		delete(req, "pause_revision")
+		if json.Unmarshal(raw, &pauseRevision) != nil || pauseRevision == "" || req["disabled"] == nil || len(req) > 2 || len(req) == 2 && req["disabled_until"] == nil {
+			respond.Error(w, http.StatusBadRequest, "invalid_request", "send a pause_revision from /accounts with only disabled and optional disabled_until")
+			return
+		}
+	}
 	var revision string
 	if raw, sent := req["settings_revision"]; sent {
 		if json.Unmarshal(raw, &revision) != nil || revision == "" || req["disabled"] != nil || req["disabled_until"] != nil || req["only_here"] != nil {
@@ -1075,7 +1090,7 @@ func (m *Management) patch(w http.ResponseWriter, r *http.Request) {
 			writeCredError(w, errSettingsChanged)
 			return
 		}
-		m.patchConfigured(w, cfg, id, cfgAcct, req)
+		m.patchConfigured(w, cfg, id, cfgAcct, req, pauseRevision)
 		return
 	}
 	turn, err := readSwitch(req)
@@ -1220,7 +1235,7 @@ func (m *Management) patch(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	replaced, rec, err := m.editStoredAccount(id, revision, change, turn, label)
+	replaced, rec, err := m.editStoredAccount(id, revision, pauseRevision, change, turn, label)
 	if err != nil {
 		writeCredError(w, err)
 		return
@@ -1284,7 +1299,7 @@ func (m *Management) setOnlyHere(w http.ResponseWriter, id string, only bool, on
 	respond.JSON(w, http.StatusOK, management.AccountReply{Account: m.view(rec)})
 }
 
-func (m *Management) patchConfigured(w http.ResponseWriter, cfg *Config, id string, a route.Account, req map[string]json.RawMessage) {
+func (m *Management) patchConfigured(w http.ResponseWriter, cfg *Config, id string, a route.Account, req map[string]json.RawMessage, pauseRevision string) {
 	turn, err := readSwitch(req)
 	if err != nil {
 		respond.Error(w, http.StatusBadRequest, "invalid_request", err.Error())
@@ -1297,7 +1312,7 @@ func (m *Management) patchConfigured(w http.ResponseWriter, cfg *Config, id stri
 		respond.Error(w, http.StatusBadRequest, "invalid_request", "nothing to change: send disabled, settings or a routing field")
 		return
 	}
-	if turn != nil && turn.Off && m.TurnOff == nil {
+	if turn != nil && (turn.Off || pauseRevision != "") && m.TurnOff == nil {
 		m.stored(w, id)
 		return
 	}
@@ -1316,8 +1331,14 @@ func (m *Management) patchConfigured(w http.ResponseWriter, cfg *Config, id stri
 		respond.JSON(w, http.StatusOK, management.AccountReply{Account: m.configView(cfg, a)})
 		return
 	}
+	var saved cred.Switch
 	if m.TurnOff != nil {
-		if err := m.TurnOff(id, turn.Off, turn.Until); err != nil {
+		saved, err = m.turnConfigured(cfg, a, *turn, pauseRevision)
+		if errors.Is(err, cred.ErrConflict) {
+			writeCredError(w, err)
+			return
+		}
+		if err != nil {
 			respond.Error(w, http.StatusInternalServerError, "internal", fmt.Sprintf("account %q could not be changed: %v", id, err))
 			return
 		}
@@ -1325,7 +1346,7 @@ func (m *Management) patchConfigured(w http.ResponseWriter, cfg *Config, id stri
 	if !turn.Off && m.state != nil {
 		m.state.Unban(id)
 	}
-	respond.JSON(w, http.StatusOK, management.AccountReply{Account: m.configView(cfg, a)})
+	respond.JSON(w, http.StatusOK, management.AccountReply{Account: m.configViewAt(cfg, a, saved)})
 }
 
 func (m *Management) patchConfigFields(w http.ResponseWriter, cfg *Config, id string, a route.Account, req map[string]json.RawMessage) *Config {

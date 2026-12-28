@@ -12,6 +12,11 @@ import { ruleOf } from "./whoMayUse.helpers";
 
 const t = strings("accountComputers", {
   title: "Linked computers",
+  last: {
+    one: "1 computer has no other account from home.",
+    other: "{count} computers have no other account from home.",
+  },
+  delay: "Offline computers may keep access until they reconnect or it expires.",
   all: "All accounts",
   chosen: "Selected",
   none: "No accounts",
@@ -38,6 +43,29 @@ const t = strings("accountComputers", {
   home: "Managed on your home.",
   there: "Sign in again, edit or remove it there. You can turn it off or on here.",
 });
+
+export function LastShared({ accounts, all }: { accounts: readonly Account[]; all?: readonly Account[] }) {
+  const { api } = useKit();
+  const read = useLoad("devices", api.devices);
+  useCoreEvents([DEVICES_CHANGED, "account.changed"], read.reload);
+  const data = read.phase === "ready" ? read.data : undefined;
+  if (!data?.accounts || !data.devices) return null;
+  const ids = new Set(accounts.map((a) => a.id));
+  const rules = new Map(all?.map((a) => [a.id, ruleOf(a).kind]));
+  const affected = data.devices.filter((d) => {
+    let shared = data.accounts.filter((a) => a.lent && selectsAccount(d, a.id));
+    if (d.held_back?.accounts) {
+      if (shared.some((a) => !rules.has(a.id))) return false;
+      shared = shared.filter((a) => rules.get(a.id) === "every");
+    }
+    return shared.length && shared.every((a) => ids.has(a.id));
+  });
+  return affected.length ? (
+    <div role="status" class="last-shared">
+      {t("last", { count: affected.length })} {affected.some((d) => d.online === false) && t("delay")}
+    </div>
+  ) : null;
+}
 
 export function ManagedOnHome({ compact = false }: { compact?: boolean }) {
   const { api } = useKit();

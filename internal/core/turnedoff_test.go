@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stdotwork/pluxy/internal/cred"
 	"github.com/stdotwork/pluxy/internal/keptfile"
 	"github.com/stdotwork/pluxy/internal/server"
 	"github.com/stdotwork/pluxy/internal/testenv"
@@ -186,7 +187,7 @@ func TestTheTurnedOffFileDropsAnAccountTheConfigNoLongerHas(t *testing.T) {
 
 func TestTurningOffAnAccountTheConfigDoesNotHaveIsRefused(t *testing.T) {
 	off := newTurnedOff(t.TempDir())
-	if err := off.set("gone", true, nil, func(string) bool { return false }); err == nil || off.has("gone") {
+	if _, err := off.set("gone", cred.Switch{Off: true}, func(string) bool { return false }, nil); err == nil || off.has("gone") {
 		t.Fatalf("set(gone) = %v, has = %v, want an error and nothing turned off", err, off.has("gone"))
 	}
 }

@@ -6,6 +6,7 @@ import type { useQuotaRead, Windows } from "../parts/hooks";
 import { offChoices } from "../parts/turnOff";
 import { strings } from "../strings";
 import { fullTime, relativeTime } from "../time";
+import { LastShared } from "./accountComputers";
 import type { TestState } from "./accountTest";
 
 const t = strings("accounts.row", {
@@ -33,6 +34,7 @@ const t = strings("accounts.row", {
 });
 
 export interface RowActionSet {
+  all?: readonly Account[];
   quota?: Windows;
   readQuota?: ReturnType<typeof useQuotaRead>;
   test?: (a: Account) => unknown;
@@ -54,6 +56,7 @@ const offItems = (a: Account, actions: RowActionSet): MenuItem[] =>
   }));
 
 export function TurnOffButton(props: {
+  all?: readonly Account[];
   account: Account;
   label: string;
   text?: string;
@@ -64,6 +67,7 @@ export function TurnOffButton(props: {
   return (
     <MenuButton
       label={props.label}
+      note={props.account.source === "login" && <LastShared accounts={[props.account]} all={props.all} />}
       text={props.text}
       title={props.title}
       busy={props.busy}
@@ -161,6 +165,7 @@ export function PanelActions(props: { account: Account; name: string; actions: R
         </Button>
       ) : (
         <TurnOffButton
+          all={actions.all}
           account={a}
           label={t("turnOff", { name })}
           text={t("itemOff")}
@@ -183,6 +188,7 @@ export function RowActions(props: { account: Account; name: string; actions: Row
           <QuotaButton {...props} />
           <span class="al-turn-off">
             <TurnOffButton
+              all={actions.all}
               account={a}
               label={t("turnOff", { name })}
               title={t("turnOffTip")}
@@ -191,7 +197,11 @@ export function RowActions(props: { account: Account; name: string; actions: Row
           </span>
         </>
       )}
-      <MenuButton label={t("more", { name })} items={items} />
+      <MenuButton
+        label={t("more", { name })}
+        items={items}
+        note={!off && a.source === "login" && <LastShared accounts={[a]} all={actions.all} />}
+      />
     </span>
   );
 }

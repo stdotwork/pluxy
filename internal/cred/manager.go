@@ -1048,8 +1048,17 @@ func (m *Manager) SetDisabled(id string, disabled bool) (Record, error) {
 }
 
 type Switch struct {
-	Off   bool
-	Until *time.Time
+	Off     bool
+	Until   *time.Time
+	Version uint64
+}
+
+func (s Switch) SamePause(other Switch) bool {
+	return s.Off == other.Off && (s.Until == other.Until || s.Until != nil && other.Until != nil && s.Until.Equal(*other.Until))
+}
+
+func (r Record) Pause() Switch {
+	return Switch{Off: r.Disabled, Until: r.OffUntil, Version: r.PauseVersion}
 }
 
 func (m *Manager) TurnOnDue(id string, now time.Time) (before, after Record, err error) {

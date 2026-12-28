@@ -266,6 +266,12 @@
     scroll-margin-bottom: calc(var(--s) * 24);
   }
 
+  .last-shared {
+    padding-inline: calc(var(--b-s) * 2);
+    color: var(--px-tone-warn-text);
+    white-space: normal;
+  }
+
   .accounts-batch {
     position: sticky;
     bottom: calc(var(--b-s) * 3);
