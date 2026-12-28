@@ -52,53 +52,55 @@ export function HomeNow(props: {
   const tool = props.quiet && verdict.tone !== "bad" ? toolToConnect(props.clients ?? []) : undefined;
   return (
     <section class="home-now" data-part="home-now" aria-label={t("title")}>
-      <p
-        class="hn-verdict"
-        role={verdict.tone === "bad" ? "alert" : undefined}
-        data-part={verdict.tone === "bad" ? "home-status" : undefined}
-        data-tone={verdict.tone}
-        data-verdict={verdict.kind}
-      >
-        <i aria-hidden="true" />
-        {available ? (
-          <a href="#/accounts?show=serving">
-            {headline}
-            <Icon name="chevron" size={14} />
-          </a>
-        ) : (
-          <strong>{headline}</strong>
-        )}
-      </p>
-      <p class="hn-note">
-        {(verdict.tone === "bad" || verdict.kind === "unchecked" || verdict.kind === "quota-only") && (
-          <span>{verdict.note}</span>
-        )}
-        {waiting > 0 && verdict.tone !== "bad" && (
-          <a href="#/accounts?show=waiting">
-            {props.firstBack !== undefined && props.firstBack > now
-              ? t("back", { count: waiting, when: clockText(props.firstBack, now) })
-              : t("waiting", { count: waiting })}
-          </a>
-        )}
-        {first && (
-          <span class="hn-first" role="status">
-            <Icon name="check" size={14} />
-            {first.account ? t("first", { account: props.account(first.account) }) : t("firstAny")}
-          </span>
-        )}
-        {tool && (
-          <span>
-            {t("noTool")}{" "}
-            <a href="#/tools">{tool.name ? t("connect", { tool: tool.name }) : t("connectTool")}</a>
-          </span>
-        )}
-      </p>
-      <a class="hn-running" href="#/requests" data-live={props.running > 0 ? "" : undefined}>
-        <Icon name="activity" size={14} />
-        {props.running > 0 ? t("running", { count: props.running }) : t(props.computers ? "quiet" : "idle")}
-        <Icon name="chevron" size={12} />
-      </a>
       {props.computers}
+      <div class="hn-accounts">
+        <p
+          class="hn-verdict"
+          role={verdict.tone === "bad" ? "alert" : undefined}
+          data-part={verdict.tone === "bad" ? "home-status" : undefined}
+          data-tone={verdict.tone}
+          data-verdict={verdict.kind}
+        >
+          <i aria-hidden="true" />
+          {available ? (
+            <a href="#/accounts?show=serving">
+              {headline}
+              <Icon name="chevron" size={14} />
+            </a>
+          ) : (
+            <strong>{headline}</strong>
+          )}
+        </p>
+        <p class="hn-note">
+          {(verdict.tone === "bad" || verdict.kind === "unchecked" || verdict.kind === "quota-only") && (
+            <span>{verdict.note}</span>
+          )}
+          {waiting > 0 && verdict.tone !== "bad" && (
+            <a href="#/accounts?show=waiting">
+              {props.firstBack !== undefined && props.firstBack > now
+                ? t("back", { count: waiting, when: clockText(props.firstBack, now) })
+                : t("waiting", { count: waiting })}
+            </a>
+          )}
+          {first && (
+            <span class="hn-first" role="status">
+              <Icon name="check" size={14} />
+              {first.account ? t("first", { account: props.account(first.account) }) : t("firstAny")}
+            </span>
+          )}
+          {tool && (
+            <span>
+              {t("noTool")}{" "}
+              <a href="#/tools">{tool.name ? t("connect", { tool: tool.name }) : t("connectTool")}</a>
+            </span>
+          )}
+        </p>
+        <a class="hn-running" href="#/requests" data-live={props.running > 0 ? "" : undefined}>
+          <Icon name="activity" size={14} />
+          {props.running > 0 ? t("running", { count: props.running }) : t(props.computers ? "quiet" : "idle")}
+          <Icon name="chevron" size={12} />
+        </a>
+      </div>
     </section>
   );
 }

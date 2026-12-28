@@ -799,7 +799,7 @@ describe("the page", () => {
     const row = (id: string) =>
       all(page.root, "a").find((a) => attr(a, "href") === `#/devices/${id}`)?.textContent;
     expect(row("here")).toContain("Studio");
-    expect(row("here")).toContain("Viewing your home");
+    expect(row("here")).toContain("This computer is your home");
     const reported = (device: string) =>
       all(page.root, "a").find(
         (a) => attr(a, "href") === `#/requests?device=${device}&since=2026-12-01T00%3A00%3A00Z`,
@@ -807,16 +807,75 @@ describe("the page", () => {
     expect(reported("d1")).toContain("5 requests");
     expect(reported("studio")).toContain("2 requests");
     expect(row("d2")).toContain("Offline");
-    expect(page.text()).toContain("Usage may be incomplete. Check the offline computers.");
+    expect(page.text()).toContain("Offline usage may arrive later.");
     expect(reported("d2")).toContain("1 request");
     expect(page.calls.filter((c) => c === "GET /devices/traffic")).toHaveLength(1);
     expect(page.calls).not.toContain("GET /link/computers");
+  });
+
+  test("quiet computers needing help stay visible ahead of busy ones, with a separate link for all issues", async () => {
+    const busy = Array.from({ length: 6 }, (_, i) => ({ ...desk, id: `busy-${i}`, name: `Desktop ${i}` }));
+    const laptop = { ...desk, id: "lap", name: "Laptop", providers: [{ id: codex, state: "needs_ok" }] };
+    const guest = { ...desk, id: "guest", name: "Guest", online: false };
+    const study = {
+      ...desk,
+      id: "study",
+      name: "Study",
+      since: "2026-12-01T00:00:00Z",
+      status: {
+        reported_at: "2026-12-01T01:00:00Z",
+        accounts: [{ id: "work", state: "needs_login" }],
+        packages: [],
+      },
+    };
+    const page = await mount([good], {
+      devices: () => ({ ...alone, devices: [...busy, laptop, guest, study] }),
+      traffic: {
+        since: "2026-12-01T00:00:00Z",
+        hours: 24,
+        computers: busy.map((d) => ({
+          computer: d.id,
+          requests: 20,
+          running: [],
+          uses: [],
+          hourly: [...Array(23).fill(0), 20],
+        })),
+      },
+    });
+    const link = (href: string) => all(page.root, "a").find((a) => attr(a, "href") === href)?.textContent;
+    expect(link("#/devices/lap")).toContain("Online");
+    expect(link("#/devices/lap")).toContain("Provider needs approval");
+    expect(link("#/devices/study")).toContain("Account needs sign-in");
+    expect(link("#/devices/guest")).toContain("Not connected yet");
+    expect(link("#/devices?show=attention")).toContain("2 need attention");
+    expect(link("#/devices?view=list")).toContain("All 10 computers");
+    expect(page.text()).toContain("9 of 10 online");
+    expect(page.calls).not.toContain("GET /link/computers");
+  });
+
+  test("provider installation and old account reports are not calls for help", async () => {
+    const installing = { ...desk, providers: [{ id: codex, state: "installing" }] };
+    const previous = {
+      ...desk,
+      id: "lap",
+      since: "2026-12-01T01:00:00Z",
+      status: {
+        reported_at: "2026-12-01T00:00:00Z",
+        accounts: [{ id: "work", state: "needs_login" }],
+        packages: [],
+      },
+    };
+    const page = await mount([good], { devices: () => ({ ...alone, devices: [installing, previous] }) });
+    expect(page.text()).toContain("Adding provider");
+    expect(page.text()).not.toContain("Account needs sign-in");
+    expect(all(page.root, "a").some((a) => attr(a, "href") === "#/devices?show=attention")).toBe(false);
   });
 
   test("a large home keeps running computers in view and leaves offline activity in the past", async () => {
     const devices = [
       desk,
       { ...desk, id: "d2", name: "Kitchen", online: false, last_seen: "2026-12-01T01:00:00Z" },
+      ...Array.from({ length: 4 }, (_, i) => ({ ...desk, id: `quiet${i}`, name: `Desktop ${i}` })),
       { ...desk, id: "d3", name: "Laptop" },
     ];
     const running = [{ id: "t1", started_at: new Date().toISOString(), provider: claude }];
@@ -836,13 +895,14 @@ describe("the page", () => {
       },
     });
     const links = () => all(page.root, "a").filter((a) => attr(a, "href")?.startsWith("#/devices/"));
-    expect(links()).toHaveLength(3);
+    expect(links()).toHaveLength(6);
+    expect(links().some((a) => a.textContent.includes("Laptop"))).toBe(false);
     expect(links().some((a) => a.textContent.includes("Kitchen"))).toBe(true);
-    expect(links().find((a) => a.textContent.includes("Studio"))?.textContent).toContain("No report");
+    expect(links().find((a) => a.textContent.includes("Studio"))?.textContent).toContain("No usage report");
     expect(page.text()).not.toContain("On Kitchen");
     expect(page.text()).not.toContain("1 request running");
     expect(all(page.root, "a").find((a) => attr(a, "href") === "#/devices?view=list")?.textContent).toContain(
-      "3 of 4 online",
+      "All 8 computers",
     );
     await page.emit({ type: "computers.running", data: { computer: "d3", running } });
     expect(links().find((a) => attr(a, "href") === "#/devices/d3")?.textContent).toContain("1 running");
@@ -856,10 +916,13 @@ describe("the page", () => {
       name: "Laptop",
       home: { core_id: "studio", name: "Studio", address: "https://studio.test" },
     };
-    let reply = ok({ ...linked, connection: "online" });
+    let reply = ok({ ...linked, connection: "online", providers: [{ id: codex, state: "needs_ok" }] });
     const page = await mount([good], { link: () => reply });
     const home = () => all(page.root, "a").find((a) => attr(a, "href") === "#/devices/home")?.textContent;
-    expect(page.text()).toContain("Viewing Laptop");
+    const here = () => all(page.root, "a").find((a) => attr(a, "href") === "#/devices/here")?.textContent;
+    expect(here()).toContain("Laptop");
+    expect(here()).toContain("This computer is linked");
+    expect(here()).toContain("Provider needs approval");
     expect(page.text()).toContain("2 accounts ready here");
     expect(home()).toContain("Studio");
     expect(home()).toContain("Online");
@@ -867,6 +930,7 @@ describe("the page", () => {
     await page.emit({ type: "link.changed", data: {} });
     expect(home()).not.toContain("Online");
     expect(home()).toContain("Unknown");
+    expect(here()).not.toContain("Provider needs approval");
     reply = ok({ ...linked, connection: "offline" });
     await page.emit({ type: "link.changed", data: {} });
     expect(home()).toContain("Unreachable");
