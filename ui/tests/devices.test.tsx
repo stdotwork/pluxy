@@ -224,6 +224,7 @@ function world(opts: {
         const read = opts.devicesRead?.();
         return reply<T>(read ? await read : 200, snapshot);
       }
+      if (method === "PUT" && path === "/devices/group") return reply<T>(200, { changed: [] });
       if (method === "GET" && path === "/link") {
         const read = linkReads.shift();
         const link = read ? await read : state.link;
@@ -3103,6 +3104,60 @@ test("group search stays clearable when another group takes the ninth computer",
   await change(radio(m.root, "all"));
   expect(m.text()).not.toContain("Accounts removed");
   expect(m.text()).toContain("Keep current accounts and tool keys");
+});
+
+test("a computer joining a group needs another review if its own choices change", async () => {
+  const member = deviceN(1, { group: "Studio", access_revision: "one" });
+  const guest = deviceN(2, { access_revision: "two" });
+  const devices = {
+    ...home(member, guest),
+    group_access_revisions: true,
+    group_revisions: { Studio: "original" },
+  };
+  const w = world({ devices, accounts: [codexAccount] });
+  const m = await w.mount();
+  await w.click(button(m.root, "Studio · 1"));
+  await change(ticks(m.root)[1]);
+  const save = () => button(m.root, "Save group");
+  expect(save().disabled).toBeFalsy();
+  w.state.devices = {
+    ...devices,
+    devices: [member, { ...guest, access_revision: "new", limited_to: [] }],
+  };
+  await w.emit("devices.changed");
+  expect(save().disabled).toBeTruthy();
+  expect(m.text()).toContain("Access changed for box-02");
+  expect(parts(m.root, "group-changes")).toHaveLength(0);
+  await w.click(button(m.root, "Review changes"));
+  expect(parts(m.root, "group-changes")[0]?.textContent).toContain("Accounts addedWork Codex");
+  expect(save().disabled).toBeFalsy();
+  expect(w.calls.filter((c) => c.method === "PUT")).toHaveLength(0);
+  await w.click(save());
+  expect(w.calls.filter((c) => c.method === "PUT").map((c) => c.body)).toEqual([
+    {
+      name: "Studio",
+      devices: [member.id, guest.id],
+      limited_to: null,
+      all_client_keys: true,
+      group_revision: "original",
+      access_revisions: { [member.id]: "one", [guest.id]: "new" },
+    },
+  ]);
+});
+
+test("a group save uses only revisions the home supports", async () => {
+  const device = deviceN(1, { group: "Studio", access_revision: "one" });
+  const w = world({ devices: { ...home(device), group_revisions: { Studio: "original" } } });
+  const m = await w.mount();
+  await w.click(button(m.root, "Studio · 1"));
+  await w.click(button(m.root, "Save group"));
+  expect(w.calls.find((c) => c.path === "/devices/group")?.body).toEqual({
+    name: "Studio",
+    devices: [device.id],
+    limited_to: null,
+    all_client_keys: true,
+    group_revision: "original",
+  });
 });
 
 test("group key changes follow configuration and reconnects without losing the draft", async () => {

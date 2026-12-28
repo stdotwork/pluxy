@@ -424,6 +424,7 @@ export function DevicesPage() {
                   {!linked && (
                     <DeviceGroups
                       revisions={view.devices.group_revisions}
+                      checkAccess={view.devices.group_access_revisions}
                       computers={network.computers}
                       rows={accessRows}
                       reload={state.reload}
