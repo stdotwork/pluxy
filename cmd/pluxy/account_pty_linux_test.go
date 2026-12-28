@@ -160,37 +160,7 @@ func TestCLIAccountTerminal(t *testing.T) {
 		p.waitOutput("Note: ")
 		p.waitEcho(true)
 		p.write(t, "\x04")
-		echoOff := false
-		deadline := time.Now().Add(20 * time.Second)
-		for done := false; !done; {
-			if !ptyEcho(t, p.master) {
-				echoOff = true
-			}
-			select {
-			case err := <-p.done:
-				var exited *exec.ExitError
-				got := 0
-				switch {
-				case errors.As(err, &exited):
-					got = exited.ExitCode()
-				case err != nil:
-					t.Fatalf("the command: %v", err)
-				}
-				if got != 2 {
-					t.Fatalf("the command exited %d, want 2; it wrote %q", got, p.childOutput())
-				}
-				done = true
-			default:
-				if time.Now().After(deadline) {
-					t.Fatalf("the command did not exit; it wrote %q", p.childOutput())
-				}
-				time.Sleep(100 * time.Microsecond)
-			}
-		}
-		p.waitEcho(true)
-		if echoOff {
-			t.Errorf("the terminal's echo was turned off for a start field after standard input ended")
-		}
+		p.waitExitAfterEOF("start field")
 		p.wantChild(t, "code=2", "cancelled=0", "inputs=0", "starts=0", "noecho=0", "echo=on")
 		out := p.childOutput()
 		before, _, _ := strings.Cut(out, "pluxy: ")
@@ -206,37 +176,7 @@ func TestCLIAccountTerminal(t *testing.T) {
 		p.waitOutput("Note: ")
 		p.waitEcho(true)
 		p.write(t, "\x04")
-		echoOff := false
-		deadline := time.Now().Add(20 * time.Second)
-		for done := false; !done; {
-			if !ptyEcho(t, p.master) {
-				echoOff = true
-			}
-			select {
-			case err := <-p.done:
-				var exited *exec.ExitError
-				got := 0
-				switch {
-				case errors.As(err, &exited):
-					got = exited.ExitCode()
-				case err != nil:
-					t.Fatalf("the command: %v", err)
-				}
-				if got != 2 {
-					t.Fatalf("the command exited %d, want 2; it wrote %q", got, p.childOutput())
-				}
-				done = true
-			default:
-				if time.Now().After(deadline) {
-					t.Fatalf("the command did not exit; it wrote %q", p.childOutput())
-				}
-				time.Sleep(100 * time.Microsecond)
-			}
-		}
-		p.waitEcho(true)
-		if echoOff {
-			t.Errorf("the terminal's echo was turned off for a prompt after standard input ended")
-		}
+		p.waitExitAfterEOF("prompt")
 		p.wantChild(t, "code=2", "cancelled=1", "inputs=0", "starts=1", "noecho=0", "echo=on")
 		out := p.childOutput()
 		if strings.Contains(out, "API key: ") {
@@ -302,37 +242,7 @@ func TestCLIAccountTerminal(t *testing.T) {
 			p.waitOutput("open: https://login.example.test/authorize\nAddress the browser ended on: ")
 			p.waitEcho(true)
 			p.write(t, "\x04")
-			echoOff := false
-			deadline := time.Now().Add(20 * time.Second)
-			for done := false; !done; {
-				if !ptyEcho(t, p.master) {
-					echoOff = true
-				}
-				select {
-				case err := <-p.done:
-					var exited *exec.ExitError
-					got := 0
-					switch {
-					case errors.As(err, &exited):
-						got = exited.ExitCode()
-					case err != nil:
-						t.Fatalf("the command: %v", err)
-					}
-					if got != 2 {
-						t.Fatalf("the command exited %d, want 2; it wrote %q", got, p.childOutput())
-					}
-					done = true
-				default:
-					if time.Now().After(deadline) {
-						t.Fatalf("the command did not exit; it wrote %q", p.childOutput())
-					}
-					time.Sleep(100 * time.Microsecond)
-				}
-			}
-			p.waitEcho(true)
-			if echoOff {
-				t.Errorf("the terminal's echo was turned off for a prompt after standard input ended")
-			}
+			p.waitExitAfterEOF("prompt")
 			p.wantChild(t, "code=2", "cancelled=1", "inputs=1", "noecho=0", "echo=on")
 			out := p.childOutput()
 			if strings.Contains(out, "API key: ") {
@@ -571,6 +481,41 @@ func (p *ptySession) waitEcho(on bool) {
 			p.t.Fatalf("the terminal's echo is still %v, want %v; the command wrote %q", !on, on, p.childOutput())
 		}
 		time.Sleep(2 * time.Millisecond)
+	}
+}
+
+func (p *ptySession) waitExitAfterEOF(field string) {
+	p.t.Helper()
+	echoOff := false
+	deadline := time.Now().Add(20 * time.Second)
+	for done := false; !done; {
+		if !ptyEcho(p.t, p.master) {
+			echoOff = true
+		}
+		select {
+		case err := <-p.done:
+			var exited *exec.ExitError
+			got := 0
+			switch {
+			case errors.As(err, &exited):
+				got = exited.ExitCode()
+			case err != nil:
+				p.t.Fatalf("the command: %v", err)
+			}
+			if got != 2 {
+				p.t.Fatalf("the command exited %d, want 2; it wrote %q", got, p.childOutput())
+			}
+			done = true
+		default:
+			if time.Now().After(deadline) {
+				p.t.Fatalf("the command did not exit; it wrote %q", p.childOutput())
+			}
+			time.Sleep(100 * time.Microsecond)
+		}
+	}
+	p.waitEcho(true)
+	if echoOff {
+		p.t.Errorf("the terminal's echo was turned off for a %s after standard input ended", field)
 	}
 }
 

@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"io"
 	"net"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -45,13 +44,6 @@ func rawPartsScript(model string, rawParts bool) (events []llm.Event, cut bool) 
 }
 
 func rawPartsFake(minor int) {
-	socket := os.Getenv(protocol.EnvSocket)
-	ln, err := net.Listen("unix", socket)
-	if err != nil {
-		os.Exit(1)
-	}
-	fmt.Print(protocol.HandshakeLine(protocol.Version, socket))
-	exitWhenStdinCloses()
 	play := func(conn net.Conn, f protocol.Call) bool {
 		events, cut := rawPartsScript(f.Request.Model, f.RawParts)
 		for _, ev := range events {
@@ -61,37 +53,23 @@ func rawPartsFake(minor int) {
 		}
 		return !cut
 	}
-	for {
-		conn, err := ln.Accept()
-		if err != nil {
-			os.Exit(0)
+	info := protocol.Info{ProtocolMinor: minor, Operations: []string{protocol.OpGenerate, protocol.OpSession}}
+	serveRawFake(info, func(conn net.Conn, call protocol.Call) {
+		switch call.Op {
+		case protocol.OpGenerate:
+			if play(conn, call) {
+				_, _ = io.Copy(io.Discard, conn)
+			}
+		case protocol.OpSession:
+			_ = protocol.WriteFrame(conn, protocol.Reply{Event: llm.Event{Type: protocol.TypeSessionReady}})
+			for {
+				var turn protocol.Call
+				if protocol.ReadFrame(conn, &turn) != nil || !play(conn, turn) {
+					return
+				}
+			}
 		}
-		go func() {
-			defer conn.Close()
-			var call protocol.Call
-			if protocol.ReadFrame(conn, &call) != nil {
-				return
-			}
-			switch call.Op {
-			case protocol.OpDescribe:
-				_ = protocol.WriteFrame(conn, protocol.Reply{Event: llm.Event{Type: protocol.TypeDescribeResult},
-					Info: &protocol.Info{ID: os.Getenv(protocol.EnvExtensionID), Version: "0.0.0", Protocol: protocol.Version, ProtocolMinor: minor,
-						Operations: []string{protocol.OpGenerate, protocol.OpSession}}})
-			case protocol.OpGenerate:
-				if play(conn, call) {
-					_, _ = io.Copy(io.Discard, conn)
-				}
-			case protocol.OpSession:
-				_ = protocol.WriteFrame(conn, protocol.Reply{Event: llm.Event{Type: protocol.TypeSessionReady}})
-				for {
-					var turn protocol.Call
-					if protocol.ReadFrame(conn, &turn) != nil || !play(conn, turn) {
-						return
-					}
-				}
-			}
-		}()
-	}
+	})
 }
 
 type rawPartsReply func(t *testing.T, model string) []llm.Event

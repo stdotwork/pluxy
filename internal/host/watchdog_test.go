@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"net"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -15,13 +14,6 @@ import (
 )
 
 func watchFake(minor int) {
-	socket := os.Getenv(protocol.EnvSocket)
-	ln, err := net.Listen("unix", socket)
-	if err != nil {
-		os.Exit(1)
-	}
-	fmt.Print(protocol.HandshakeLine(protocol.Version, socket))
-	exitWhenStdinCloses()
 	answer := func(conn net.Conn, call protocol.Call) {
 		model := ""
 		if call.Request != nil {
@@ -60,39 +52,24 @@ func watchFake(minor int) {
 			finish()
 		}
 	}
-	for {
-		conn, err := ln.Accept()
-		if err != nil {
-			os.Exit(0)
-		}
-		go func() {
-			defer conn.Close()
-			var call protocol.Call
-			if protocol.ReadFrame(conn, &call) != nil {
-				return
-			}
-			switch call.Op {
-			case protocol.OpDescribe:
-				_ = protocol.WriteFrame(conn, protocol.Reply{Event: llm.Event{Type: protocol.TypeDescribeResult},
-					Info: &protocol.Info{ID: os.Getenv(protocol.EnvExtensionID), Version: "0.0.0", Protocol: protocol.Version, ProtocolMinor: minor,
-						Operations: []string{protocol.OpGenerate, protocol.OpSession}}})
-				return
-			case protocol.OpGenerate:
-				answer(conn, call)
-			case protocol.OpSession:
-				_ = protocol.WriteFrame(conn, protocol.Reply{Event: llm.Event{Type: protocol.TypeSessionReady}})
-				for {
-					var turn protocol.Call
-					if protocol.ReadFrame(conn, &turn) != nil {
-						return
-					}
-					answer(conn, turn)
+	info := protocol.Info{ProtocolMinor: minor, Operations: []string{protocol.OpGenerate, protocol.OpSession}}
+	serveRawFake(info, func(conn net.Conn, call protocol.Call) {
+		switch call.Op {
+		case protocol.OpGenerate:
+			answer(conn, call)
+		case protocol.OpSession:
+			_ = protocol.WriteFrame(conn, protocol.Reply{Event: llm.Event{Type: protocol.TypeSessionReady}})
+			for {
+				var turn protocol.Call
+				if protocol.ReadFrame(conn, &turn) != nil {
+					return
 				}
+				answer(conn, turn)
 			}
-			var b [1]byte
-			_, _ = conn.Read(b[:])
-		}()
-	}
+		}
+		var b [1]byte
+		_, _ = conn.Read(b[:])
+	})
 }
 
 func shortWatchdog(t *testing.T) Options {
