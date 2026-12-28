@@ -1088,6 +1088,7 @@
   }
 
   .switcher-error {
+    overflow-wrap: anywhere;
     margin: 0;
     padding: 0 calc(var(--s) * 1);
     color: var(--px-tone-bad-text);

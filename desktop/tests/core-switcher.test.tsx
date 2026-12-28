@@ -169,3 +169,28 @@ test("while your home is shown, quitting still says whether it stops the app's o
   expect(quitStops({ ...home, quit_stops: false })).toBe(false);
   expect(quitStops({ ...device, quit_stops: false })).toBe(false);
 });
+
+for (const hide of [false, true]) {
+  test(`an unavailable home leaves this device selected and identifies the failed target (hide names: ${hide})`, async () => {
+    const got: Connection[] = [];
+    const address = "https://private-computer.example:7589";
+    const tree = switcher(device, { ...linked, address }, (c) => got.push(c));
+    const m = await mount(hide ? hidden(tree) : tree, {
+      view_home: {
+        status: "error",
+        connection: { ...device, error: "The connection to pluxy failed (I/O)." },
+      },
+    });
+    await m.fire(part(m.root, "core-switcher") as FakeNode, "click");
+    await m.fire(rows(m.root)[1] as FakeNode, "click");
+    const [error] = marked(m.root, "role", "alert");
+    expect(error?.textContent).toContain(hide ? "your home" : "your home at private-computer.example:7589");
+    expect(error?.textContent).toContain("this device");
+    expect(error?.textContent).not.toContain("127.0.0.1");
+    if (hide) {
+      expect(m.text()).not.toContain("private-computer");
+      expect(m.text()).not.toContain("server");
+    }
+    expect(got).toEqual([]);
+  });
+}

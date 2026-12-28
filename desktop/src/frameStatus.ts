@@ -1,6 +1,6 @@
 import { type Privacy, privacyMasks } from "../../ui/kit/privacy";
 import type { CoreStatus } from "../../ui/kit/sidebar";
-import { noAnswer, plainError, WHERE } from "./connectionCopy";
+import { hostOf, noAnswer, WHERE } from "./connectionCopy";
 import { type Connection, coreRestart, viewDevice, viewHome } from "./host";
 
 export type SwitcherItem =
@@ -54,6 +54,7 @@ export function connectionMenu(c: Connection, onChange: (c: Connection) => void 
 export interface Views {
   current: "device" | "home";
   home: string;
+  homeHost?: string;
   show(view: Views["current"]): Promise<void>;
 }
 
@@ -75,12 +76,13 @@ export function viewsOf(
   return {
     current: "device",
     home: home.name,
+    homeHost: hostOf(address),
     async show(view) {
       if (view === "device") return;
       const result = await viewHome(home);
       if (result.status === "signed_in") onChange(result.connection);
       else if (result.status !== "cancelled")
-        throw new Error(plainError(result.connection.error) ?? "Your home could not be shown.");
+        throw new Error(result.connection.error ?? "Your home could not be shown.");
     },
   };
 }
