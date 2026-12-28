@@ -258,16 +258,16 @@ func (d *inputDecoder) Finish(final string, has bool) (input, tail string, err e
 	if d.shared != nil {
 		*d.shared += d.n
 	}
-	whole := inputDecoder{limit: d.limit, shared: d.shared}
-	if _, err := whole.Push(final); err != nil {
+	sent := d.Input()
+	*d = inputDecoder{limit: d.limit, shared: d.shared}
+	if _, err := d.Push(final); err != nil {
 		return "", "", err
 	}
-	if !whole.complete() {
+	if !d.complete() {
 		return "", "", errPatchInput
 	}
-	sent := d.Input()
-	if !strings.HasPrefix(whole.Input(), sent) {
+	if !strings.HasPrefix(d.Input(), sent) {
 		return "", "", errors.New("custom tool arguments differ from the fragments that came before")
 	}
-	return whole.Input(), whole.Input()[len(sent):], nil
+	return d.Input(), d.Input()[len(sent):], nil
 }

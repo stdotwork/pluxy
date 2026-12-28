@@ -524,6 +524,19 @@ func TestApplyPatchReplyBudget(t *testing.T) {
 		itemDone(4, 0, callItem("completed", `{"input":"`+strings.Repeat("x", 800)+`"}`)), completed(5))); err != nil {
 		t.Errorf("a call within the bounds: %v", err)
 	}
+	t.Run("same final arguments after a partial delta", func(t *testing.T) {
+		input := strings.Repeat("x", 900)
+		args := `{"input":"` + input + `"}`
+		item := callItem("completed", args)
+		got, err := replyStream(t, patchRequest, sseOf(created(0), added(1, 0, callItem("in_progress", "")),
+			argsDelta(2, 0, "fc_1", "{"), argsDone(3, 0, "fc_1", args), itemDone(4, 0, item), completed(5, item)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(got) == 0 || !strings.Contains(got[len(got)-1], `response.completed output: custom_tool_call apply_patch input="`+input+`"`) {
+			t.Errorf("missing completed call: %v", got)
+		}
+	})
 	t.Run("final arguments", func(t *testing.T) {
 		events := []string{created(0)}
 		for i := range 2 {

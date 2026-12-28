@@ -232,7 +232,7 @@ func transcription(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 	if err != nil {
 		return err
 	}
-	var reply struct {
+	var reply *struct {
 		Text     string  `json:"text"`
 		Language string  `json:"language"`
 		Duration float64 `json:"duration"`
@@ -242,7 +242,7 @@ func transcription(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 			End   float64 `json:"end"`
 		} `json:"words"`
 	}
-	if json.Unmarshal(raw, &reply) != nil {
+	if json.Unmarshal(raw, &reply) != nil || reply == nil {
 		return &llm.Error{Code: llm.CodeUpstream, Status: http.StatusBadGateway, Scope: llm.ScopeEndpoint, Message: "the upstream transcription reply is not a JSON object"}
 	}
 	contentType, encoded := "application/json", []byte(nil)

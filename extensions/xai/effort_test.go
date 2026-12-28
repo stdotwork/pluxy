@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"slices"
 	"testing"
 
 	"github.com/stdotwork/pluxy/extensions/xai/xaitest"
@@ -36,6 +37,9 @@ func TestFitEffort(t *testing.T) {
 		{"no effort", "grok-4.6", `{"input":[]}`, "", `{"input":[]}`, ""},
 		{"the name's level wins", "grok-4.6", `{"reasoning":{"effort":"low"}}`, "xhigh", `{"reasoning":{"effort":"xhigh"}}`, ""},
 		{"the name's level is fitted", "grok-4.5", `{"input":[]}`, "xhigh", `{"input":[],"reasoning":{"effort":"high"}}`, llm.LossApproximated},
+		{"suffix fits the original effort", "grok-4.5", `{"reasoning": {"effort":"high"}}`, "xhigh", `{"reasoning": {"effort":"high"}}`, llm.LossApproximated},
+		{"suffix dropped without an original effort", "grok-4.20-0309-reasoning", `{"input": []}`, "high", `{"input": []}`, llm.LossDropped},
+		{"auto without an original effort", "grok-4.5", `{"input": []}`, "auto", `{"input": []}`, ""},
 		{"the name's budget", "grok-4.6", `{"input":[]}`, "8192", `{"input":[],"reasoning":{"effort":"medium"}}`, ""},
 		{"the name's auto", "grok-4.6", `{"reasoning":{"effort":"high"}}`, "auto", `{}`, ""},
 		{"the name's none", "grok-4.5", `{"reasoning":{"effort":"high"}}`, "none", `{"reasoning":{"effort":"low"}}`, llm.LossApproximated},
@@ -47,6 +51,9 @@ func TestFitEffort(t *testing.T) {
 				t.Fatal(err)
 			}
 			sameJSON(t, "body", got, tc.want)
+			if tc.body == tc.want && string(got) != tc.body {
+				t.Errorf("body rewritten from %q to %q", tc.body, got)
+			}
 			switch {
 			case tc.loss == "" && len(losses) != 0:
 				t.Errorf("losses = %+v, want none", losses)
@@ -60,6 +67,7 @@ func TestFitEffort(t *testing.T) {
 type effortRun struct {
 	*liteRun
 	account protocol.Account
+	models  *protocol.ModelList
 }
 
 func newEffortRun(t *testing.T, login bool, list string) *effortRun {
@@ -88,6 +96,7 @@ func newEffortRun(t *testing.T, login bool, list string) *effortRun {
 	if got.From != protocol.ModelListFromAccount {
 		t.Fatalf("the model list came from %q, want account", got.From)
 	}
+	r.models = got
 	return r
 }
 
@@ -98,7 +107,11 @@ func (r *effortRun) effort(t *testing.T, req llm.Request) (reasoning any, losses
 	}
 	before := len(r.srv.Requests())
 	r.srv.Generate = func(w http.ResponseWriter, _ *http.Request, _ xaitest.Request) { xaitest.JSONText(w, "ok") }
-	s := r.ext.Generate(t.Context(), r.account, req)
+	send := r.ext.Generate
+	if req.Native != nil && req.Native.Format == llm.FormatOpenAIResponsesCompact {
+		send = r.ext.Endpoint
+	}
+	s := send(t.Context(), r.account, req)
 	defer s.Close()
 	for {
 		ev := s.Next()
@@ -168,20 +181,56 @@ func TestEffortFollowsThePulledModels(t *testing.T) {
 
 func TestEffortReportsWhatItChanged(t *testing.T) {
 	r := newEffortRun(t, false, "")
-	_, losses := r.effort(t, parseChat(t, `{"model":"grok-4.5","reasoning_effort":"xhigh","messages":[{"role":"user","content":"hi"}]}`))
+	req := parseChat(t, `{"model":"grok-4.5","reasoning_effort":"xhigh","messages":[{"role":"user","content":"hi"}]}`)
+	req.DropPolicy = llm.DropReject
+	_, losses := r.effort(t, req)
 	if len(losses) != 1 || losses[0].Kind != llm.LossApproximated || losses[0].Path != "reasoning.effort" {
 		t.Errorf("losses = %+v, want one approximation of reasoning.effort", losses)
 	}
 }
 
+func TestEffortDropPolicy(t *testing.T) {
+	r := newEffortRun(t, false, "")
+	for _, format := range []string{llm.FormatOpenAIResponses, llm.FormatOpenAIResponsesCompact} {
+		t.Run(format, func(t *testing.T) {
+			req := responsesRequest(t, `{"model":"grok-4.20-0309-reasoning","input":"hi","reasoning":{"effort":"high"}}`)
+			req.DropPolicy = llm.DropReject
+			send := r.ext.Generate
+			if format == llm.FormatOpenAIResponsesCompact {
+				req.Native.Format = format
+				send = r.ext.Endpoint
+			}
+			before := len(r.srv.Requests())
+			s := send(t.Context(), r.account, req)
+			defer s.Close()
+			ev := s.Next()
+			if ev.Type != llm.EventError || ev.Error == nil || ev.Error.Code != llm.CodeUnsupported || ev.Error.Status != http.StatusBadRequest || !slices.Equal(ev.Error.Dropped, []string{"reasoning.effort"}) {
+				t.Errorf("first event = %s, error = %#v, want 400 unsupported naming reasoning.effort", ev.Type, ev.Error)
+			}
+			if n := len(r.srv.Requests()) - before; n != 0 {
+				t.Errorf("%d requests reached the fake, want none", n)
+			}
+			req.DropPolicy = llm.DropReport
+			sent, losses := r.effort(t, req)
+			if sent != nil || len(losses) != 1 || losses[0].Kind != llm.LossDropped || losses[0].Path != "reasoning.effort" {
+				t.Errorf("reasoning = %v, losses = %+v, want reasoning omitted and reasoning.effort reported dropped", sent, losses)
+			}
+		})
+	}
+}
+
 func TestEffortUsesTheAccountsOwnLevels(t *testing.T) {
 	list := `{"object":"list","data":[{"id":"grok-4.7","aliases":["grok-4.7-latest"],"object":"model","owned_by":"xai","context_length":500000,` +
-		`"capabilities":{"reasoning_effort":["low","high"],"default_reasoning_effort":"high"}}]}`
+		`"capabilities":{"reasoning_effort":["low","high"],"default_reasoning_effort":"high"}},` +
+		`{"id":"Grok-Mixed","aliases":["grok-latest"],"object":"model","capabilities":{"reasoning_effort":["low","high"]}}]}`
 	r := newEffortRun(t, false, list)
+	modelByID(t, r.models, "Grok-Mixed")
 	for _, tc := range []struct{ model, effort, want string }{
 		{"grok-4.7", "medium", "low"},
 		{"grok-4.7", "xhigh", "high"},
 		{"grok-4.7-latest", "xhigh", "high"},
+		{"Grok-Mixed", "xhigh", "high"},
+		{"grok-latest", "xhigh", "high"},
 		{"grok-4.6", "xhigh", "xhigh"},
 	} {
 		got, _ := r.effort(t, parseChat(t, `{"model":"`+tc.model+`","reasoning_effort":"`+tc.effort+`","messages":[{"role":"user","content":"hi"}]}`))
