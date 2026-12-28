@@ -272,6 +272,17 @@ fn timestamps_parse_as_the_old_app_did() {
     assert_eq!(parse_timestamp_ms("1970-01-01T00:00:00Z"), Some(0));
     assert_eq!(parse_timestamp_ms("1003"), Some(1_003_000));
     assert_eq!(parse_timestamp_ms("1754384400000"), Some(1_754_384_400_000));
+    assert_eq!(parse_timestamp_ms(&i64::MIN.to_string()), Some(i64::MIN));
+    for sign in [-1, 1] {
+        assert_eq!(
+            parse_timestamp_ms(&(sign * 99_999_999_999_i64).to_string()),
+            Some(sign * 99_999_999_999_000)
+        );
+        assert_eq!(
+            parse_timestamp_ms(&(sign * 100_000_000_000_i64).to_string()),
+            Some(sign * 100_000_000_000)
+        );
+    }
     assert_eq!(parse_timestamp_ms(""), None);
     assert_eq!(parse_timestamp_ms("2025-08-05"), None);
     assert_eq!(parse_timestamp_ms("2025-13-05T09:00:00Z"), None);
@@ -383,6 +394,36 @@ fn the_child_id_in_a_forked_rollouts_name_is_the_one_found() {
 }
 
 #[test]
+fn thread_dates_match_in_list_and_detail() {
+    for (column, value, expected) in [
+        ("updated_at_ms", 200_i64, 200),
+        ("updated_at_ms", -200, -200),
+        ("updated_at_ms", 1_765_000_000_123, 1_765_000_000_123),
+        ("updated_at", 1_765_000_000, 1_765_000_000_000),
+        ("updated_at", -1_765_000_000_123, -1_765_000_000_123),
+        ("updated_at", i64::MIN, i64::MIN),
+        ("created_at_ms", 200, 200),
+        ("created_at", 200, 200_000),
+    ] {
+        let root = Root::new("thread-dates");
+        sql(
+            &root.join("state_5.sqlite"),
+            &format!(
+                "CREATE TABLE threads (id TEXT PRIMARY KEY, {column} INTEGER);
+                 INSERT INTO threads VALUES ('session', {value});"
+            ),
+        );
+        let page = list(&root, 0, 50);
+        assert!(page.warnings.is_empty(), "{:?}", page.warnings);
+        assert_eq!(page.sessions[0].updated_ms, Some(expected));
+        assert_eq!(
+            detail(&root, "session", 0, 50, &never).unwrap()["updated_ms"],
+            expected
+        );
+    }
+}
+
+#[test]
 fn detail_reads_a_legacy_schema_without_optional_columns() {
     let root = Root::new("detail-legacy");
     let id = "019f1234-abcd-7000-8000-000000000002";
@@ -464,9 +505,36 @@ fn a_detail_page_stays_within_its_budget() {
     let d = detail(&root, id, 0, 100, &never).unwrap();
     let n = d["messages"].as_array().unwrap().len();
     assert!(n > 0 && n < 100, "{n}");
-    assert!(d["messages"].to_string().len() <= MAX_DETAIL);
+    assert!(d.to_string().len() <= MAX_DETAIL);
     assert_eq!(d["next_offset"], n);
     assert_eq!(d["total"], 100);
+}
+
+#[test]
+fn detail_budget_includes_message_separators_and_the_next_offset() {
+    let root = Root::new("detail-exact");
+    let id = "019f1234-abcd-7000-8000-000000000096";
+    let path = root.join(format!("sessions/rollout-{id}.jsonl"));
+    let line = |n| {
+        let message = json!({"type": "message", "role": "assistant", "content": "x".repeat(n)});
+        format!("{}\n", json!({"type": "response_item", "payload": message}))
+    };
+    let prefix = line(8020).repeat(64);
+    for suffix in [String::new(), line(1)] {
+        let page = |n| {
+            write(&path, &format!("{prefix}{}{suffix}", line(n)));
+            detail(&root, id, 0, 65, &never).unwrap()
+        };
+        let exact = 1 + MAX_DETAIL - page(1).to_string().len();
+        assert_eq!(page(exact).to_string().len(), MAX_DETAIL);
+        let d = page(exact + 1);
+        let size = d.to_string().len();
+        assert!(size <= MAX_DETAIL, "{size} bytes");
+        assert_eq!(d["next_offset"], 64);
+        let tail = detail(&root, id, 64, 65, &never).unwrap();
+        assert_eq!(tail["messages"][0]["line"], 64);
+        assert_eq!(tail["next_offset"], Value::Null);
+    }
 }
 
 #[test]
