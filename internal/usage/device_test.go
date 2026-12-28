@@ -240,3 +240,39 @@ func TestDeviceRequestsFollowTheClockAndChangesToTodaysFile(t *testing.T) {
 	write(b)
 	check("work", 1, 2)
 }
+
+func TestDeviceRequestsKeepOnlyLinkedTimesForTheCurrentUTCDay(t *testing.T) {
+	c := &clock{t: time.Date(2026, 11, 19, 23, 45, 0, 0, time.UTC)}
+	s, err := openStore(Options{Dir: t.TempDir(), MaxEvents: 1}, c.now, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	s.Add(Event{Timestamp: c.now()})
+	if got := s.DeviceRequests(c.now(), []string{""})[""]; got != (DeviceRequests{1, 1}) {
+		t.Errorf("local request in memory: got %+v, want 1 in both windows", got)
+	}
+
+	s.Add(Event{Timestamp: c.now(), Device: laptopID})
+	s.Flush()
+	if got := s.DeviceRequests(c.now(), []string{laptopID})[laptopID]; got != (DeviceRequests{1, 1}) {
+		t.Fatalf("linked request: got %+v, want 1 in both windows", got)
+	}
+	if len(s.deviceLog.times[laptopID]) != 1 || len(s.deviceLog.times[""]) != 0 {
+		t.Errorf("cached times %v, want only the laptop", s.deviceLog.times)
+	}
+	for range 2 {
+		got := s.DeviceRequests(c.now(), []string{laptopID, ""})
+		if got[laptopID] != (DeviceRequests{1, 1}) || got[""] != (DeviceRequests{1, 1}) {
+			t.Errorf("local and linked requests on disk: got %+v, want 1 each in both windows", got)
+		}
+	}
+	s.DeviceRequests(c.now(), []string{laptopID})
+	c.add(30 * time.Minute)
+	if got := s.DeviceRequests(c.now(), []string{laptopID})[laptopID]; got != (DeviceRequests{1, 0}) {
+		t.Errorf("after midnight: got %+v, want 1 last hour and none today", got)
+	}
+	if len(s.deviceLog.times) != 0 {
+		t.Errorf("still caching %v after midnight", s.deviceLog.times)
+	}
+}

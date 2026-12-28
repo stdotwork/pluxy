@@ -24,6 +24,7 @@ func (s *Store) DeviceRequests(now time.Time, ids []string) map[string]DeviceReq
 	for _, id := range ids {
 		counts[id] = DeviceRequests{}
 	}
+	_, includeLocal := counts[""]
 	hour := now.Add(-time.Hour)
 	y, m, d := now.Date()
 	midnight := time.Date(y, m, d, 0, 0, 0, 0, now.Location())
@@ -57,7 +58,7 @@ func (s *Store) DeviceRequests(now time.Time, ids []string) map[string]DeviceReq
 	incomplete, openSeq := s.incompleteToday(day), s.openSeq
 	for i := range s.n {
 		e := &s.ring[(s.head+i)%len(s.ring)]
-		if e.Device == "" || s.dir != "" && e.Timestamp.Before(start) {
+		if e.Device == "" && !includeLocal || s.dir != "" && e.Timestamp.Before(start) {
 			continue
 		}
 		if incomplete {
@@ -80,7 +81,7 @@ func (s *Store) DeviceRequests(now time.Time, ids []string) map[string]DeviceReq
 	}
 	closed := s.summaryDays(Filter{Since: since}, day, incomplete)
 	if incomplete {
-		last, ok := s.readDeviceLog(day, start, countEvent)
+		last, ok := s.readDeviceLog(day, start, includeLocal, countEvent)
 		if !ok {
 			for _, id := range ids {
 				counts[id] = DeviceRequests{}
@@ -91,6 +92,12 @@ func (s *Store) DeviceRequests(now time.Time, ids []string) map[string]DeviceReq
 				countEvent(e.id, e.at)
 			}
 		}
+	} else {
+		s.deviceMu.Lock()
+		if s.deviceLog.day < day {
+			s.deviceLog = deviceLog{}
+		}
+		s.deviceMu.Unlock()
 	}
 	for _, ds := range closed {
 		date, err := time.Parse(dayLayout, ds.Day)
@@ -113,11 +120,11 @@ type deviceLog struct {
 	times map[string][]time.Time
 }
 
-func (s *Store) readDeviceLog(day string, start time.Time, count func(string, time.Time)) (uint64, bool) {
+func (s *Store) readDeviceLog(day string, start time.Time, includeLocal bool, count func(string, time.Time)) (uint64, bool) {
 	s.deviceMu.Lock()
 	path := filepath.Join(s.dir, day+daySuffix)
 	info, err := os.Lstat(path)
-	if err == nil && info.Size() > maxTodayBytes {
+	if includeLocal || err == nil && info.Size() > maxTodayBytes {
 		s.deviceLog = deviceLog{}
 		s.deviceMu.Unlock()
 		return s.readToday(day, start, func(e Event) { count(e.Device, e.Timestamp) })
@@ -169,7 +176,7 @@ func (log *deviceLog) read(file *os.File, day string, start time.Time, count fun
 		return true
 	}, func(e Event) {
 		log.last = max(log.last, e.Seq)
-		if !e.Timestamp.Before(start) {
+		if e.Device != "" && !e.Timestamp.Before(start) {
 			count(e.Device, e.Timestamp)
 			if keep {
 				log.times[e.Device] = append(log.times[e.Device], e.Timestamp)
