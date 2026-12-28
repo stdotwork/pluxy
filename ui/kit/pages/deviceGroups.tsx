@@ -21,6 +21,9 @@ import type { LentRow } from "./devices.helpers";
 const t = strings("deviceGroups", {
   newGroup: "New group",
   members: "Computers",
+  offline: "{name} · Offline",
+  never: "{name} · Not connected yet",
+  delayed: "Offline computers need to connect to receive changes.",
   find: "Find computers for this group",
   selected: "{count} selected",
   select: "Select all shown ({count})",
@@ -73,6 +76,7 @@ const t = strings("deviceGroups", {
   accessChanged: "Access changed for {names}. Review the new choices before saving.",
   review: "Review changes",
   saved: "Saved {name}.",
+  savedHome: "Saved {name} at home.",
   dissolved: "The group is gone. Each computer kept its account and key choices.",
 });
 
@@ -83,6 +87,9 @@ interface Props {
   rows: LentRow[];
   reload: () => void;
 }
+
+const memberName = (c: Computer) =>
+  c.state === "offline" || c.state === "never" ? t(c.state, { name: c.shown }) : c.shown;
 
 const memberRevisions = (computers: Computer[]) =>
   new Map(computers.map((c) => [c.id, c.device?.access_revision ?? ""]));
@@ -103,7 +110,7 @@ export function DeviceGroups({ computers, rows: offered, revisions, checkAccess,
   const [accounts, setAccounts] = useState<string[] | null>([]);
   const [busy, setBusy] = useState(false);
   const [warnings, setWarnings] = useState<DeviceLimited[]>([]);
-  const [saved, setSaved] = useState<string>();
+  const [saved, setSaved] = useState<{ group: string; offline: boolean }>();
   const { run, error, clearError } = useRun(reload);
   const gone = !!edit && !groups.includes(edit);
   const stale = !busy && !!edit && (gone || revisions?.[edit] !== draft?.revision);
@@ -173,7 +180,10 @@ export function DeviceGroups({ computers, rows: offered, revisions, checkAccess,
     setBusy(false);
     if (!done) return;
     setWarnings(done.changed.filter((d) => d.keys?.length));
-    setSaved(members.length ? name.trim() : "");
+    setSaved({
+      group: members.length ? name.trim() : "",
+      offline: done.changed.some(({ device }) => !device.online && selection.has(device.id)),
+    });
     setDraft(undefined);
   }
   return (
@@ -192,7 +202,9 @@ export function DeviceGroups({ computers, rows: offered, revisions, checkAccess,
           )}
           {saved !== undefined && (
             <span role="status" class="devices-muted">
-              {saved ? t("saved", { name: groupName(saved) }) : t("dissolved")}
+              {saved.group
+                ? t(saved.offline ? "savedHome" : "saved", { name: groupName(saved.group) })
+                : t("dissolved")}
             </span>
           )}
         </div>
@@ -245,7 +257,7 @@ export function DeviceGroups({ computers, rows: offered, revisions, checkAccess,
                   checked={selection.has(c.id)}
                   onChange={(e) => select([c], e.currentTarget.checked)}
                 />
-                {c.shown}
+                {memberName(c)}
               </label>
             ))}
           </div>
@@ -430,7 +442,9 @@ function GroupChanges(props: Review & { keys: Choice[] | undefined; keyName?: (i
   const { computers, members, choices, accounts, keys, toolKeys, keyName } = props;
   const offered = [...choices.labels].map(([id, name]) => ({ id, name }));
   const groups = new Map<string, { names: string[]; title: "leaving" | "joining" | ""; lines: Line[] }>();
-  for (const { device, id, shown } of computers) {
+  let delayed = false;
+  for (const computer of computers) {
+    const { device, id } = computer;
     if (!device) continue;
     const leaving = !members.includes(id);
     if (leaving && !device.group) continue;
@@ -454,11 +468,12 @@ function GroupChanges(props: Review & { keys: Choice[] | undefined; keyName?: (i
         if (cleared.length) lines.push([t("cleared"), cleared]);
         if (added.length) lines.push([t("inactive"), added]);
       }
+      if (!device.online && lines.length) delayed = true;
     }
     if (!title && !lines.length) continue;
     const key = JSON.stringify([title, lines]);
     const group = groups.get(key) ?? { names: [], title, lines };
-    group.names.push(shown);
+    group.names.push(memberName(computer));
     groups.set(key, group);
   }
   if (!groups.size) return null;
@@ -474,6 +489,7 @@ function GroupChanges(props: Review & { keys: Choice[] | undefined; keyName?: (i
             : (keys || title === "leaving") && <div class="devices-muted">{t("keep")}</div>}
         </div>
       ))}
+      {delayed && <span class="devices-muted">{t("delayed")}</span>}
     </div>
   );
 }

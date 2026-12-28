@@ -3081,6 +3081,26 @@ test("even one linked computer can get a group with its own choice of tool keys"
   expect(m.text()).toContain("Only checked accounts");
 });
 
+test("group access changes identify offline members until they reconnect", async () => {
+  const w = world({ devices: home(laptop, offlineBox, neverBox), accounts: [codexAccount] });
+  const m = await w.mount();
+  await w.click(button(m.root, "New group"));
+  const labels = () => all(m.root, "label").map((label) => label.textContent);
+  const review = () => parts(m.root, "group-changes")[0]?.textContent;
+  expect(labels()).toContain("attic · Offline");
+  expect(labels()).toContain("garage · Not connected yet");
+  await change(ticks(m.root)[0]);
+  expect(review()).not.toContain("Offline");
+  await change(ticks(m.root)[1]);
+  expect(review()).toContain("attic · Offline");
+  expect(review()).toContain("Offline computers need to connect to receive changes.");
+  w.state.devices = home(laptop, { ...offlineBox, online: true }, neverBox);
+  await w.emit("devices.changed");
+  expect(labels()).toContain("attic");
+  expect(review()).toContain("attic");
+  expect(review()).not.toContain("Offline");
+});
+
 test("group search stays clearable when another group takes the ninth computer", async () => {
   const boxes = Array.from({ length: 9 }, (_, i) => deviceN(i + 1));
   const w = world({ devices: home(...boxes), accounts: [codexAccount] });
