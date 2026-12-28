@@ -448,6 +448,50 @@ func TestRequestLogKeptWhenHandlerPanics(t *testing.T) {
 	}
 }
 
+func TestErrorLogKeepsAStreamThatFailedAfterStatusOK(t *testing.T) {
+	dir := t.TempDir()
+	g := &Generation{RequestLog: &RequestLog{Dir: dir, Redact: protocol.NewRedactor()}}
+	req := httptest.NewRequest(http.MethodPost, "/v1/messages", nil)
+	rec := httptest.NewRecorder()
+	head := strings.Repeat("h\n", (errorLoggedHead-4)/2) + "🍀"
+	tail := strings.Repeat("\nt", errorLoggedTail/2)
+	body := head + "gone" + tail
+	logged(rec, req, g, func(w http.ResponseWriter, r *http.Request) {
+		tr := traceOf(r)
+		tr.attempts = 1
+		w.WriteHeader(http.StatusOK)
+		rc := http.NewResponseController(w)
+		var buf [173]byte
+		for text := body; len(text) > 0; {
+			n := copy(buf[:], text)
+			_, _ = w.Write(buf[:n])
+			_, _ = w.Write(nil)
+			if err := rc.Flush(); err != nil {
+				t.Fatal(err)
+			}
+			text = text[n:]
+		}
+		clear(buf[:])
+		tr.failed = true
+	})
+	g.RequestLog.Wait()
+	if rec.Code != http.StatusOK || rec.Body.String() != body {
+		t.Fatal("the client received a changed response")
+	}
+	files, err := filepath.Glob(filepath.Join(dir, "error-*.log"))
+	if err != nil || len(files) != 1 {
+		t.Fatalf("error logs: %v, %v", files, err)
+	}
+	got, err := os.ReadFile(files[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := head + "\n[... 4 bytes not logged ...]\n" + tail
+	if !bytes.Contains(got, []byte(want)) {
+		t.Error("the failed stream's log lost the head, cut marker or tail")
+	}
+}
+
 func TestRequestLogErrorsOnlySkipsOKReply(t *testing.T) {
 	dir := t.TempDir()
 	g := &Generation{RequestLog: &RequestLog{Dir: dir, Redact: protocol.NewRedactor()}}

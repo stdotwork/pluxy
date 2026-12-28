@@ -63,6 +63,7 @@ const (
 
 type capture struct {
 	mu        sync.Mutex
+	prefix    [][]byte
 	head      []byte
 	tail      []byte
 	at        int
@@ -92,12 +93,13 @@ func (c *capture) Write(p []byte) (int, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	n := len(p)
-	c.written += int64(n)
-	if room := c.headLimit - len(c.head); room > 0 {
-		k := min(room, len(p))
-		c.head = append(c.head, p[:k]...)
+	if c.written < int64(c.headLimit) {
+		room := c.headLimit - int(c.written)
+		k := min(room, n)
+		c.appendHead(p[:k], room)
 		p = p[k:]
 	}
+	c.written += int64(n)
 	for len(p) > 0 {
 		if len(c.tail) < c.tailLimit {
 			k := min(c.tailLimit-len(c.tail), len(p))
@@ -112,16 +114,38 @@ func (c *capture) Write(p []byte) (int, error) {
 	return n, nil
 }
 
+func (c *capture) appendHead(p []byte, room int) {
+	const minBlock = 2 << 10
+	if cap(c.head) >= minBlock && len(p) > cap(c.head)-len(c.head) {
+		n := copy(c.head[len(c.head):cap(c.head)], p)
+		c.prefix = append(c.prefix, c.head[:cap(c.head)])
+		p = p[n:]
+		next := min(2*cap(c.head), 8<<10)
+		c.head = make([]byte, 0, min(room-n, max(next, len(p))))
+	}
+	c.head = append(c.head, p...)
+}
+
 func (c *capture) bytes() []byte {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	tail := append(slices.Clone(c.tail[c.at:]), c.tail[:c.at]...)
-	skipped := c.written - int64(len(c.head)+len(tail))
+	skipped := c.written - int64(c.headLimit+c.tailLimit)
 	if skipped <= 0 {
-		return append(slices.Clone(c.head), tail...)
+		out := slices.Grow([]byte(nil), int(c.written))
+		for _, block := range c.prefix {
+			out = append(out, block...)
+		}
+		out = append(out, c.head...)
+		out = append(out, c.tail[c.at:]...)
+		return append(out, c.tail[:c.at]...)
 	}
-	head, end := trimGap(c.redact, string(c.head), string(tail))
-	skipped += int64(len(c.head) - len(head) + len(tail) - len(end))
+	first := c.head
+	if len(c.prefix) > 0 {
+		first = slices.Concat(append(c.prefix, first)...)
+	}
+	tail := slices.Concat(c.tail[c.at:], c.tail[:c.at])
+	head, end := trimGap(c.redact, string(first), string(tail))
+	skipped += int64(len(first) - len(head) + len(tail) - len(end))
 	return fmt.Appendf([]byte(head), "\n[... %d bytes not logged ...]\n%s", skipped, end)
 }
 
