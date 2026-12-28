@@ -72,6 +72,27 @@ func TestSchemaDefinitionsRenamedToDefs(t *testing.T) {
 }
 
 func TestSchemaRootRefResolved(t *testing.T) {
+	for _, key := range []string{"$defs", "definitions"} {
+		for _, tc := range []struct{ token, want string }{
+			{"a~1b", "slash"},
+			{"a~01b", "tilde"},
+		} {
+			t.Run(key+"/"+tc.token, func(t *testing.T) {
+				got := responsesBody(t, `{"model":"grok-4.6","input":[],"tools":[{"type":"function","name":"f","parameters":{
+					"$ref":"#/`+key+`/`+tc.token+`",
+					"`+key+`":{
+						"a/b":{"type":"object","title":"slash"},
+						"a~1b":{"type":"object","title":"tilde"},
+						"a~01b":{"type":"object","title":"raw"}
+					}}}]}`)
+				params := toolsOf(t, got)[0]["parameters"].(map[string]any)
+				if params["title"] != tc.want || params["$ref"] != nil {
+					t.Errorf("parameters = %v, want definition %q", params, tc.want)
+				}
+			})
+		}
+	}
+
 	t.Run("single root ref with root key precedence", func(t *testing.T) {
 		got := responsesBody(t, `{"model":"grok-4.6","input":[],"tools":[{"type":"function","name":"f","parameters":{
 			"$ref":"#/$defs/Args",

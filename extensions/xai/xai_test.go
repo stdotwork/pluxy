@@ -47,6 +47,29 @@ func responsesBody(t *testing.T, body string) []byte {
 	return out
 }
 
+func TestNativeResponsesRequiresObject(t *testing.T) {
+	for _, body := range []string{`[]`, `{`, `null`} {
+		req := llm.Request{Model: "grok-4.6", Native: &llm.Native{Format: llm.FormatOpenAIResponses, Body: json.RawMessage(body)}}
+		_, _, err := buildBody(req)
+		var e *llm.Error
+		if !errors.As(err, &e) || e.Code != llm.CodeInvalidRequest || e.Scope != llm.ScopeRequest {
+			t.Errorf("body %s: got %v, want invalid request", body, err)
+		}
+	}
+}
+
+func TestDecodeObject(t *testing.T) {
+	if _, err := decodeObject([]byte("null")); err == nil {
+		t.Error("accepted null as an object")
+	}
+	if m, err := decodeObject([]byte("{}")); err != nil || m == nil || len(m) != 0 {
+		t.Errorf("empty object: got %v, %v", m, err)
+	}
+	if m, err := decodeObject([]byte(`{"n":9007199254740993}`)); err != nil || m["n"] != json.Number("9007199254740993") {
+		t.Errorf("integer precision: got %v, %v", m, err)
+	}
+}
+
 func TestStreamFlagFollowsClient(t *testing.T) {
 	got := responsesBody(t, `{"model":"grok-4.6","input":[{"role":"user","content":"hi"}]}`)
 	sameJSON(t, "non-stream", got, `{"model":"grok-4.6","store":false,"include":["reasoning.encrypted_content"],"stream":false,"input":[{"role":"user","content":"hi"}]}`)
