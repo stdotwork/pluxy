@@ -94,6 +94,7 @@ export interface SectionInput {
   windows: ReadonlyMap<string, Windows>;
   running?: ReadonlySet<string>;
   statusFailed: boolean;
+  safeMode?: boolean;
   chains?: readonly Chain[];
   packages?: readonly Pick<Package, "id" | "enabled" | "kinds">[];
   now: number;
@@ -163,6 +164,7 @@ export function sectionsOf(input: SectionInput): Section[] {
               now,
               running: input.running,
               unchecked: input.statusFailed,
+              safeMode: input.safeMode,
               servingKind: kind,
               chains: input.chains,
               packages: input.packages,

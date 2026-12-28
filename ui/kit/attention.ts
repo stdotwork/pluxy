@@ -27,6 +27,7 @@ export function useNeedsYou(api: Api, events: EventHub, active: boolean): number
           status: accountStatus(account, {
             now: Date.now(),
             running,
+            safeMode: !statusFailed && status.body?.safe_mode,
             unchecked: statusFailed,
             packages: packages.status === 200 ? packages.body?.packages : undefined,
           }),

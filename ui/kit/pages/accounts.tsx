@@ -557,6 +557,7 @@ function useAccountPool() {
     windows,
     running,
     statusFailed,
+    safeMode: status.data?.safe_mode,
     chains: chains.data?.chains,
     packages: packages.data?.packages,
     now,

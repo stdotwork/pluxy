@@ -1022,6 +1022,20 @@ const pickFrom = async (root: FakeNode, name: string, item: string) => {
   await click(found);
 };
 
+test("safe mode pauses providers without offering to install them", async () => {
+  const accounts = reply(account("a"), account("b"), account("off", { disabled: true }));
+  const status = { status: 200, body: { extensions: [], safe_mode: true } };
+  const page = await mount([accounts], { status: [status] });
+  expect(rows(page.root).map((r) => state(r)?.textContent)).toEqual([
+    "Paused in safe mode",
+    "Paused in safe mode",
+    "Turned off",
+  ]);
+  expect(page.text()).toContain("without -safe-mode");
+  expect(page.text()).not.toContain("Install Claude");
+  expect(page.text()).not.toContain("Not installed");
+});
+
 test("accounts whose service is not installed share one message and one button, and their rows repeat neither", async () => {
   const health = { state: "no_provider", action: "install_extension" } as Account["health"];
   const page = await mount([

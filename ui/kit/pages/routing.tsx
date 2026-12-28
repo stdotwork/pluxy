@@ -162,6 +162,7 @@ export function RoutingPage() {
         windows,
         running,
         statusFailed: status.phase === "failed" && status.data === undefined,
+        safeMode: status.data?.safe_mode,
         chains: chains.data?.chains,
         packages: packages.data?.packages,
         now,
