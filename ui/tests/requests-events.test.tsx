@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, jest, test } from "bun:test";
+import { afterEach, beforeEach, expect, jest, setSystemTime, test } from "bun:test";
 import type { ComponentChildren } from "preact";
 import { act } from "preact/test-utils";
 import { api } from "../kit/api";
@@ -26,7 +26,10 @@ afterEach(() => {
     else Reflect.deleteProperty(globalThis, name);
   }
   restoreDom();
-  if (jest.isFakeTimers()) jest.useRealTimers();
+  if (jest.isFakeTimers()) {
+    setSystemTime();
+    jest.useRealTimers();
+  }
 });
 
 const FOLLOWED = ["/client-keys", "/settings"];
@@ -554,6 +557,43 @@ const causeCounts = ({ root }: Awaited<ReturnType<typeof mountWith>>) =>
   all(root, "button").flatMap((b) =>
     b.attributes.filter((a) => a.name === "data-reason").map((a) => [a.value, b.firstChild?.textContent]),
   );
+
+for (const asleep of [false, true]) {
+  test(`Today replaces yesterday's requests and failure counts ${asleep ? "on return" : "at midnight"}`, async () => {
+    jest.useFakeTimers();
+    const midnight = new Date(2026, 11, 28);
+    setSystemTime(midnight.getTime() - 2000);
+    location.hash = "#/requests?when=today&failed=1";
+    const old = { ...failed(7), timestamp: new Date(Date.now() - 10).toISOString() };
+    const fresh = { ...failed(8, "quota"), timestamp: midnight.toISOString() };
+    const starts: string[] = [];
+    const page = await mountWith(<RequestsPage />, (path) => {
+      if (!path.startsWith("/usage/events")) return requestsAnswer(path);
+      const since = new URL(path, "http://localhost").searchParams.get("since") ?? "";
+      starts.push(since);
+      return failures(since === fresh.timestamp ? fresh : old);
+    });
+    expect(page.root.textContent).toContain("model-7");
+    expect(causeCounts(page)).toEqual([["rate_limit", "1"]]);
+    const doc = page.root.ownerDocument;
+    if (asleep) {
+      doc.visibilityState = "hidden";
+      doc.dispatch("visibilitychange");
+    }
+    await advance(2000);
+    if (asleep) {
+      expect(starts).toHaveLength(1);
+      doc.visibilityState = "visible";
+      doc.dispatch("visibilitychange");
+      await settle();
+    }
+    expect(page.root.textContent).toContain("model-8");
+    expect(page.root.textContent).not.toContain("model-7");
+    expect(causeCounts(page)).toEqual([["quota", "1"]]);
+    await advance(3000);
+    expect(starts).toEqual([new Date(2026, 11, 27).toISOString(), fresh.timestamp]);
+  });
+}
 
 test("queued usage during a slow failed-requests read needs just one follow-up for the rows and counts", async () => {
   jest.useFakeTimers();
