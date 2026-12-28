@@ -69,3 +69,81 @@ func TestDeviceAccessDraftCannotUndoGroupAssignment(t *testing.T) {
 		t.Fatalf("fresh write should leave Research and allow all accounts but no tool keys: %+v", changed)
 	}
 }
+
+func TestGroupDraftCannotUndoAccessEditsOnJoiningDevice(t *testing.T) {
+	setTestHome(t)
+	home := startLinkCore(t)
+	askToLink(t, home, startLinkCore(t))()
+	askToLink(t, home, startLinkCore(t))()
+	list := devicesOf(t, home).Devices
+	member, joining := list[0].ID, list[1].ID
+	write := func(method, path, body string, want int) {
+		t.Helper()
+		rec := manageCall(t, home.Management(), method, path, body)
+		if rec.Code != want || want == 409 && errorCodeOf(t, rec) != "conflict" {
+			t.Fatalf("%s %s: %d %s, want %d", method, path, rec.Code, rec.Body, want)
+		}
+	}
+	save := func(body string, want int) {
+		t.Helper()
+		write(http.MethodPut, "/devices/group", body, want)
+	}
+	draft := func() string {
+		t.Helper()
+		seen := devicesOf(t, home)
+		if !seen.GroupAccessRevisions {
+			t.Fatal("GET /devices did not offer access revisions for group edits")
+		}
+		revision := seen.GroupRevisions["North"]
+		body, err := json.Marshal(management.DeviceGroup{
+			Name: "North", GroupRevision: &revision, Devices: []string{member, joining},
+			AllClientKeys: true, AccessRevisions: map[string]string{
+				member: seen.Devices[0].AccessRevision, joining: seen.Devices[1].AccessRevision,
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(body)
+	}
+	for _, guard := range []string{
+		`"group_revision":"","access_revisions":null`,
+		`"group_revision":"","access_revisions":{}`,
+		fmt.Sprintf(`"group_revision":"","access_revisions":{%q:""}`, member),
+		fmt.Sprintf(`"access_revisions":{%q:"seen"}`, member),
+	} {
+		save(fmt.Sprintf(`{"name":"North","devices":[%q],"limited_to":[],%s}`, member, guard), 400)
+	}
+	save(fmt.Sprintf(`{"name":"North","devices":[%q],"limited_to":[]}`, member), 200)
+	before := draft()
+	write(http.MethodPatch, "/devices/"+joining, `{"limited_to":[]}`, 200)
+	save(before, 409)
+	for _, d := range devicesOf(t, home).Devices {
+		if d.LimitedTo == nil || len(*d.LimitedTo) != 0 || d.ID == member && d.Group != "North" || d.ID == joining && d.Group != "" {
+			t.Fatalf("stale group edit changed access: %+v", d)
+		}
+	}
+
+	before = draft()
+	save(fmt.Sprintf(`{"name":"West","devices":[%q],"limited_to":[],"client_key_ids":[]}`, joining), 200)
+	save(before, 409)
+	save(`{"name":"West","devices":[],"limited_to":[]}`, 200)
+	save(before, 409)
+	if d := devicesOf(t, home).Devices[1]; d.Group != "" || d.ClientKeyIDs == nil || len(*d.ClientKeyIDs) != 0 {
+		t.Fatalf("stale group edit restored tool keys: %+v", d)
+	}
+
+	before = draft()
+	write(http.MethodPatch, "/devices/"+joining, `{"limited_to":[]}`, 200)
+	save(before, 200)
+	save(draft(), 200)
+	for _, d := range devicesOf(t, home).Devices {
+		if d.Group != "North" || d.LimitedTo != nil || d.ClientKeyIDs != nil {
+			t.Fatalf("fresh group edit: %+v", d)
+		}
+	}
+	write(http.MethodPatch, "/devices/"+joining, `{"limited_to":null}`, 200)
+	before = draft()
+	write(http.MethodDelete, "/devices/"+joining, "", 200)
+	save(before, 409)
+}

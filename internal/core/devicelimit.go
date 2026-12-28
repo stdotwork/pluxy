@@ -169,11 +169,12 @@ func (o homeOwned) only(accounts []string, providers map[string]bool) homeOwned 
 
 func (c *Core) setDeviceGroup(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		GroupRevision *string   `json:"group_revision"`
-		Name          string    `json:"name"`
-		Devices       []string  `json:"devices"`
-		ClientKeyIDs  *[]string `json:"client_key_ids"`
-		AllClientKeys bool      `json:"all_client_keys"`
+		GroupRevision   *string         `json:"group_revision"`
+		AccessRevisions json.RawMessage `json:"access_revisions"`
+		Name            string          `json:"name"`
+		Devices         []string        `json:"devices"`
+		ClientKeyIDs    *[]string       `json:"client_key_ids"`
+		AllClientKeys   bool            `json:"all_client_keys"`
 		deviceLimit
 	}
 	if !respond.ReadStrict(w, r, &req) {
@@ -184,8 +185,17 @@ func (c *Core) setDeviceGroup(w http.ResponseWriter, r *http.Request) {
 		respond.Error(w, http.StatusBadRequest, "invalid_request", err.Error())
 		return
 	}
+	var revisions map[string]string
+	if len(req.AccessRevisions) != 0 {
+		if req.GroupRevision == nil || json.Unmarshal(req.AccessRevisions, &revisions) != nil || revisions == nil ||
+			slices.ContainsFunc(req.Devices, func(id string) bool { return revisions[id] == "" }) {
+			respond.Error(w, http.StatusBadRequest, "invalid_request", "send group_revision and an access_revision for each selected device in access_revisions")
+			return
+		}
+	}
 	result, err := c.home.SetGroup(management.DeviceGroup{
-		Name: req.Name, GroupRevision: req.GroupRevision, Devices: req.Devices,
+		AccessRevisions: revisions,
+		Name:            req.Name, GroupRevision: req.GroupRevision, Devices: req.Devices,
 		LimitedTo: accounts, ClientKeyIDs: req.ClientKeyIDs, AllClientKeys: req.AllClientKeys,
 	})
 	if !writeLinkError(w, err, "computer or group") {

@@ -138,3 +138,21 @@ func TestDeviceAccountsStopsIfTheChosenDeviceChanged(t *testing.T) {
 		t.Fatalf("device accounts: exit %d, %s%s", code, out, errOut)
 	}
 }
+
+func TestDeviceGroupUsesRevisionsOfferedByTheHome(t *testing.T) {
+	const devices = `"devices":[{"id":"a","name":"desk","group":"work","access_revision":"desk-seen"},{"id":"b","name":"laptop","access_revision":"laptop-seen"},{"id":"c","name":"other","access_revision":"other"}]`
+	for _, c := range []struct{ offers, want string }{
+		{`"group_access_revisions":true,"group_revisions":{"work":"seen"},`, `"access_revisions":{"a":"desk-seen","b":"laptop-seen"},"group_revision":"seen",`},
+		{`"group_revisions":{"work":"seen"},`, `"group_revision":"seen",`},
+		{"", ""},
+	} {
+		srv, calls := fakeConfigCore(t, map[string]string{
+			"GET /devices": "{" + c.offers + devices + "}", "PUT /devices/group": `{"changed":[]}`,
+		})
+		_, errOut, code := runLogs(srv, false, "device", "group", "work", "desk,laptop", "all")
+		want := "{" + c.want + `"name":"work","devices":["a","b"],"limited_to":null}`
+		if got := calls(); code != 0 || len(got) != 2 || got[1].body != want {
+			t.Errorf("device group: exit %d, calls %+v, %s, want PUT %s", code, got, errOut, want)
+		}
+	}
+}
