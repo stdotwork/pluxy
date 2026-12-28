@@ -882,21 +882,72 @@ fn another_pluxys_service_is_taken_out_from_the_app_and_the_row_goes_off() {
     p.select(&a);
     let sd = Fake::default();
     let mut c = p.open(&sd, false);
-    sd.lock().unwrap().unit = Some((p.program(&a), "/home/someone/.pluxy/config.json".into()));
+    let elsewhere = p.dir.join("other.json");
+    sd.lock().unwrap().unit = Some((p.program(&a), elsewhere.clone()));
     assert!(matches!(
         c.background_query().background_row(),
         background::View::Taken { .. }
     ));
-    c.remove_taken_background().unwrap();
+    c.remove_taken_background(&elsewhere).unwrap();
     assert!(sd.lock().unwrap().unit.is_none());
     assert_eq!(c.background_query().background_row(), background::View::Off);
-    c.remove_taken_background().unwrap();
+    c.remove_taken_background(&elsewhere).unwrap();
     sd.lock().unwrap().unit = Some((p.program(&a), p.config()));
-    c.remove_taken_background().unwrap();
+    c.remove_taken_background(&elsewhere).unwrap();
     assert!(
         sd.lock().unwrap().unit.is_some(),
         "the app's own service is not taken out by this"
     );
+}
+
+#[test]
+fn a_replacement_service_survives_a_stale_removal() {
+    let p = place();
+    let a = p.version(1);
+    p.select(&a);
+    let sd = Fake::default();
+    let mut c = p.open(&sd, false);
+    let approved = p.dir.join("first.json");
+    let replacement = p.dir.join("replacement.json");
+    sd.lock().unwrap().unit = Some((p.program(&a), approved.clone()));
+    assert_eq!(
+        c.background_query().background_row(),
+        background::View::Taken {
+            config: Some(approved.display().to_string()),
+            asked: false
+        }
+    );
+    sd.lock().unwrap().unit = Some((p.program(&a), replacement.clone()));
+    let result = c.remove_taken_background(&approved);
+    let s = sd.lock().unwrap();
+    assert_eq!(
+        s.unit,
+        Some((p.program(&a), replacement)),
+        "{:?}",
+        s.verbs()
+    );
+    assert!(result.unwrap_err().contains("service changed"));
+    assert!(!s.verbs().contains(&"remove"));
+}
+
+#[test]
+fn a_missing_config_never_turns_into_an_unqualified_removal() {
+    let p = place();
+    let a = p.version(1);
+    p.select(&a);
+    let mut c = p.open(&Fake::default(), false);
+    c.service = Arc::new(|_: &File, _: &Path, args: &[&OsStr], _: Duration| {
+        assert_eq!(args[1], "status");
+        Ok(Ran {
+            code: Some(3),
+            stdout: br#"{"installed":true,"state":"inactive"}"#.to_vec(),
+            stderr: vec![],
+        })
+    });
+    assert!(c
+        .remove_taken_background(&p.dir.join("other.json"))
+        .is_err());
+    assert!(c.remove_taken_background(Path::new("")).is_err());
 }
 
 #[test]
@@ -939,7 +990,7 @@ fn the_setups_background_choice_waits_while_another_pluxy_holds_the_slot_and_run
     let a = p.adopt(&crate::managed::real_core());
     p.select(&a);
     let sd = Fake::default();
-    let elsewhere = PathBuf::from("/home/someone/.pluxy/config.json");
+    let elsewhere = p.dir.join("other.json");
     sd.lock().unwrap().unit = Some((p.program(&a), elsewhere.clone()));
     let choices = p.dirs.config.join("install-choices.json");
     fs::write(&choices, br#"{"keep_running":true}"#).unwrap();
@@ -977,7 +1028,7 @@ fn the_setups_background_choice_waits_while_another_pluxy_holds_the_slot_and_run
         }
     );
 
-    c.remove_taken_background().unwrap();
+    c.remove_taken_background(&elsewhere).unwrap();
     assert_eq!(sd.lock().unwrap().unit, Some((p.program(&a), p.config())));
     assert!(!choices.exists());
     assert!(core_of(&mut c).background);
