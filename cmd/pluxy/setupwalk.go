@@ -521,18 +521,33 @@ func (w *setupWalk) offerLink() error {
 	if err != nil || len(accounts) != 0 {
 		return err
 	}
-	if why, err := w.linkBlocker(); err != nil || why != "" {
+	why, err := w.linkBlocker()
+	var ae *management.APIError
+	if errors.As(err, &ae) && !w.stops(err) &&
+		(ae.Status == http.StatusNotFound || ae.Status == http.StatusMethodNotAllowed || ae.Status >= 500) {
+		x.eprintf("warning: could not check links to other computers (%s). Continuing with local setup.\n", x.errCell(err.Error()))
+		return nil
+	}
+	if err != nil || why != "" {
 		return err
 	}
 	return w.chooseSetup(nil)
 }
 
-func (w *setupWalk) linkBlocker() (string, error) {
+func (w *setupWalk) hasLinkOrRequest() (bool, error) {
 	var s management.LinkStatus
 	if _, err := w.x.client.Call(w.x.ctx, http.MethodGet, "/link", nil, nil, &s); err != nil {
+		return false, err
+	}
+	return s.State != management.LinkNone || s.Attempt != nil && s.Attempt.EndedAt == nil, nil
+}
+
+func (w *setupWalk) linkBlocker() (string, error) {
+	active, err := w.hasLinkOrRequest()
+	if err != nil {
 		return "", err
 	}
-	if s.State != management.LinkNone || s.Attempt != nil && s.Attempt.EndedAt == nil {
+	if active {
 		return "this computer already has a link or a link request", nil
 	}
 	var d management.DevicesReply
@@ -665,6 +680,13 @@ func (w *setupWalk) linkStep() error {
 			}
 			printCLIError(w.x.stderr, false, nil, nil, w.x.target, err)
 			return nil
+		}
+		active, checkErr := w.hasLinkOrRequest()
+		if checkErr != nil || active {
+			if checkErr != nil {
+				err = checkErr
+			}
+			return withNextStep{err, "Setup stopped. Run pluxy link status to check the result. If your request is still waiting, pluxy unlink withdraws it."}
 		}
 		printError(w.x.stderr, false, err)
 	}
@@ -1266,6 +1288,16 @@ func (w *setupWalk) finish(f walkFacts) error {
 		}
 		if err := w.attempt(setUpdateCheck(w.x, a == "y")); err != nil {
 			return err
+		}
+		if w.device {
+			current, err := w.load()
+			if err != nil {
+				return err
+			}
+			if !f.done("accounts") && current.done("accounts") {
+				w.say("An account is ready now.\n")
+			}
+			f = current
 		}
 	}
 	if s.FirstRun || w.device {

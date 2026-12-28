@@ -1005,3 +1005,58 @@ func TestSetupCanSignInLocallyAfterBackingOutOfLinking(t *testing.T) {
 	}
 	wantAll(t, "stderr", asked.String(), "API key:", "Add another Claude account?")
 }
+
+func TestSetupCanContinueLocallyWithoutLinkSupport(t *testing.T) {
+	for _, tc := range []struct {
+		path   string
+		status int
+		local  bool
+	}{
+		{"GET /link", http.StatusNotFound, true},
+		{"GET /devices", http.StatusServiceUnavailable, true},
+		{"GET /link", http.StatusUnauthorized, false},
+		{"GET /devices", http.StatusForbidden, false},
+	} {
+		t.Run(http.StatusText(tc.status), func(t *testing.T) {
+			replies := map[string][]cannedReply{
+				"GET /setup":    {ok(`{"first_run":true,"picks":[{"id":"pluxy/claude","kind":"provider","suggested":true}]}`)},
+				"GET /accounts": {listed()}, "GET /status": {ok(`{}`)},
+				"GET /link": {ok(`{"state":"none"}`)},
+			}
+			replies[tc.path] = []cannedReply{{tc.status, apiError("unavailable", http.StatusText(tc.status))}}
+			srv, calls := scriptedCore(t, replies)
+			w, asked := setupAt(srv.URL, "")
+			err := w.run()
+			if tc.local {
+				wantAll(t, "stderr", asked.String(), "warning", http.StatusText(tc.status), "Install Claude?")
+				wantNone(t, "stderr", asked.String(), "Answer [1/2")
+			} else if err == nil || exitCode(err, false) != exitRefused || asked.Len() != 0 {
+				t.Errorf("setup returned %v with prompts %q after %v", err, asked.String(), calls())
+			}
+		})
+	}
+}
+
+func TestSetupChecksTheLentAccountAgainBeforeTestingTheTool(t *testing.T) {
+	f := freshWalk(t)
+	f.firstRun, f.updateAsked = false, false
+	f.clients[0]["state"] = management.ClientStateConfigured
+	f.pick("pluxy/claude")["installed"] = true
+	w, asked := setupAt(f.srv.URL, "\n\n")
+	w.device, w.x.getenv = true, noEnv
+	var out strings.Builder
+	w.x.stdout = &out
+	before, err := w.load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.mu.Lock()
+	f.accounts = []map[string]any{{"id": "work", "name": "Work", "extension": "pluxy/claude", "source": "home", "state": "active", "health": map[string]any{"state": "ok"}}}
+	f.mu.Unlock()
+	if err := w.finish(before); err != nil {
+		t.Fatal(err)
+	}
+	wantAll(t, "stderr", asked.String(), updateCheckQuestion, "Send one short message")
+	wantAll(t, "stdout", out.String(), "fake-model answered")
+	wantNone(t, "stdout", out.String(), "None is ready yet")
+}

@@ -214,3 +214,31 @@ func TestSetupStopsIfTheLinkChangesWhileChoosingAccounts(t *testing.T) {
 		}
 	}
 }
+
+func TestSetupStopsWhenApprovalIsUncertain(t *testing.T) {
+	shortLinkWaits(t)
+	unavailable := cannedReply{http.StatusServiceUnavailable, apiError("unavailable", "try again")}
+	for name, tc := range map[string]struct{ poll, now cannedReply }{
+		"still waiting":  {unavailable, ok(waitingHere)},
+		"already linked": {ok(`{"state":"wait`), ok(linkedHere)},
+		"unknown":        {unavailable, unavailable},
+	} {
+		t.Run(name, func(t *testing.T) {
+			srv, calls := scriptedCore(t, map[string][]cannedReply{
+				"GET /setup": {ok(`{"first_run":true}`)}, "GET /status": {ok(`{}`)},
+				"GET /devices": {ok(`{}`)}, "GET /accounts": {listed()},
+				"GET /link":  {ok(`{"state":"none"}`), tc.poll, tc.now},
+				"POST /link": {{http.StatusAccepted, waitingHere}},
+			})
+			w, asked := setupAt(srv.URL, "2\nhttp://192.168.1.20:7589\nback\n\n")
+			var out bytes.Buffer
+			w.x.stdout = &out
+			err := w.run()
+			if err == nil || strings.Count(asked.String(), "Join code or address") != 1 || slices.ContainsFunc(calls(), changesAnything) {
+				t.Fatalf("setup returned %v after %v\n%s%s", err, calls(), out.String(), asked.String())
+			}
+			wantAll(t, "error", err.Error(), "pluxy link status", "pluxy unlink")
+			wantNone(t, "stdout", out.String(), "Nothing linked", "1/5 Found", "1/2 Tools")
+		})
+	}
+}
