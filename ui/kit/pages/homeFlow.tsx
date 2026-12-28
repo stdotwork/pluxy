@@ -91,12 +91,18 @@ const t = strings("homeFlow", {
   worksNow: "Let go of {home} and make the code",
   copyHow:
     "Choose your copy of the folder your old home kept its sign-ins in. This pluxy then holds those sign-ins itself. One your old home renewed after the copy was made asks you to sign in again.",
-  folder: "Copied folder",
-  picked: { one: "{folder}: 1 sign-in", other: "{folder}: {count} sign-ins" },
-  folderBad: "A file in that folder is not an account record.",
+  folder: "Choose backup folder",
+  picked: { one: "{folder}: 1 JSON file", other: "{folder}: {count} JSON files" },
+  unreadable: "pluxy could not read {file}. Check that the copy is accessible and choose the folder again.",
+  malformed: "{file} contains invalid JSON. Get a complete copy and choose the folder again.",
+  rejected:
+    "pluxy could not restore a sign-in from {file}. Choose a folder with only your old home's sign-in files.",
   folderTooLarge:
     "The account records in that folder total more than 1 MiB, the most pluxy takes at once. Pick a folder that holds a copy of your old home's account files.",
-  folderNone: "That folder holds no account records.",
+  folderNone: "No JSON files found. Choose the folder containing your old home's sign-in files.",
+  folderRejected: "pluxy could not use this backup. Check the sign-in files and choose the folder again.",
+  restoreAccess:
+    "Your old home's groups and account sharing rules aren't in this backup. New links share all accounts by default. Review access before reconnecting each computer.",
   onlyIfGone:
     "Restore this copy on one computer only. Keep your old home off until it has a version of pluxy that can pause renewals. Two homes renewing the same sign-in can sign each other out.",
   noneHow: "This pluxy lets go of {home} and its accounts. Sign in again here to:",
@@ -440,7 +446,8 @@ export function StillHere(props: { link: LinkStatus }) {
 export const MAX_BACKUP_BYTES = 1 << 20;
 
 export type BackupRead =
-  | { kind: "read"; folder: string; accounts: unknown[] }
+  | { kind: "read"; folder: string; accounts: unknown[]; names: string[] }
+  | { kind: "file"; problem: "unreadable" | "malformed" | "rejected"; name: string }
   | { kind: "none"; folder: string }
   | { kind: "refused"; problem: string };
 
@@ -455,16 +462,26 @@ export async function readBackup(files: readonly BackupFile[]): Promise<BackupRe
   );
   if (list.reduce((total, f) => total + f.size, 0) > MAX_BACKUP_BYTES)
     return { kind: "refused", problem: t("folderTooLarge") };
+  if (list.length === 0) return { kind: "none", folder };
+  const accounts: unknown[] = [];
+  for (const file of list) {
+    try {
+      accounts.push(JSON.parse(await file.text()));
+    } catch (e) {
+      return {
+        kind: "file",
+        problem: e instanceof SyntaxError ? "malformed" : "unreadable",
+        name: file.name,
+      };
+    }
+  }
   try {
-    const accounts: unknown[] = await Promise.all(
-      list.map(async (f): Promise<unknown> => JSON.parse(await f.text())),
-    );
     if (new TextEncoder().encode(JSON.stringify({ accounts })).length > MAX_BACKUP_BYTES)
       return { kind: "refused", problem: t("folderTooLarge") };
-    return accounts.length === 0 ? { kind: "none", folder } : { kind: "read", folder, accounts };
   } catch {
-    return { kind: "refused", problem: t("folderBad") };
+    return { kind: "refused", problem: t("folderRejected") };
   }
+  return { kind: "read", folder, accounts, names: list.map((file) => file.name) };
 }
 
 const isTakeOverReply = (body: unknown): body is TakeOverReply =>
@@ -644,6 +661,18 @@ function FromCopy(props: { reload: () => void; back: ComponentChildren; done: ()
   const confirm = async () => {
     if (read?.kind !== "read") return;
     const r = await act.run(() => api.takeOver(read.accounts));
+    if (r?.status === 400 && r.error?.code === "invalid_request") {
+      const d = r.details;
+      const index = d && typeof d === "object" && "backup_index" in d ? d.backup_index : undefined;
+      const name = typeof index === "number" && read.names[index];
+      if (name) {
+        act.clear();
+        setRead({ kind: "file", problem: "rejected", name });
+      } else {
+        setRead({ kind: "refused", problem: t("folderRejected") });
+      }
+      return;
+    }
     if (!r || r.status >= 300 || r.status === 0) return;
     const body = isTakeOverReply(r.body) ? r.body : undefined;
     const cancelled = body?.moves_cancelled ?? [];
@@ -660,10 +689,13 @@ function FromCopy(props: { reload: () => void; back: ComponentChildren; done: ()
   return (
     <>
       <p>{t("copyHow")}</p>
-      <label class="devices-backup">
-        <span>{t("folder")}</span>
+      <div class="devices-backup">
+        <Button disabled={act.busy} onClick={() => picker.current?.click()}>
+          {t("folder")}
+        </Button>
         <input
           type="file"
+          hidden
           multiple
           disabled={act.busy}
           ref={(el) => {
@@ -675,17 +707,24 @@ function FromCopy(props: { reload: () => void; back: ComponentChildren; done: ()
             act.clear();
             const { files } = e.currentTarget;
             const result = await readBackup(Array.from(files ?? []));
-            if (picker.current?.files === files) setRead(result);
+            if (picker.current && picker.current.files === files) {
+              picker.current.value = "";
+              setRead(result);
+            }
           }}
         />
-      </label>
-      {read?.kind === "read" && (
-        <p class="devices-muted">{t("picked", { folder: read.folder, count: read.accounts.length })}</p>
-      )}
+        {read?.kind === "read" && (
+          <span class="devices-muted">
+            {t("picked", { folder: p.id(read.folder), count: read.accounts.length })}
+          </span>
+        )}
+      </div>
+      {read?.kind === "file" && <Notice tone="danger">{t(read.problem, { file: p.id(read.name) })}</Notice>}
       {read?.kind === "none" && <Notice tone="danger">{t("folderNone")}</Notice>}
       {read?.kind === "refused" && <Notice tone="danger">{read.problem}</Notice>}
+      <p>{t("restoreAccess")}</p>
       <p class="devices-muted">{t("onlyIfGone")}</p>
-      {act.error && <LinkError error={act.error} />}
+      {act.error && !(p.on && read?.kind === "refused") && <LinkError error={act.error} />}
       <div class="actions">
         <Button variant="primary" busy={act.busy} disabled={read?.kind !== "read"} onClick={confirm}>
           {t("becomeNow")}

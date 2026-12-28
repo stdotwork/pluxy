@@ -158,3 +158,43 @@ func TestMeterRetryAtOnlyWhatTheReplyTold(t *testing.T) {
 		}
 	}
 }
+
+func TestRequestTooLargeExplainsTheLocalLimit(t *testing.T) {
+	logs := captureLog(t)
+	h, store := failureHandler(t, nil, nil)
+	r := httptest.NewRequest(http.MethodPost, "/v1/responses", strings.NewReader(`{"model":"m","input":"private text"}`))
+	r.Header.Set("Authorization", "Bearer k")
+	w := httptest.NewRecorder()
+	r.ContentLength = MaxRequestBody + 1
+	r.Body = http.MaxBytesReader(w, r.Body, 16)
+	h.ServeHTTP(w, r)
+	trace := w.Header().Get(TraceHeader)
+	if w.Code != http.StatusRequestEntityTooLarge || trace == "" || !strings.Contains(logs.String(), trace) {
+		t.Fatalf("status %d, trace %q, logs %s", w.Code, trace, logs)
+	}
+	for _, text := range []string{w.Body.String(), logs.String()} {
+		if !strings.Contains(text, "33554433 bytes") || !strings.Contains(text, "pluxy's 32 MiB limit") ||
+			!strings.Contains(text, "fewer attachments") || strings.Contains(text, "private text") {
+			t.Errorf("want the size limit and advice without the input, got %s", text)
+		}
+	}
+	if n := len(store.Events(usage.Filter{}, 0, 10).Events); n != 0 {
+		t.Errorf("recorded %d events before parsing the request", n)
+	}
+}
+
+func TestRequestTooLargeNamesTheSizeThatHitTheLimit(t *testing.T) {
+	for _, tc := range []struct{ coding, decoded, want string }{
+		{"zstd", "", "compressed request body"},
+		{"zstd", "zstd", "decompressed request body"},
+		{"gzip", "gzip", "decompressed request body"},
+	} {
+		r := httptest.NewRequest(http.MethodPost, "/v1/responses", nil)
+		r.Header.Set("Content-Encoding", tc.coding)
+		r.ContentLength = MaxRequestBody + 1
+		_, e, _ := bodyReadFailure(r, &http.MaxBytesError{Limit: MaxRequestBody}, tc.decoded)
+		if e == nil || !strings.Contains(e.Message, "The "+tc.want) || strings.Contains(e.Message, "33554433 bytes") != (tc.decoded == "") {
+			t.Errorf("coding %q, decoded %q: %v", tc.coding, tc.decoded, e)
+		}
+	}
+}

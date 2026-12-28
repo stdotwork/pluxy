@@ -64,7 +64,7 @@ import { sendOnVersion } from "./settingsWrite.rules";
 import { onThisMachine } from "./setup.helpers";
 import { pageTitle } from "./titles";
 import { ACTIVITY_QUERY, activityOf, type ToolActivity, useToolRequests } from "./toolActivity";
-import { RECONNECT_CODES, refusedTest, testFix } from "./toolFix";
+import { homeAccess, noLinkedAccounts, refusedTest, testFix } from "./toolFix";
 import { ToolMark, toolHref } from "./toolMark";
 import { LastAnswer, startsWithText, ToolActivityChart } from "./toolRowParts";
 import {
@@ -101,6 +101,8 @@ const t = strings("tools", {
   incomplete: "Setup didn’t finish. Some settings are still in the file.",
   testProblem: "Connected · Test failed",
   accounts: "Check accounts",
+  chooseModel: "Choose another model",
+  unavailable: "Unavailable here",
   connectedCount: "{count} of {total} connected",
   none: "No coding tools found. After you install one, press Refresh.",
   appTools: "Claude Desktop, Grok Build and Hermes Agent are set up from the desktop app.",
@@ -381,15 +383,32 @@ function ToolsSkeleton() {
 
 export function modelOptions(
   models: readonly string[],
-  groups: readonly { extension: string; models: readonly string[] }[] = [],
+  groups?: readonly { extension: string; models: readonly string[] }[] | null,
   selected = "",
 ): SelectOption<string>[] {
   const listed =
-    groups.length > 1
+    groups && groups.length > 1
       ? groups.flatMap((g) => g.models.map((m) => ({ value: m, label: m, hint: providerName(g.extension) })))
       : models.map((m) => ({ value: m, label: m }));
   const known = !selected || listed.some((o) => o.value === selected);
-  return known ? listed : [{ value: selected, label: selected }, ...listed];
+  return known
+    ? listed
+    : [{ value: selected, label: selected, hint: t("unavailable"), disabled: true }, ...listed];
+}
+
+export function useToolPaste(id: string, model?: string) {
+  const { api } = useKit();
+  const paste = useLoad("clientPaste", async () => {
+    const result = await api.clientPaste(id, undefined, model);
+    return model && result.status === 422 && result.error?.code === "refused" ? api.clientPaste(id) : result;
+  });
+  const askedFor = useRef(model);
+  useEffect(() => {
+    if (askedFor.current === model) return;
+    askedFor.current = model;
+    paste.reload();
+  }, [model, paste.reload]);
+  return paste;
 }
 
 export function Steps(props: {
@@ -404,13 +423,7 @@ export function Steps(props: {
   const tool = props.client.name;
   const modelId = useId();
   const model = props.model;
-  const paste = useLoad("clientPaste", () => api.clientPaste(props.client.id, undefined, model));
-  const askedFor = useRef(model);
-  useEffect(() => {
-    if (askedFor.current === model) return;
-    askedFor.current = model;
-    paste.reload();
-  }, [model, paste.reload]);
+  const paste = useToolPaste(props.client.id, model);
   const keys = useLoad("keys", api.clientKeys);
   const ownKeys = (keys.data?.keys ?? []).filter((k) => k.source !== "home");
   const earlier = ownKeys.filter((k) => k.label?.trim() === tool).length;
@@ -650,6 +663,7 @@ export interface RowNote {
   model?: string;
   request?: string;
   reconnect?: boolean;
+  modelHref?: string;
   failedTest?: "unserved" | "other";
 }
 
@@ -697,6 +711,7 @@ export function ConnectButtons(props: {
   primary?: boolean;
   single?: boolean;
   dangerDisconnect?: boolean;
+  testButton?: (disabled: boolean) => ComponentChildren;
   onDone: (note: RowNote) => void;
   onChanged: () => void;
 }) {
@@ -751,6 +766,7 @@ export function ConnectButtons(props: {
     byPluxy || (props.single && props.client.state === "needs-update") ? t("connectAgain") : t("connect");
   return (
     <>
+      {props.testButton?.(action.busy)}
       {showConnect && (
         <Button
           size="small"
@@ -791,6 +807,7 @@ export function useRowNote() {
 }
 
 export function NoteLine(props: { note: RowNote; onUndo?: () => void; onReconnect?: () => void }) {
+  const computer = useComputer();
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => ref.current?.focus(), [props.note]);
   useLayoutEffect(() => {
@@ -813,7 +830,13 @@ export function NoteLine(props: { note: RowNote; onUndo?: () => void; onReconnec
         {props.note.failedTest === "unserved" && (
           <>
             {" "}
-            <a href="#/accounts">{t("accounts")}</a>
+            {computer?.linked && homeAccess(computer.where)} <a href="#/accounts">{t("accounts")}</a>
+            {props.note.modelHref && (
+              <>
+                {" "}
+                <a href={props.note.modelHref}>{t("chooseModel")}</a>
+              </>
+            )}
           </>
         )}
         {props.onReconnect && props.note.reconnect && (
@@ -907,6 +930,7 @@ export function ToolListView(
   const remote = props.remote ?? !onThisMachine(host.address);
   const requests = useToolRequests(setup.data?.found.clients ?? [], () => props.onUsed?.());
   const rows = {
+    noAccount: state.accounts.data?.accounts.length === 0,
     usage: props.usage,
     requests,
     toolAction: props.toolAction,
@@ -925,7 +949,7 @@ export function ToolListView(
   const noAccount = state.accounts.phase === "ready" && state.accounts.data?.accounts.length === 0;
   const account = (
     <Notice tone="warn">
-      {t("noAccount")}{" "}
+      {computer?.linked ? noLinkedAccounts(computer.where) : t("noAccount")}{" "}
       {props.onAddAccount ? (
         <Button size="small" onClick={props.onAddAccount}>
           {t("addAccount")}
@@ -1012,6 +1036,7 @@ export function ToolListView(
 }
 
 function ToolListRow(props: {
+  noAccount: boolean;
   client: SetupClient;
   custom?: ComponentChildren;
   connect: boolean;
@@ -1054,14 +1079,15 @@ function ToolListRow(props: {
         request: r.request_id,
       });
     }
-    const refused = refusedTest(reply.error?.code, tool);
+    const refused = refusedTest(reply.error?.code, tool, client.model);
     if (refused) {
-      const reconnect = RECONNECT_CODES.has(reply.error?.code) && props.connect;
+      const unserved = reply.error?.code === "unserved";
       return props.onNote({
         tone: "danger",
         text: refused,
-        failedTest: reply.error?.code === "unserved" ? "unserved" : "other",
-        reconnect,
+        failedTest: unserved ? "unserved" : "other",
+        modelHref: unserved && props.connect && !props.noAccount ? toolHref(client.id) : undefined,
+        reconnect: !unserved && props.connect,
       });
     }
     const why = p.text(r?.error ?? problem(reply) ?? "").replace(/[.\s]+$/, "");
@@ -1123,7 +1149,7 @@ function ToolListRow(props: {
     (client.state === "needs-update" ||
       settingsLeft(client) ||
       client.state === "refused" ||
-      props.note?.failedTest !== undefined);
+      (props.note?.failedTest !== undefined && !props.note.modelHref));
   const offers = props.connect && !connected && client.connected_by_pluxy !== true && path;
   const outside = connected && !props.own && !props.custom && !client.connected_by_pluxy;
   const reason = settingsLeft(client)
@@ -1195,6 +1221,7 @@ function ToolListRow(props: {
 }
 
 function ToolRows(props: {
+  noAccount: boolean;
   groups: ToolGroups;
   toolAction?: ToolsOptions["toolAction"];
   toolConnectable?: ToolsOptions["toolConnectable"];
@@ -1231,6 +1258,7 @@ function ToolRows(props: {
     const own = props.extraTools?.includes(client) === true;
     return (
       <ToolListRow
+        noAccount={props.noAccount}
         key={client.id}
         client={client}
         custom={hasCustom ? custom : undefined}

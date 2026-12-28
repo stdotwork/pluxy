@@ -95,6 +95,9 @@ func writeAccessLine(status int, start time.Time, r *http.Request, t *trace) {
 		}
 	}
 	line := fmt.Sprintf("%d | %s | %s | %s %s | %s | %s", status, latency, client, r.Method, logField(r.URL.Path), traceID, account)
+	if t != nil && t.sizeError != "" {
+		line += " | " + t.sizeError
+	}
 	if status >= http.StatusBadRequest && status != statusClientLeft {
 		log.Printf("warning: %s", line)
 		return

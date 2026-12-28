@@ -20,8 +20,8 @@ Two routes take a key of their own: [`GET /v0/quota`](#quota-for-outside-tools) 
 
 ## Endpoints
 
-A request body may be compressed with gzip or zstd, named in `Content-Encoding`. The size limit counts
-it decompressed.
+A request body may be compressed with gzip or zstd, named in `Content-Encoding`. The size limit applies
+after decompression. For zstd it also applies to the compressed body.
 
 | Route | What it serves |
 | --- | --- |
@@ -44,7 +44,14 @@ it decompressed.
 Not served: Conversations, vector stores, containers, fine-tuning, stored chat completions, Gemini
 file search stores and `/v1/videos/characters`.
 
-A request body is at most 32 MiB (413), as for the Claude API. On a Responses WebSocket a larger message closes the socket.
+A request body is at most 32 MiB. On a Responses WebSocket a larger message closes the socket.
+
+If pluxy returns HTTP 413 because the body exceeds this limit, start a new chat or send fewer
+attachments. pluxy refuses the request before it appears in history. Look for the trace ID
+from `X-CPA-TRACE-ID` in **Requests** → **pluxy's log** or run `pluxy log show --problems`.
+If a provider returns 413 and the request appears in history, run `pluxy why <trace>`.
+For Anthropic’s `/v1/messages/count_tokens` and Gemini’s `:countTokens`, read the error in the
+client reply. These two routes stay out of history.
 
 ### Which accounts serve what
 

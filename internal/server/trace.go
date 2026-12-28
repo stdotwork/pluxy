@@ -27,6 +27,7 @@ type trace struct {
 	attempts                int
 	replyModel              string
 	failed                  bool
+	sizeError               string
 	body                    []byte
 	upstream                *upstreamLog
 	running                 *running

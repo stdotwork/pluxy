@@ -189,8 +189,8 @@ export interface ClientPaste {
   files: { path: string; content: string }[];
   note?: string;
   model?: string;
-  models?: string[];
-  model_groups?: { extension: string; models: string[] }[];
+  models?: string[] | null;
+  model_groups?: { extension: string; models: string[] }[] | null;
 }
 
 export interface ClientTest {

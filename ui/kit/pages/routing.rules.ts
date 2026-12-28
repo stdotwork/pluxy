@@ -1,4 +1,4 @@
-import type { CoreSettings, RoutingStrategies, SettingsChange } from "../api/settings";
+import type { CoreSettings, RoutingStrategies } from "../api/settings";
 import { strings } from "../strings";
 
 const t = strings("routing.rules", {
@@ -186,23 +186,7 @@ export const strategies = (): StrategyOption[] => [
   { value: "least-active", label: t("leastActive"), about: t("leastActiveAbout") },
 ];
 
-export const settingAt = (settings: CoreSettings, key: string): unknown =>
-  key.split(".").reduce<unknown>((v, k) => (v as Record<string, unknown> | undefined)?.[k], settings);
-
-export function nest(key: string, value: unknown): SettingsChange {
-  const path = key.split(".");
-  const last = path.pop() as string;
-  const out: Record<string, unknown> = {};
-  let at = out;
-  for (const k of path) {
-    const inner: Record<string, unknown> = {};
-    at[k] = inner;
-    at = inner;
-  }
-  at[last] = value;
-  return out as SettingsChange;
-}
-
+export { nest, settingAt } from "./settingsWrite.rules";
 export const numberText = (value: unknown, perShown = 1) =>
   typeof value !== "number" ? "" : value < 0 ? String(value) : String(value / perShown);
 

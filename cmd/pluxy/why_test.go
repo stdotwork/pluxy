@@ -46,6 +46,11 @@ func TestWhyTellsTheStoryOfARequest(t *testing.T) {
 			[]string{"✗ m failed", "No account could take it.", "limit used up, back 11:00", "needs sign-in", "→ pluxy account login old-laptop", "in 1h"}, "Why "},
 		{"nothing serves the model", usage.Event{Model: "claude-sonet", Timestamp: now, Failed: true, Status: 404, ErrorCode: "not_found"},
 			[]string{"No account here serves claude-sonet.", "Did the tool mean claude-sonnet?", "→ pluxy models"}, "pluxy log request"},
+		{"the provider's size limit", usage.Event{Model: "m", Timestamp: now, Failed: true, Status: 413, ErrorCode: "invalid_request", Attempts: 1, Account: "work",
+			Tried: []llm.Tried{{Account: "acc_1", Provider: "pluxy/claude", Result: "invalid_request"}}},
+			[]string{"too large for this provider or its extension", "fewer attachments"}, "Send it again"},
+		{"too large before an attempt", usage.Event{Model: "m", Timestamp: now, Failed: true, Status: 413, ErrorCode: "invalid_request", Account: "work"},
+			[]string{"The request was too large.", "fewer attachments"}, "provider"},
 		{"a wrong key", usage.Event{Model: "m", Timestamp: now, Failed: true, Status: 401, ErrorCode: "auth"},
 			[]string{"refused the key", "→ pluxy keys", "→ pluxy connect"}, "provider failed"},
 	} {

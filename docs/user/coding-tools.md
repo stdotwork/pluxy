@@ -30,9 +30,17 @@ and model. Then send a message from the tool itself. Its row shows the model it 
 the account that answered last and the number of requests in the last 24 hours.
 
 **Connected · Test failed** means the tool points at pluxy but the test didn't get an answer.
-Read the reason below the row. If no working account serves the model, choose **Check accounts**
-to turn one on or **Connect again** to let pluxy pick another model. Run **Test** again to
-check the change.
+Read the reason below the row. If no working account serves the model, you have two choices.
+
+- To keep the model, choose **Check accounts**. If you use accounts from another computer,
+  ask whoever runs [your home](devices.md#choose-accounts-for-one-computer) to check which accounts
+  they share with this computer in **Devices**.
+- To switch, select **Choose another model**, pick a model and click **Connect again**.
+  In a terminal, use `pluxy model list` and check a candidate with `pluxy route <model> --for <tool>`.
+  Then run `pluxy tool connect <tool> --model <model>`.
+  Restart the tool so it reads the new settings.
+
+Run **Test** again to check the change.
 
 Codex 0.157 and later keep a server running in the background with the sign-in it started with. After
 you connect or disconnect Codex, run `codex app-server daemon restart`. This can interrupt Codex work in

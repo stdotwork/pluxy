@@ -174,7 +174,8 @@ func readLogLine(l string) logEntry {
 	said := strings.TrimPrefix(strings.TrimPrefix(m[4], "error: "), "warning: ")
 	if r := requestPattern.FindStringSubmatch(said); r != nil {
 		said = r[1] + "  " + r[4]
-		for _, part := range []string{r[2], strings.Trim(r[6], " -"), r[5]} {
+		detail := strings.TrimPrefix(r[6], " - | ")
+		for _, part := range []string{r[2], strings.Trim(detail, " -"), r[5]} {
 			if part != "" {
 				said += " · " + part
 			}

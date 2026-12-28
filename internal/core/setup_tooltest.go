@@ -206,8 +206,11 @@ func (c *Core) toolTestInputs(ctx context.Context, spec clientProbeSpec, keyID, 
 		return "", "", mismatch("the saved model is missing or invalid")
 	}
 	if !slices.Contains(modelIDs(usableModels(id, c.modelsForTool(ctx, id))), model) {
-		return "", "", &editError{http.StatusUnprocessableEntity, "unserved",
-			reconnect(fmt.Sprintf("no account can serve %s, the model it starts with", model))}
+		message := fmt.Sprintf("%s: no account can serve %s. To switch models, run pluxy tool connect %s --model <name>, then restart %s", spec.name, model, id, spec.name)
+		if c.node != nil && c.node.Status().State == management.LinkLinked {
+			message += ". To keep this model, ask whoever runs your home to check the linked computer's account access in Devices"
+		}
+		return "", "", &editError{http.StatusUnprocessableEntity, "unserved", message}
 	}
 	if read.State != stateConfigured {
 		return "", "", mismatch("the saved settings are incomplete for this pluxy or point somewhere else")

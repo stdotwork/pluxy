@@ -1,4 +1,4 @@
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
@@ -45,8 +45,19 @@ test("Devices makes this pluxy your home from a backup folder, after a confirmat
     page.getByText("Choose your copy of the folder your old home kept its sign-ins in"),
   ).toBeVisible();
 
-  await page.locator('input[type="file"]').setInputFiles(folder);
-  await expect(page.getByText(": 1 sign-in")).toBeVisible();
+  const notes = join(folder, "notes.json");
+  writeFileSync(notes, JSON.stringify({ note: "other file" }));
+  const picker = page.locator('input[type="file"]');
+  const confirm = page.getByRole("button", { name: "Make this pluxy your home" });
+  await picker.setInputFiles(folder);
+  await expect(page.getByText(": 2 JSON files")).toBeVisible();
+  await confirm.click();
+  await expect(page.getByText("pluxy could not restore a sign-in from notes.json")).toBeVisible();
+  await expect(confirm).toBeDisabled();
+  rmSync(notes);
+  await picker.setInputFiles(folder);
+  await expect(page.getByText(": 1 JSON file")).toBeVisible();
+  await expect(page.getByText(/notes.json/)).toHaveCount(0);
   if (shots) {
     await page.emulateMedia({ colorScheme: "light" });
     await page.screenshot({ path: join(shots, "devices-make-home-light.png") });
@@ -60,7 +71,7 @@ test("Devices makes this pluxy your home from a backup folder, after a confirmat
     if (response.status() === 200) body.moves_cancelled = ["laptop"];
     await route.fulfill({ response, json: body });
   });
-  await page.getByRole("button", { name: "Make this pluxy your home" }).click();
+  await confirm.click();
   await expect(page.getByText("This pluxy is your home now, with 1 sign-in.")).toBeVisible();
   await expect(
     page.getByText("Moves to your old home cancelled, as the copy has no working sign-in from them: laptop."),
