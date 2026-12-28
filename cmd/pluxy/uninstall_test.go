@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -17,7 +18,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stdotwork/pluxy/internal/core"
 	"github.com/stdotwork/pluxy/internal/host"
+	"github.com/stdotwork/pluxy/internal/network"
 	"github.com/stdotwork/pluxy/internal/packages"
 	"github.com/stdotwork/pluxy/internal/service"
 	"github.com/stdotwork/pluxy/management"
@@ -629,5 +632,40 @@ func TestUninstallFromAnUnpackedFolderRemovesTheKeptEarlierVersionAndNamesTheFol
 	}
 	if want := "The program stays where it is: " + program + ". Delete it to finish."; !strings.Contains(out, want) || strings.Contains(out, "Delete that folder") {
 		t.Errorf("uninstall run by the desktop app's pluxy asks to delete the app's folder; want %q:\n%s", want, out)
+	}
+}
+
+func TestUninstallUnshareFailureGivesASafeRetry(t *testing.T) {
+	share := core.Share{ID: "tailscale", Label: "Tailscale", Shared: network.Shared{
+		URL: "https://home.tail.example", OffCommand: "tailscale serve --https=443 --set-path=/ off",
+	}}
+	for _, problem := range []management.NetworkProblem{
+		{Code: management.TailscaleProblemOtherUser, Message: "pluxy cannot confirm this is the Tailscale profile that shared home.tail.example.", Fix: "switch back to that Tailscale profile and wait for its name to appear before trying again"},
+		{Code: management.TailscaleProblemFailed, Message: "Tailscale did not report the node ID pluxy needs to check this share.", Fix: "wait for Tailscale to report this computer's ID in tailscale status --json and try again"},
+		{Code: management.TailscaleProblemNotRunning, Message: "Tailscale is installed, but its service is not running.", Fix: "open the Tailscale app"},
+		{Code: management.TailscaleProblemNeedsOperator, Message: "Tailscale on this computer lets only an administrator change what it shares, and pluxy runs as test.", Fix: "run pluxy as an administrator of this computer"},
+	} {
+		t.Run(problem.Code, func(t *testing.T) {
+			body, err := json.Marshal(map[string]any{"error": problem})
+			if err != nil {
+				t.Fatal(err)
+			}
+			client := &http.Client{Transport: roundTrip(func(r *http.Request) (*http.Response, error) {
+				if r.Method != http.MethodDelete || r.URL.Path != management.Prefix+"/network/tailscale/share" {
+					t.Fatalf("unexpected request %s %s", r.Method, r.URL.Path)
+				}
+				return &http.Response{StatusCode: http.StatusConflict, Body: io.NopCloser(bytes.NewReader(body))}, nil
+			})}
+			x := &invocation{ctx: t.Context()}
+			u := uninstaller{x: x, config: "work setup/config.json", running: true, keepData: true, shares: []core.Share{share}, client: &management.Client{URL: "http://core.invalid", HTTP: client}}
+			err = u.unshare()
+			if err == nil || len(u.report.Failed) != 1 || len(u.report.Done) != 0 {
+				t.Fatalf("error %v, report %+v", err, u.report)
+			}
+			failure := u.report.Failed[0]
+			msg := failure.What + ": " + failure.Error + "\n" + err.Error()
+			wantNone(t, "failure", msg, share.OffCommand, "still serves core", "removes it by hand", "--yes")
+			wantAll(t, "failure", msg, problem.Message, problem.Fix, "saved address "+share.URL, `pluxy uninstall --config "work setup/config.json" --keep-data`)
+		})
 	}
 }
