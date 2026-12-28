@@ -50,9 +50,9 @@ export function useFix(done: () => unknown): RunFix {
         r = await api.resetCooldown(a.id);
         break;
       case "checkQuota": {
-        const from = windowsGeneration();
+        const from = windowsGeneration(a.id);
         const reply = await api.quota(a.id);
-        if (from !== windowsGeneration()) return undefined;
+        if (from !== windowsGeneration(a.id)) return undefined;
         keepWindow(a.id, reply);
         r = reply;
         break;

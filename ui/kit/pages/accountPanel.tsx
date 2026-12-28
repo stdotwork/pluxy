@@ -13,6 +13,7 @@ import {
   StateWord,
   type Windows,
   windowName,
+  windowsGeneration,
 } from "../parts";
 import { money } from "../parts/cost";
 import { quotaPace } from "../parts/pace";
@@ -286,6 +287,7 @@ export function AccountPanel(props: {
   const { line, now, quota: w } = props;
   const { account: a, status: s } = line;
   const ids = [...accountIdentities(a), a.id];
+  const cached = windowsGeneration(a.id);
   const read = useLoad("quotaHistory", () => api.quotaHistory(a.id, "7d"));
   useAgain(read.reload, String(Math.floor((w?.at ?? 0) / REREAD_MS)));
   const broken = s.kind === "unreadable";
@@ -352,6 +354,7 @@ export function AccountPanel(props: {
                   );
                 }}
                 resetDone={(quota) => {
+                  if (cached !== windowsGeneration(a.id)) return;
                   if (quota) keepWindow(a.id, { status: 200, body: quota });
                   else forgetWindow(a.id);
                   props.reread();
