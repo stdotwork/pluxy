@@ -17,7 +17,7 @@ const t = strings("devicesList", {
   unknown: "Unknown",
   never: "Not connected yet",
   attention: "Needs attention",
-  failed: "Failed requests",
+  failed: "Computers with failures",
   incomplete: "Only computers with request history can appear here.",
   unavailable: "Request history unavailable.",
   find: "Find a computer or group",

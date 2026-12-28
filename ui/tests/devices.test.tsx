@@ -4313,7 +4313,7 @@ test("the failure filter includes healthy and faulty computers and keeps their r
   });
   const m = await w.mount();
   expect(m.text()).toContain("Needs attention 1");
-  expect(m.text()).toContain("Failed requests 2");
+  expect(m.text()).toContain("Computers with failures 2");
   const rows = () => all(m.root, "button").filter((b) => attr(b, "class") === "dlist-row");
   expect(rows().map((r) => r.textContent)).toEqual([
     expect.stringContaining("1 failed"),
@@ -4326,7 +4326,7 @@ test("the failure filter includes healthy and faulty computers and keeps their r
   w.state.devices = home(laptop, offlineBox);
   await w.emit("devices.changed");
   expect(m.text()).toContain("Needs attention 0");
-  expect(m.text()).toContain("Failed requests 2");
+  expect(m.text()).toContain("Computers with failures 2");
 });
 
 test("a sibling's chart starts at the time home sent even when local history differs", async () => {
@@ -4351,7 +4351,7 @@ test("a saved failure filter with a removed computer and no history can be clear
   const w = world({ devices: home(laptop), hash: "#/devices/gone?show=failed" });
   const m = await w.mount();
   expect(parts(m.root, "detail")).toEqual([]);
-  expect(m.text()).toContain("Failed requests —");
+  expect(m.text()).toContain("Computers with failures —");
   expect(m.text()).toContain("Request history unavailable");
   await w.click(button(m.root, "Show all"));
   expect(location.hash).toBe("#/devices?view=list");

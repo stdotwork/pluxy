@@ -73,6 +73,7 @@ const t = strings("requests.pane", {
   elsewhere: "Ran on another computer",
   checkThere: "On that computer, open Requests → Request logs and paste this trace ID.",
   checkAccounts: "Check current accounts for {computer}",
+  checkDevice: "View in Devices",
   given: "Reason given: {reason}",
   signIn: "{fix}: {account}",
 });
@@ -262,9 +263,11 @@ export function RequestPane(props: {
           <p key={line}>{p.text(line)}</p>
         ))}
         {story.given && <p class="request-reason">{t("given", { reason: reasonGiven(story.given) })}</p>}
-        {computer && e.error_code === "not_found" && (
+        {computer && e.failed && (
           <p>
-            <a href={devicesHash({ pick: e.device })}>{t("checkAccounts", { computer })}</a>
+            <a href={devicesHash({ pick: e.device })}>
+              {e.error_code === "not_found" ? t("checkAccounts", { computer }) : t("checkDevice")}
+            </a>
           </p>
         )}
         {story.leftOut.length > 0 && tried.length > 0 && <p>{t("notTried")}</p>}
