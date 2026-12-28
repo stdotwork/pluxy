@@ -559,6 +559,13 @@ func TestSafeModeStartsNoExtensions(t *testing.T) {
 	if code, body := ask(t, base, "plain"); code != http.StatusServiceUnavailable || !strings.Contains(body, "safe mode") {
 		t.Errorf("request in safe mode: %d %s; want 503 naming safe mode", code, body)
 	}
+	env := []string{"PLUXY_URL=" + base, "PLUXY_MANAGEMENT_KEY=" + managementKey}
+	for _, args := range [][]string{{"account", "list"}, {"account", "show", "acct"}, {"route", "plain"}, {"glance"}} {
+		r := runCLI(t, env, args...)
+		if r.code != 0 || !strings.Contains(r.stdout, "safe mode") || strings.Contains(r.stdout, "not installed") || strings.Contains(r.stdout, "account needs you") {
+			t.Errorf("%v in safe mode: %s", args, r)
+		}
+	}
 	if code, s := reload(t, base); code != http.StatusOK || s.Active.Revision != 2 || len(s.Extensions) != 0 {
 		t.Errorf("reload in safe mode: %d %+v; want revision 2 and still no extensions", code, s)
 	}

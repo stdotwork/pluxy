@@ -115,7 +115,7 @@ func (o *overview) borrowedRows(width int) []line {
 	var rows [][]line
 	for _, a := range o.accounts {
 		if a.Source == "home" {
-			t, state := accountState(a, o.at)
+			t, state := o.accountState(a)
 			rows = append(rows, []line{text(shownName(a)), text(providerTitle(a.Extension)), toned(t, state)})
 		}
 	}

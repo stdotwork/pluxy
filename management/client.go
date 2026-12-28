@@ -37,6 +37,14 @@ type Client struct {
 	Seen        func(api int, version string)
 }
 
+type ReplyInfo struct {
+	SafeMode bool `json:"-"`
+}
+
+func (i *ReplyInfo) readHeaders(h http.Header) {
+	i.SafeMode = h.Get(SafeModeHeader) == "true"
+}
+
 type APIError struct {
 	Status        int
 	Code, Message string
@@ -155,6 +163,9 @@ func (c *Client) callRaw(ctx context.Context, method, path string, query url.Val
 	}
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		return b, apiError(resp, b)
+	}
+	if info, ok := out.(interface{ readHeaders(http.Header) }); ok {
+		info.readHeaders(resp.Header)
 	}
 	if out != nil && len(b) > 0 {
 		if err := json.Unmarshal(b, out); err != nil {

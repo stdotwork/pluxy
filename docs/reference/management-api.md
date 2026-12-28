@@ -57,6 +57,10 @@ client would misread. Between such changes fields, routes and event types are on
 those you do not know. Every reply that passed the key check carries the number in
 `X-Pluxy-Management-API` and core's version in `X-Pluxy-Version`.
 
+In safe mode those replies also carry `X-Pluxy-Safe-Mode: true`. Account health and route previews
+still describe the configured accounts, but no provider can answer requests. Older cores omit this
+header even in safe mode. Check `safe_mode` in `GET /status` to confirm.
+
 `GET /v0/management/` lists every route this core serves. There is no OpenAPI document.
 
 ### Work that outlasts the call

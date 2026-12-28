@@ -160,6 +160,19 @@ test("browser tabs name the linked computer until names are hidden or the sessio
   await expect(page).toHaveTitle("pluxy");
 });
 
+test("Tools identifies the computer it changes and hides its name on the tool page", async ({ page }) => {
+  await asDevice(page, linked);
+  await start(page);
+  await goTo(page, "Tools");
+  await expect(page.getByRole("heading", { name: `Linked computer · ${HERE}` })).toBeVisible();
+  await open(page, "#/tools/codex");
+  const hero = page.locator('[data-part="tool-hero"]');
+  await expect(hero).toContainText(HERE);
+  await hideNames(page);
+  await expect(hero).toContainText("Linked computer");
+  await expectHidden(page);
+});
+
 test("browser tabs keep addresses, route parameters and extension names out of the title", async ({
   page,
 }) => {

@@ -25,8 +25,9 @@ const APIVersion = 2
 const OldestAPIVersion = 2
 
 const (
-	APIHeader     = "X-Pluxy-Management-API"
-	VersionHeader = "X-Pluxy-Version"
+	APIHeader      = "X-Pluxy-Management-API"
+	VersionHeader  = "X-Pluxy-Version"
+	SafeModeHeader = "X-Pluxy-Safe-Mode"
 )
 
 type ErrorBody struct {

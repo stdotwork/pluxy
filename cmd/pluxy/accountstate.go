@@ -26,8 +26,22 @@ func (o *opts) setAccountTag(value string) error {
 	return nil
 }
 
+type accountsResponse struct {
+	management.AccountsReply
+	management.ReplyInfo
+}
+
+func (r accountsResponse) overview() *overview {
+	o := &overview{at: time.Now()}
+	o.status.SafeMode = r.SafeMode
+	o.keep(r.Accounts)
+	return o
+}
+
+const safeModeNotice = "No provider can answer requests in safe mode. To leave safe mode, stop pluxy and start it again without -safe-mode."
+
 func runAccountList(x *invocation) error {
-	var r management.AccountsReply
+	var r accountsResponse
 	q := url.Values{}
 	for k, v := range map[string]string{"extension": x.opts.provider, "health": x.opts.health, "kind": x.opts.kind, "tag": x.opts.tag} {
 		if v != "" {
@@ -35,8 +49,11 @@ func runAccountList(x *invocation) error {
 		}
 	}
 	show := func() {
-		if x.draw(func(width int) []line { return accountListLines(r.Accounts, len(q) > 0, width) }) {
+		if x.draw(func(width int) []line { return r.overview().accountListLines(len(q) > 0, width) }) {
 			return
+		}
+		if r.SafeMode {
+			x.printf("%s\n", safeModeNotice)
 		}
 		rows := [][]string{{"ID", "NAME", "PUBLIC ID", "EXTENSION", "ACCESS", "SOURCE", "HEALTH", "QUOTA", "UNTIL", "WHY", "FIX"}}
 		tagged := slices.ContainsFunc(r.Accounts, func(a management.Account) bool { return len(a.Tags) > 0 })

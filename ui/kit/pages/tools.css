@@ -155,6 +155,7 @@
 
   .tools-heading {
     margin: 0;
+    overflow-wrap: anywhere;
     font-size: var(--px-font-size-title);
     font-weight: var(--px-font-weight-strong);
   }

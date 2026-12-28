@@ -79,7 +79,8 @@ const t = strings("devices", {
   failed: "Could not read this pluxy's devices",
   tryAgain: "Try again",
   becomeDevice: "Use its accounts here",
-  becomeDeviceAbout: "This computer then needs no sign-ins of its own.",
+  becomeDeviceAbout:
+    "No need to sign in again. This computer sends requests straight to providers and usage records to your home.",
   addComputer: "Add a computer",
   guests: "Guest access",
   linking: "Linking",

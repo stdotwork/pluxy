@@ -53,12 +53,11 @@ func (o *overview) keepKeys(keys []management.ClientKey) {
 }
 
 func (x *invocation) around(accounts, keys bool) *overview {
-	o := &overview{at: time.Now()}
+	var accountsRead accountsResponse
 	if accounts {
-		var r management.AccountsReply
-		_, _ = x.client.Call(x.ctx, http.MethodGet, "/accounts", nil, nil, &r)
-		o.keep(r.Accounts)
+		_, _ = x.client.Call(x.ctx, http.MethodGet, "/accounts", nil, nil, &accountsRead)
 	}
+	o := accountsRead.overview()
 	if keys {
 		var r management.ClientKeysReply
 		_, _ = x.client.Call(x.ctx, http.MethodGet, "/client-keys", nil, nil, &r)
@@ -82,13 +81,11 @@ func (o *overview) accountNames(ids []string) string {
 	return strings.Join(slices.Compact(out), ", ")
 }
 
-func accountListLines(accounts []management.Account, filtered bool, width int) []line {
-	o := &overview{at: time.Now()}
-	o.keep(accounts)
+func (o *overview) accountListLines(filtered bool, width int) []line {
 	switch {
-	case len(accounts) == 0 && filtered:
+	case len(o.accounts) == 0 && filtered:
 		return []line{hint("No account fits. All of them: ", "pluxy account list")}
-	case len(accounts) == 0:
+	case len(o.accounts) == 0:
 		return []line{hint("There are no accounts yet. Add one: ", "pluxy setup")}
 	}
 	out := append(o.accountLines(width, ""), nil)
