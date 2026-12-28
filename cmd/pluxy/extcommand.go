@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -136,8 +137,7 @@ func (x *invocation) runExtension(pkg, name string, args []string, byName bool) 
 		}
 		return nil
 	})
-	_ = flushOut()
-	_ = flushErr()
+	werr = cmp.Or(werr, flushOut(), flushErr())
 	switch {
 	case x.ctx.Err() != nil:
 		return exitStatus(exitInterrupted)

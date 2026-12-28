@@ -54,6 +54,50 @@ func TestInstallWaitsLongerThanCoresDownloadLimits(t *testing.T) {
 	}
 }
 
+func TestLocalInstallKeepsTheRequestedVersionThroughConsent(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, "themes.tgz")
+	if err := os.WriteFile(file, []byte("archive"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	const digest = "5b5f1d0c5b0a4a9a8f4e8d5d3c9d3a1f0e7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d"
+	for _, tc := range []struct{ command, path string }{{"install", dir}, {"try", file}} {
+		t.Run(tc.command, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var req management.InstallRequest
+				if tc.path == file {
+					if r.URL.Path != management.Prefix+"/packages/upload" {
+						t.Errorf("unexpected upload route %s", r.URL.Path)
+					}
+					req.Version = r.URL.Query().Get("version")
+					req.AllowUnverified = r.URL.Query().Get("allow_unverified") == "true"
+				} else if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+					t.Error(err)
+				}
+				if req.Version != "1.1.0" {
+					t.Errorf("requested version %q with allow_unverified=%t, want 1.1.0", req.Version, req.AllowUnverified)
+				}
+				if !req.AllowUnverified {
+					w.WriteHeader(http.StatusConflict)
+					json.NewEncoder(w).Encode(management.GateReply{
+						Error: map[string]string{"code": "unverified", "message": "unverified"},
+						Gate:  packages.Gate{ID: "acme/themes", Version: "1.0.0", SHA256: digest},
+					})
+					return
+				}
+				w.WriteHeader(http.StatusUnprocessableEntity)
+				w.Write([]byte(`{"error":{"code":"refused","message":"manifest version mismatch"}}`))
+			}))
+			defer srv.Close()
+			var errOut bytes.Buffer
+			code := runCoreAt(srv.URL, &bytes.Buffer{}, &errOut, false, "ext", tc.command, tc.path, "acme/themes@1.1.0", "--sha256", digest)
+			if code != exitChange || !strings.Contains(errOut.String(), "manifest version mismatch") {
+				t.Errorf("exit %d, stderr %q", code, errOut.String())
+			}
+		})
+	}
+}
+
 func TestConsentedInstallRetriesWithTheReleaseAndDigestThatWereShown(t *testing.T) {
 	const shown = "5b5f1d0c5b0a4a9a8f4e8d5d3c9d3a1f0e7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d"
 	for name, c := range map[string]struct {

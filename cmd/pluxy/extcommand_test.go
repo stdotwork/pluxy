@@ -339,6 +339,30 @@ func TestASequenceLeftOpenAtTheEndIsEscaped(t *testing.T) {
 	}
 }
 
+type rejectEscape struct{ b bytes.Buffer }
+
+func (w *rejectEscape) Write(p []byte) (int, error) {
+	if bytes.Contains(p, []byte("\\x1b")) {
+		return 0, io.ErrClosedPipe
+	}
+	return w.b.Write(p)
+}
+
+func TestACommandFailsIfWritingTheFinalEscapeFails(t *testing.T) {
+	c := newCommandCore(t)
+	c.run = replyWith(outLine("a\x1b[3"), errLine("b\x1b[4"), exitLine(0))
+	var badOut, badErr rejectEscape
+	var out, errOut bytes.Buffer
+	code := runCoreAt(c.srv.URL, &badOut, &errOut, true, "count")
+	if code != exitFailed || badOut.b.String() != "a" || !strings.HasPrefix(errOut.String(), "b\\x1b[4") || !strings.Contains(errOut.String(), io.ErrClosedPipe.Error()) {
+		t.Errorf("stdout failure: exit %d, stdout %q, stderr %q", code, badOut.b.String(), errOut.String())
+	}
+	code = runCoreAt(c.srv.URL, &out, &badErr, true, "count")
+	if code != exitFailed || out.String() != "a\\x1b[3" || !strings.Contains(badErr.b.String(), io.ErrClosedPipe.Error()) {
+		t.Errorf("stderr failure: exit %d, stdout %q, stderr %q", code, out.String(), badErr.b.String())
+	}
+}
+
 func TestEscapeWriterLiveModeAcrossEveryChunking(t *testing.T) {
 	in := "p\x1b[0mq\x1b[1;32mr\x1b[Ks\x1b[2Kt\ru\x1b[2Jv\x1b]0;x\x07w\x1b\x1b[1mz\u009b\xe2\x80\xae"
 	want := "p\x1b[0mq\x1b[1;32mr\x1b[Ks\x1b[2Kt\ru" + `\x1b[2Jv\x1b]0;x\x07w\x1b` + "\x1b[1mz" + `\u009b\u202e`
