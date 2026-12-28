@@ -92,8 +92,17 @@ func TestStreamWriterEndsAStreamThatKeepsMoreThanItsLimit(t *testing.T) {
 	finish := llm.Event{Type: llm.EventFinish, Finish: &llm.Finish{Reason: llm.FinishStop}}
 	t.Run("one byte past the limit", func(t *testing.T) {
 		s := newHeldStream(t, translatedStart, false)
-		s.write(messageStart(0), textDelta(0, heldLimit/2), llm.Event{Type: llm.EventItemEnd, Index: 0}, messageStart(1), textDelta(1, heldLimit/2))
+		const tail = "tail"
+		s.write(messageStart(0), textDelta(0, heldLimit-len(tail)), llm.Event{Type: llm.EventItemEnd, Index: 0},
+			messageStart(1), llm.Event{Type: llm.EventTextDelta, Index: 1, Delta: tail})
 		s.noError()
+		if n := s.log.count("event: response.output_item.done\n"); n != 1 {
+			t.Fatalf("got %d completed items, want 1", n)
+		}
+		last := s.log.events[len(s.log.events)-1]
+		if !strings.HasPrefix(last, "event: response.output_text.delta\n") || !strings.Contains(last, `"delta":"tail"`) {
+			t.Fatalf("last event at the limit = %q, want the complete tail delta", last)
+		}
 		s.overflows(textDelta(1, 1), llm.Event{Type: llm.EventItemEnd, Index: 1}, finish)
 	})
 	t.Run("at the limit", func(t *testing.T) {
@@ -134,8 +143,11 @@ func TestNativeStreamWriterEndsAStreamThatKeepsMoreThanItsLimit(t *testing.T) {
 		s := newHeldStream(t, start, false)
 		s.write(done(0, heldLimit/2), done(1, heldLimit/2), done(0, len(item(0, ""))), done(2, heldLimit/2-len(item(0, ""))), completed)
 		s.noError()
+		if n := s.log.count("event: response.output_item.done\n"); n != 4 {
+			t.Fatalf("got %d done events, want 4 including the replacement", n)
+		}
 		last := s.log.events[len(s.log.events)-1]
-		if !strings.HasPrefix(last, "event: response.completed\n") || !strings.Contains(last, `"id":"msg_2"`) {
+		if !strings.HasPrefix(last, "event: response.completed\n") || !strings.Contains(last, item(0, "")) || !strings.Contains(last, `"id":"msg_2"`) {
 			t.Fatalf("last event = %q, want response.completed with the kept items", last)
 		}
 	})

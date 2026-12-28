@@ -101,9 +101,17 @@ func TestStreamWriterEndsAStreamThatHoldsMoreThanItsLimit(t *testing.T) {
 	t.Run("held text is given back once its block opens", func(t *testing.T) {
 		s := newHeldStream(t)
 		s.write(toolStart(1), toolDelta(1, heldLimit), llm.Event{Type: llm.EventItemEnd, Index: 1}, llm.Event{Type: llm.EventItemEnd, Index: 0},
-			llm.Event{Type: llm.EventItemStart, Index: 2, Item: &llm.ItemStart{Kind: llm.ItemMessage}}, toolStart(3), toolDelta(3, heldLimit),
+			llm.Event{Type: llm.EventItemStart, Index: 2, Item: &llm.ItemStart{Kind: llm.ItemMessage}}, toolStart(3),
+			llm.Event{Type: llm.EventToolInputDelta, Index: 3, Delta: strings.Repeat("b", heldLimit)},
 			llm.Event{Type: llm.EventItemEnd, Index: 3}, llm.Event{Type: llm.EventItemEnd, Index: 2}, finish)
 		s.noError()
+		events := strings.Join(s.log.events, "")
+		for _, char := range []string{"a", "b"} {
+			want := `"partial_json":"` + strings.Repeat(char, heldLimit) + `"`
+			if n := strings.Count(events, want); n != 1 {
+				t.Fatalf("got %d complete %q tool deltas, want 1", n, char)
+			}
+		}
 		if last := s.log.events[len(s.log.events)-1]; !strings.HasPrefix(last, "event: message_stop\n") {
 			t.Fatalf("last event = %q, want message_stop", last)
 		}
