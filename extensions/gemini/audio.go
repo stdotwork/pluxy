@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/stdotwork/pluxy/internal/geminiembed"
 	"github.com/stdotwork/pluxy/sdk"
 	"github.com/stdotwork/pluxy/sdk/llm"
 	"github.com/stdotwork/pluxy/sdk/wirecase"
@@ -310,7 +311,7 @@ func audioTranscriptionsTo(ctx context.Context, call sdk.Call, out sender) (err 
 	if err := send.StartBody(call.Request.Native.Format, contentType); err != nil {
 		return err
 	}
-	bw := newChunkedBodyWriter(send, audioTextChunkSize)
+	bw := geminiembed.NewBodyWriter(send.Body, audioTextChunkSize)
 	if _, err := bw.Write(replyBytes); err != nil {
 		return err
 	}

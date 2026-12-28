@@ -85,7 +85,7 @@ func geminiEmbedTo(ctx context.Context, call sdk.Call, out sender, format string
 		if err := send.StartBody(format, "application/json"); err != nil {
 			return err
 		}
-		bw := newChunkedBodyWriter(send, embeddingBodyChunkSize)
+		bw := geminiembed.NewBodyWriter(send.Body, embeddingBodyChunkSize)
 		if _, err := bw.Write(raw); err != nil {
 			return err
 		}
@@ -112,7 +112,7 @@ func geminiEmbedTo(ctx context.Context, call sdk.Call, out sender, format string
 			if err := send.StartBody(format, "application/json"); err != nil {
 				return err
 			}
-			bw := newChunkedBodyWriter(send, embeddingBodyChunkSize)
+			bw := geminiembed.NewBodyWriter(send.Body, embeddingBodyChunkSize)
 			if _, err := bw.Write(raw); err != nil {
 				return err
 			}
@@ -515,7 +515,7 @@ func writeGeminiEmbedReply(send *reporting, format string, isBatch bool, vectors
 	if err := send.StartBody(format, "application/json"); err != nil {
 		return err
 	}
-	bw := newChunkedBodyWriter(send, embeddingBodyChunkSize)
+	bw := geminiembed.NewBodyWriter(send.Body, embeddingBodyChunkSize)
 	if err := geminiembed.WriteReply(bw, isBatch, vectors, promptTokens, hasUsage); err != nil {
 		return err
 	}

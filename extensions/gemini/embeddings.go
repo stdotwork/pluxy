@@ -11,8 +11,8 @@ import (
 	"math"
 	"net/http"
 	"strings"
-	"unicode/utf8"
 
+	"github.com/stdotwork/pluxy/internal/geminiembed"
 	"github.com/stdotwork/pluxy/sdk"
 	"github.com/stdotwork/pluxy/sdk/llm"
 	"github.com/stdotwork/pluxy/sdk/wirecase"
@@ -155,7 +155,7 @@ func embeddingsTo(ctx context.Context, call sdk.Call, out sender) (err error) {
 	if err := send.StartBody(llm.FormatOpenAIEmbeddings, "application/json"); err != nil {
 		return err
 	}
-	bw := newChunkedBodyWriter(send, embeddingBodyChunkSize)
+	bw := geminiembed.NewBodyWriter(send.Body, embeddingBodyChunkSize)
 	if err := writeEmbeddingsReply(bw, replyModel, vectors, req.encodingFormat, promptTokens); err != nil {
 		return err
 	}
@@ -216,74 +216,6 @@ func writeEmbeddingsReply(w io.Writer, model string, vectors [][]float64, encodi
 	}
 	_, err = io.WriteString(w, "}")
 	return err
-}
-
-type chunkedBodyWriter struct {
-	send      *reporting
-	chunkSize int
-	buf       []byte
-}
-
-func newChunkedBodyWriter(send *reporting, chunkSize int) *chunkedBodyWriter {
-	if chunkSize <= 0 {
-		chunkSize = 1 << 20
-	}
-	return &chunkedBodyWriter{send: send, chunkSize: chunkSize}
-}
-
-func (w *chunkedBodyWriter) Write(p []byte) (int, error) {
-	written := len(p)
-	for len(p) > 0 {
-		space := w.chunkSize - len(w.buf)
-		if space <= 0 {
-			if err := w.flush(false); err != nil {
-				return 0, err
-			}
-			space = w.chunkSize - len(w.buf)
-		}
-		n := min(len(p), space)
-		w.buf = append(w.buf, p[:n]...)
-		p = p[n:]
-		if len(w.buf) >= w.chunkSize {
-			if err := w.flush(false); err != nil {
-				return 0, err
-			}
-		}
-	}
-	return written, nil
-}
-
-func (w *chunkedBodyWriter) Close() error {
-	return w.flush(true)
-}
-
-func (w *chunkedBodyWriter) flush(all bool) error {
-	if len(w.buf) == 0 {
-		return nil
-	}
-	cut := len(w.buf)
-	if !all {
-		for i := len(w.buf) - 1; i >= 0 && i >= len(w.buf)-3; i-- {
-			if utf8.RuneStart(w.buf[i]) {
-				if !utf8.FullRune(w.buf[i:]) {
-					cut = i
-				}
-				break
-			}
-		}
-	}
-	if cut == 0 {
-		if !all {
-			return nil
-		}
-		cut = len(w.buf)
-	}
-	if err := w.send.Body(string(w.buf[:cut])); err != nil {
-		return err
-	}
-	rem := copy(w.buf, w.buf[cut:])
-	w.buf = w.buf[:rem]
-	return nil
 }
 
 func runGeminiSingleEmbedding(ctx context.Context, t target, model string, req embeddingsRequest) ([][]float64, int64, bool, error) {

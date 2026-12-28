@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -10,9 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/stdotwork/pluxy/sdk"
 	"github.com/stdotwork/pluxy/sdk/llm"
-	"github.com/stdotwork/pluxy/sdk/protocol"
 )
 
 func embedAttempt(t *testing.T, wire, model, format, body string, handle func(w http.ResponseWriter, n int)) (*embedBodyRec, int, error) {
@@ -28,14 +25,8 @@ func embedAttempt(t *testing.T, wire, model, format, body string, handle func(w 
 		base = srv.URL + "/v1beta"
 	}
 	rec := &embedBodyRec{}
-	err := geminiEmbeddingsTo(context.Background(), sdk.Call{
-		Account: protocol.Account{
-			ID:         "compat",
-			Settings:   json.RawMessage(`{"base_url":"` + base + `","wire_api":"` + wire + `"}`),
-			Credential: &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: "sk-test"},
-		},
-		Request: llm.Request{Model: model, Native: &llm.Native{Format: format, Body: json.RawMessage(body)}},
-	}, rec, format)
+	acct := embedAccount("compat", base, wire, "sk-test")
+	err := geminiEmbeddingsTo(context.Background(), embedCall(acct, model, format, body), rec, format)
 	return rec, len(recorded()), err
 }
 
