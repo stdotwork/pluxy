@@ -15,6 +15,9 @@ import {
   checksSubscriptionQuota,
   quotaCheckText,
 } from "./accountQuotaCheck";
+import { clientNames } from "./accountSettings.helpers";
+
+export { clientNames };
 
 const t = strings("accountTools", {
   models: "Models it serves",
@@ -254,19 +257,6 @@ export function AccountTools(props: { account: Account; onChanged(): void }) {
       {notice && <Notice tone="ok">{notice}</Notice>}
     </div>
   );
-}
-
-export function clientNames(models: readonly AccountModel[]): { name: string; members: string[] }[] {
-  const byName = new Map<string, string[]>();
-  for (const m of models) {
-    const names = m.names?.length ? m.names : [m.id];
-    for (const name of names) {
-      const members = byName.get(name) ?? [];
-      if (!members.includes(m.id)) members.push(m.id);
-      byName.set(name, members);
-    }
-  }
-  return [...byName].map(([name, members]) => ({ name, members }));
 }
 
 function ModelName(props: { name: string; shown: string }) {

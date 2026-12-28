@@ -9,8 +9,7 @@ import { usePrivacy } from "../privacy";
 import { usePageRefresh } from "../refresh";
 import { rich, strings } from "../strings";
 import { Button, Notice, PageHead, useCopy, useKit, useLoad } from "../ui";
-import { modelRow, servedNames } from "./accountSettings.helpers";
-import { clientNames } from "./accountTools";
+import { clientNames, modelRow, servedNames } from "./accountSettings.helpers";
 import { configText } from "./configStrings";
 import { CoreSettingsFrame, useCoreSettings } from "./coreSettings";
 import {

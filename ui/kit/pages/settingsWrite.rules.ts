@@ -1,7 +1,23 @@
 import type { Api } from "../api";
-import type { CoreSettings } from "../api/settings";
+import type { CoreSettings, SettingsChange } from "../api/settings";
 import type { Reply } from "../host";
-import { nest, settingAt } from "./routing.rules";
+
+export const settingAt = (settings: CoreSettings, key: string): unknown =>
+  key.split(".").reduce<unknown>((v, k) => (v as Record<string, unknown> | undefined)?.[k], settings);
+
+export function nest(key: string, value: unknown): SettingsChange {
+  const path = key.split(".");
+  const last = path.pop() as string;
+  const out: Record<string, unknown> = {};
+  let at = out;
+  for (const k of path) {
+    const inner: Record<string, unknown> = {};
+    at[k] = inner;
+    at = inner;
+  }
+  at[last] = value;
+  return out as SettingsChange;
+}
 
 const MAX_SENDS = 3;
 

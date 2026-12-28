@@ -1,4 +1,4 @@
-import type { Account, AccountChange, AccountModelAlias, AccountModelEntry } from "../api";
+import type { Account, AccountChange, AccountModel, AccountModelAlias, AccountModelEntry } from "../api";
 
 export interface ModelDraft {
   name: string;
@@ -65,6 +65,19 @@ export function modelRow(m: string | AccountModelEntry): ModelDraft {
         display_name: m.display_name ?? "",
         force_mapping: !!m.force_mapping,
       };
+}
+
+export function clientNames(models: readonly AccountModel[]): { name: string; members: string[] }[] {
+  const byName = new Map<string, string[]>();
+  for (const m of models) {
+    const names = m.names?.length ? m.names : [m.id];
+    for (const name of names) {
+      const members = byName.get(name) ?? [];
+      if (!members.includes(m.id)) members.push(m.id);
+      byName.set(name, members);
+    }
+  }
+  return [...byName].map(([name, members]) => ({ name, members }));
 }
 
 export function servedNames(rows: readonly ModelDraft[]): ServedName[] {
