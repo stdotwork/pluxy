@@ -14,7 +14,9 @@ A linked device:
 
 Each device keeps the rest of its own settings, such as its address, logs and updates.
 
-Open **Devices** on your home to see which computers are online and where their requests go.
+Open **Devices** in [your home’s panel](remote-access.md) to see which computers are online and
+where their requests go. You don’t need to link a phone or laptop just to check activity.
+
 In this example, Desk and StudioBook belong to the **Design** group. Lab also uses the same
 ChatGPT account. Each of the three linked computers has one request in progress.
 
@@ -50,8 +52,8 @@ point back to the computer you’re linking.
 
 ## Give a guest temporary access
 
-On the home, open **Devices** and choose **Guest access** (under **More actions** on a phone).
-Enter a name, choose a duration from one hour to one week and tick the accounts to share.
+Open **Devices** in the panel for the computer with the accounts and choose **Guest access**.
+Enter a name, choose **1 hour**, **12 hours**, **1 day** or **1 week** and tick the accounts to share.
 Choose **Create guest key**. Give the guest the key privately and the address of your pluxy
 over [HTTPS or Tailscale](remote-access.md). They use both in their coding tool. Their requests
 go through your pluxy. There is no need to link their computer or give them a provider sign-in.
@@ -367,8 +369,9 @@ connections. With the keyboard, use the arrow keys to move around the map and En
   others, and an older pluxy at your home cannot. While your home cannot be reached, the page says
   what still works here and takes a new address.
 
-On first launch, the desktop app offers **On this computer, as a device of my home**, which starts
-pluxy and opens Link to your home.
+On first launch in the [desktop app](desktop-app.md#where-pluxy-runs), choose **I already use pluxy**.
+Choose **Use accounts from another computer** to start pluxy here and enter a join code or address.
+To manage an existing pluxy without linking, choose **Connect by address**.
 
 ## Name a device
 
