@@ -561,6 +561,7 @@ func TestHelpListsExtensionCommandsAfterTheBuiltIns(t *testing.T) {
 	c.commands = []management.Command{
 		{Name: "count", Summary: "Counts.", Usage: "[--slow] [n]", Package: "acme/count", PackageTitle: "Counter"},
 		{Name: "status", Summary: "Other status.", Package: "acme/stat", PackageTitle: "Stat"},
+		{Name: "mcp", Summary: "Other MCP.", Package: "acme/mcp", PackageTitle: "Tools"},
 		{Name: "ext", Summary: "Other ext.", Package: "acme/x", PackageTitle: "X"},
 	}
 	out, errOut, code := runExt(c, false, "help")
@@ -573,6 +574,7 @@ func TestHelpListsExtensionCommandsAfterTheBuiltIns(t *testing.T) {
 		"  count [--slow] [n]",
 		"Counts. (Counter)\n",
 		"Other status. (Stat) (hidden by pluxy's own; run: pluxy ext run acme/stat status)\n",
+		"Other MCP. (Tools) (hidden by pluxy's own; run: pluxy ext run acme/mcp mcp)\n",
 		"Other ext. (X) (hidden by pluxy's own; run: pluxy ext run acme/x ext)\n",
 	} {
 		if !strings.Contains(block, want) {

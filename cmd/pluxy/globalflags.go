@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-var standaloneWords = []string{"serve", "init", "version", "completion", completeWord}
+var standaloneWords = []string{"serve", "init", "version", "completion", "mcp", completeWord}
 
 type globalFlagValues struct {
 	json, verbose  bool

@@ -27,7 +27,7 @@ func init() {
 		summary: "send one message through pluxy, as an app does, and print the answer; it uses a little of the account that answers",
 		flags: func(fs *flag.FlagSet, o *opts) {
 			fs.StringVar(&o.model, "model", "", "the `model` to ask (default: the one asked last, else the first that chats)")
-			fs.StringVar(&o.clientKey, "client-key", "", "the client `key` to send, by name or ID (default: the first one)")
+			fs.StringVar(&o.clientKey, "client-key", "", "the client `key` to send, by name or ID (default: the first active key with no account restrictions, or the first active key if all are restricted)")
 		},
 		run: runAsk})
 }
