@@ -269,11 +269,11 @@ func TestAFindWithNoHomeSaysWhyPlainHTTPWasLeftOut(t *testing.T) {
 		says     []string
 	}{
 		{"Tailscale in userspace networking", tailnet(management.TailscaleRunning, nil, userspace), encryptsOnly(),
-			[]string{"tried only https at 2 machines", "not plain http", "userspace networking", "do not go through it", "never reach the tailnet from here", "a home on it is not found"}},
+			[]string{"no https address to try for 2 machines", "skipped plain http", "userspace networking", "do not go through it", "never reach the tailnet from here", "a home on it is not found"}},
 		{"Tailscale still starting", tailnet(management.TailscaleStarting, &management.NetworkProblem{Code: management.TailscaleProblemStarting, Message: "Tailscale is starting."}), encryptsOnly(),
-			[]string{"tried only https at 2 machines", "Tailscale does not encrypt yet (Tailscale is starting)"}},
+			[]string{"no https address to try for 2 machines", "Tailscale does not encrypt yet (Tailscale is starting)"}},
 		{"Tailscale running with its own interface that did not say it encrypts them", tailnet(management.TailscaleRunning, nil), encryptsOnly(),
-			[]string{"tried only https at 2 machines", "did not say it encrypts plain http to them"}},
+			[]string{"no https address to try for 2 machines", "did not say it encrypts plain http to them"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got := FindHomes(context.Background(), management.NetworkStatus{Methods: []management.NetworkMethod{tc.method}}, tc.encrypts, "", p)
@@ -312,5 +312,32 @@ func TestAFindThatFoundAHomeSaysNothingAboutPlainHTTPLeftOut(t *testing.T) {
 	got := FindHomes(context.Background(), management.NetworkStatus{Methods: []management.NetworkMethod{m}}, encryptsOnly(), "", p)
 	if len(got.Homes) != 1 || got.Note != nil {
 		t.Errorf("homes %d, note %+v; want the home found and no note", len(got.Homes), got.Note)
+	}
+}
+
+func TestFindHomesCountsOnlyMachinesWithAnAddressToTry(t *testing.T) {
+	m := management.NetworkMethod{ID: management.NetworkTailscale, Label: "Tailscale", State: management.TailscaleRunning,
+		Peers: []management.NetworkPeer{
+			{Name: "server", Addresses: []string{"100.64.0.2"}, Online: true},
+			{Name: "laptop", Addresses: []string{"bad name", "100.64.0.3"}, Online: true},
+		}}
+	p := StandardProbing()
+	find := func() management.HomesNearby {
+		return FindHomes(t.Context(), management.NetworkStatus{Methods: []management.NetworkMethod{m}}, encryptsOnly(), "", p)
+	}
+	got := find()
+	if got.Online != 2 || got.Checked != 0 || got.Unanswered != 0 || got.Complete {
+		t.Errorf("no usable address: %+v", got)
+	}
+	if got.Note == nil || got.Note.Code != management.HomesHTTPSOnly || strings.Contains(got.Note.Message, "tried only https") || !strings.Contains(got.Note.Message, "no https address") {
+		t.Errorf("note for machines without names: %+v", got.Note)
+	}
+
+	other := httptest.NewServer(http.NotFoundHandler())
+	defer other.Close()
+	p.DirectPort = other.Listener.Addr().(*net.TCPAddr).Port
+	m.Peers = append(m.Peers, management.NetworkPeer{Name: "other", Addresses: []string{"127.0.0.1"}, Online: true})
+	if got := find(); len(got.Homes) != 0 || got.Online != 3 || got.Checked != 1 || got.Unanswered != 0 || got.Complete {
+		t.Errorf("only the loopback server answered: %+v", got)
 	}
 }

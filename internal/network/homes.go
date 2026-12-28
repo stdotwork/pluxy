@@ -80,8 +80,12 @@ func FindHomes(ctx context.Context, st management.NetworkStatus, encrypts func(c
 	}
 	var list []candidate
 	var httpsOnly []peerAt
+	withoutAddress := 0
 	for i, pa := range peers {
 		got, plain := candidates(ctx, i, pa, encrypts, p)
+		if len(got) == 0 {
+			withoutAddress++
+		}
 		list = append(list, got...)
 		if !plain {
 			httpsOnly = append(httpsOnly, pa)
@@ -131,24 +135,30 @@ func FindHomes(ctx context.Context, st management.NetworkStatus, encrypts func(c
 			strings.Compare(a.Machine, b.Machine),
 			strings.Compare(a.CoreID, b.CoreID))
 	})
-	for i := range peers {
-		if !cut[i] {
-			out.Checked++
-		}
-		if silent[i] {
+	out.Checked = len(peers) - withoutAddress - len(cut)
+	for _, unanswered := range silent {
+		if unanswered {
 			out.Unanswered++
 		}
 	}
-	out.Complete = out.Checked == len(peers) && len(peers) == out.Online && out.Unanswered == 0
+	out.Complete = out.Checked == out.Online && out.Unanswered == 0
 	if len(out.Homes) == 0 && len(httpsOnly) > 0 {
-		out.Note = httpsOnlyNote(httpsOnly)
+		out.Note = httpsOnlyNote(httpsOnly, withoutAddress)
 	}
 	return out
 }
 
-func httpsOnlyNote(skipped []peerAt) *management.NetworkProblem {
+func httpsOnlyNote(skipped []peerAt, withoutAddress int) *management.NetworkProblem {
 	m := skipped[0].method
-	lead := "pluxy tried only https at " + countMachines(len(skipped)) + ", not plain http, "
+	lead := "pluxy "
+	if withoutAddress > 0 {
+		lead += "had no https address to try for " + countMachines(withoutAddress) + " and "
+	}
+	if tried := len(skipped) - withoutAddress; tried > 0 {
+		lead += "tried only https at " + countMachines(tried) + ", not plain http, "
+	} else {
+		lead += "skipped plain http "
+	}
 	end := ", so a home that serves plain http is not found"
 	if m.State != management.TailscaleRunning && m.Problem != nil {
 		return &management.NetworkProblem{Code: management.HomesHTTPSOnly,

@@ -687,3 +687,183 @@ func TestDeviceAddressesReuseARecentReading(t *testing.T) {
 		t.Fatalf("GET /network reused a reading: tailscale status ran %d times", n)
 	}
 }
+
+func TestMoveKeepsTheEarlierShareWhenRemovalFails(t *testing.T) {
+	const host = "home.tail.example"
+	l := newShareLab(t, tailscaletest.State{Status: tailscaletest.Running("home", "tail.example", false)})
+	first, err := l.share()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	st := l.fake.Get()
+	st.Status = tailscaletest.Running("home", "tail.example", true)
+	st.Serve.TCP["443"] = tailscaletest.TCP{HTTPS: true}
+	st.Serve.Web[host+":443"] = tailscaletest.Web{Handlers: map[string]tailscaletest.Handler{"/": {Proxy: coreTarget}}}
+	st.WriteFail = &tailscaletest.Fail{Stderr: "error: cannot remove the earlier route"}
+	l.fake.Set(st)
+	l.clearCalls(t)
+	got, err := l.share()
+	if want := [][]string{{"serve", "--http=80", "--set-path=/", "off"}}; !slices.EqualFunc(l.changes(), want, slices.Equal) {
+		t.Fatalf("changes %q; want %q", l.changes(), want)
+	}
+	l.m = l.method()
+	if saved, ok := l.m.Shared(); !ok || saved.URL != first.URL || saved.Adopted {
+		t.Errorf("earlier share after restart: %+v, present %v", saved, ok)
+	}
+	shareRefused(t, err, management.TailscaleProblemFailed, http.StatusBadGateway)
+	if got.State != management.ShareTrouble || got.Problem == nil || got.Problem.Code != management.TailscaleProblemFailed || got.URL != first.URL {
+		t.Fatalf("share after failed move: %+v", got)
+	}
+
+	st = l.fake.Get()
+	st.WriteFail = nil
+	l.fake.Set(st)
+	if _, err := l.unshare(); err != nil {
+		t.Fatal(err)
+	}
+	after := l.fake.Get()
+	if len(handlers(after, host, 80)) != 0 || handlers(after, host, 443)["/"].Proxy != coreTarget || l.endedShares() != 1 {
+		t.Fatalf("unshare after restart: %+v, ended %d times", after.Serve, l.endedShares())
+	}
+}
+
+func TestMoveRetriesRemovalOnlyIfTheEarlierRouteIsStillOurs(t *testing.T) {
+	const host = "home.tail.example"
+	for _, tc := range []struct {
+		name, replacement string
+	}{
+		{"still ours", ""},
+		{"someone changed the target", "http://127.0.0.1:3000"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			l := newShareLab(t, tailscaletest.State{Status: tailscaletest.Running("home", "tail.example", true)})
+			if _, err := l.share(); err != nil {
+				t.Fatal(err)
+			}
+			st := l.fake.Get()
+			st.Status = tailscaletest.Running("home", "tail.example", false)
+			st.RemoveFail = &tailscaletest.Fail{Stderr: "failed to connect to local tailscaled"}
+			l.fake.Set(st)
+			l.clearCalls(t)
+			_, err := l.share()
+			shareRefused(t, err, management.TailscaleProblemNotRunning, http.StatusConflict)
+			off := []string{"serve", "--https=443", "--set-path=/", "off"}
+			if !slices.EqualFunc(l.changes(), [][]string{{"serve", "--bg", "--http=80", coreTarget}, off}, slices.Equal) {
+				t.Fatalf("changes while removal failed: %q", l.changes())
+			}
+
+			l.m = l.method()
+			st = l.fake.Get()
+			st.RemoveFail = nil
+			if tc.replacement != "" {
+				st.Serve.Web[host+":443"].Handlers["/"] = tailscaletest.Handler{Proxy: tc.replacement}
+			}
+			l.fake.Set(st)
+			l.clearCalls(t)
+			got, err := l.share()
+			if err != nil || got.State != management.ShareOn || got.URL != "http://home.tail.example:80" {
+				t.Fatalf("retry: %v %+v", err, got)
+			}
+			var want [][]string
+			if tc.replacement == "" {
+				want = [][]string{off}
+			}
+			if !slices.EqualFunc(l.changes(), want, slices.Equal) {
+				t.Fatalf("retry changes %q; want %q", l.changes(), want)
+			}
+			if _, err := l.unshare(); err != nil {
+				t.Fatal(err)
+			}
+			after := l.fake.Get()
+			if len(handlers(after, host, 80)) != 0 || handlers(after, host, 443)["/"].Proxy != tc.replacement {
+				t.Fatalf("routes after unshare: %+v", after.Serve)
+			}
+		})
+	}
+}
+
+func TestMoveLeavesTheWorkingShareWhenCreationFails(t *testing.T) {
+	const host = "home.tail.example"
+	l := newShareLab(t, tailscaletest.State{Status: tailscaletest.Running("home", "tail.example", true)})
+	first, err := l.share()
+	if err != nil {
+		t.Fatal(err)
+	}
+	st := l.fake.Get()
+	st.Status = tailscaletest.Running("home", "tail.example", false)
+	st.WriteFail = &tailscaletest.Fail{Stderr: "error: cannot create replacement"}
+	l.fake.Set(st)
+	l.clearCalls(t)
+	_, err = l.share()
+	shareRefused(t, err, management.TailscaleProblemFailed, http.StatusBadGateway)
+	if want := [][]string{{"serve", "--bg", "--http=80", coreTarget}}; !slices.EqualFunc(l.changes(), want, slices.Equal) {
+		t.Fatalf("failed move changed the earlier share: %q", l.changes())
+	}
+	st = l.fake.Get()
+	st.WriteFail = nil
+	l.fake.Set(st)
+	l.m = l.method()
+	l.m.Check(t.Context())
+	if got := l.m.currentShare(); got.State != management.ShareOn || got.URL != first.URL || handlers(l.fake.Get(), host, 443)["/"].Proxy != coreTarget {
+		t.Fatalf("share after restart: %+v, served %+v", got, l.fake.Get().Serve)
+	}
+}
+
+func TestInterruptedMoveKeepsBothRoutesAccountedFor(t *testing.T) {
+	const host = "home.tail.example"
+	for _, tc := range []struct {
+		name        string
+		check       bool
+		replacement string
+	}{
+		{"unshare", false, ""},
+		{"unshare leaves replaced destination", false, "http://127.0.0.1:3000"},
+		{"finish on restart", true, ""},
+		{"keep original if destination replaced", true, "http://127.0.0.1:3000"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			l := newShareLab(t, tailscaletest.State{Status: tailscaletest.Running("home", "tail.example", false)})
+			first, err := l.share()
+			if err != nil {
+				t.Fatal(err)
+			}
+			st := l.fake.Get()
+			st.Status = tailscaletest.Running("home", "tail.example", true)
+			st.ReadsFailAfterWrite = &tailscaletest.Fail{Stderr: "error: cannot verify replacement"}
+			l.fake.Set(st)
+			_, err = l.share()
+			shareRefused(t, err, management.TailscaleProblemFailed, http.StatusBadGateway)
+			st = l.fake.Get()
+			if handlers(st, host, 80)["/"].Proxy != coreTarget || handlers(st, host, 443)["/"].Proxy != coreTarget {
+				t.Fatalf("routes before verification: %+v", st.Serve)
+			}
+			st.ServeFail = nil
+			if tc.replacement != "" {
+				st.Serve.Web[host+":443"].Handlers["/"] = tailscaletest.Handler{Proxy: tc.replacement}
+			}
+			l.fake.Set(st)
+			l.m = l.method()
+			if tc.check {
+				l.m.Check(t.Context())
+				url := "https://" + host
+				if tc.replacement != "" {
+					url = first.URL
+				}
+				if got := l.m.currentShare(); got.State != management.ShareOn || got.URL != url {
+					t.Fatalf("after check: %+v, want %s", got, url)
+				}
+				if len(l.fake.Get().Serve.Web) != 1 && tc.replacement == "" {
+					t.Fatalf("check left both routes: %+v", l.fake.Get().Serve)
+				}
+			}
+			if _, err := l.unshare(); err != nil {
+				t.Fatal(err)
+			}
+			after := l.fake.Get()
+			if len(handlers(after, host, 80)) != 0 || handlers(after, host, 443)["/"].Proxy != tc.replacement {
+				t.Fatalf("routes after restart and unshare: %+v", after.Serve)
+			}
+		})
+	}
+}

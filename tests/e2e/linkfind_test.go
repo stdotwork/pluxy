@@ -281,7 +281,7 @@ func TestFindHomesSaysWhyNothingWasLookedAt(t *testing.T) {
 	}
 }
 
-func TestFindHomesSaysItTriedOnlyHTTPSWhereTailscaleRunsInUserspaceNetworking(t *testing.T) {
+func TestFindHomesSkipsMachinesWithoutMagicDNSInUserspaceNetworking(t *testing.T) {
 	t.Parallel()
 	st := tailscaletest.Running("device", "tail.example", false).WithPeer("server", "linux", true, "100.64.0.9")
 	st.CurrentTailnet.MagicDNSEnabled = false
@@ -289,11 +289,11 @@ func TestFindHomesSaysItTriedOnlyHTTPSWhereTailscaleRunsInUserspaceNetworking(t 
 	dev := startNetworkCore(t, tailscaletest.State{Status: st}, "")
 
 	h, _ := homesOf(t, dev.linkCore)
-	if len(h.Homes) != 0 || h.Note == nil || h.Note.Code != mgmt.HomesHTTPSOnly {
-		t.Fatalf("%+v; want no homes and an %s note", h, mgmt.HomesHTTPSOnly)
+	if len(h.Homes) != 0 || h.Online != 1 || h.Checked != 0 || h.Unanswered != 0 || h.Complete || h.Note == nil || h.Note.Code != mgmt.HomesHTTPSOnly {
+		t.Fatalf("%+v; want one machine online, none checked and an %s note", h, mgmt.HomesHTTPSOnly)
 	}
 	r := dev.cli(t, "link")
-	for _, s := range []string{"pluxy tried only https at 1 machine, not plain http, because Tailscale here runs in userspace networking", "never reach the tailnet from here and a home on it is not found", "to fix: run Tailscale with its own network interface, or give an address of your home this computer reaches without Tailscale, such as an https:// one"} {
+	for _, s := range []string{"pluxy had no https address to try for 1 machine", "skipped plain http because Tailscale here runs in userspace networking", "never reach the tailnet from here and a home on it is not found", "to fix: run Tailscale with its own network interface, or give an address of your home this computer reaches without Tailscale, such as an https:// one"} {
 		if !strings.Contains(r.stderr, s) {
 			t.Errorf("pluxy link without a terminal: %+v; want stderr to say %q", r, s)
 		}

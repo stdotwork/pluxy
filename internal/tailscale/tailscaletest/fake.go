@@ -81,6 +81,7 @@ type State struct {
 	Serve               ServeConfig `json:"serve"`
 	ServeFail           *Fail       `json:"serve_fail,omitempty"`
 	WriteFail           *Fail       `json:"write_fail,omitempty"`
+	RemoveFail          *Fail       `json:"remove_fail,omitempty"`
 	ReadsFailAfterWrite *Fail       `json:"reads_fail_after_write,omitempty"`
 	HangMillis          int         `json:"hang_ms,omitempty"`
 }
@@ -278,6 +279,9 @@ func Run(args []string, statePath string, stdout, stderr io.Writer) int {
 	case len(args) > 0 && args[0] == "serve":
 		if st.WriteFail != nil {
 			return fail(st.WriteFail)
+		}
+		if st.RemoveFail != nil && args[len(args)-1] == "off" {
+			return fail(st.RemoveFail)
 		}
 		code := serve(&st, args[1:], stdout, stderr)
 		if code == 0 {
