@@ -162,10 +162,41 @@ test("a provider that never answers stops being asked after a few of its account
 
 const email = (i: number) => `person${i}@example.com`;
 
+test.describe("Refresh on a landscape phone", () => {
+  test.use({ viewport: { width: 568, height: 320 }, hasTouch: true });
+
+  test("reading every failure and retrying keeps the scrolled page in view", async ({ page }) => {
+    const quota = await manyAccounts(page, 12, email);
+    for (const id of manyIds(12)) quota.broken.add(id);
+    const pane = scroller(page);
+    const before = await pane.evaluate((e) => {
+      e.scrollTop = 300;
+      return { height: e.clientHeight, top: e.scrollTop };
+    });
+    await refresh(page).tap();
+    await notice(page).getByRole("button", { name: "and 9 more" }).tap();
+    const last = notice(page).getByRole("link", { name: email(11) });
+    await last.scrollIntoViewIfNeeded();
+    await expect(last).toBeInViewport({ ratio: 1 });
+    expect(await pane.evaluate((e) => e.clientHeight)).toBeGreaterThanOrEqual(before.height / 2);
+    const retry = notice(page).getByRole("button", { name: "Try again" });
+    await expect(retry).toBeInViewport({ ratio: 1 });
+    expect((await retry.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+    quota.broken.clear();
+    quota.asked.length = 0;
+    await retry.tap();
+    await expect(notice(page)).toHaveCount(0);
+    await expect(refresh(page)).toBeFocused();
+    expect([...quota.asked].sort()).toEqual(manyIds(12).sort());
+    expect(await pane.evaluate((e) => e.scrollTop)).toBe(before.top);
+  });
+});
+
 for (const { count, width, height } of [
   { count: 150, width: 1280, height: 800 },
   { count: 20, width: 390, height: 844 },
   { count: 12, width: 844, height: 390 },
+  { count: 12, width: 568, height: 320 },
   { count: 12, width: 390, height: 667 },
 ]) {
   test(`all ${count} failed accounts can be read from the first, by keyboard, at ${width}x${height}`, async ({
