@@ -6,6 +6,7 @@ import type { useQuotaRead, Windows } from "../parts/hooks";
 import { offChoices } from "../parts/turnOff";
 import { strings } from "../strings";
 import { fullTime, relativeTime } from "../time";
+import { LastShared } from "./accountComputers";
 import type { TestState } from "./accountTest";
 
 const t = strings("accounts.row", {
@@ -64,6 +65,7 @@ export function TurnOffButton(props: {
   return (
     <MenuButton
       label={props.label}
+      note={props.account.source === "login" && <LastShared accounts={[props.account]} />}
       text={props.text}
       title={props.title}
       busy={props.busy}
@@ -191,7 +193,11 @@ export function RowActions(props: { account: Account; name: string; actions: Row
           </span>
         </>
       )}
-      <MenuButton label={t("more", { name })} items={items} />
+      <MenuButton
+        label={t("more", { name })}
+        items={items}
+        note={!off && a.source === "login" && <LastShared accounts={[a]} />}
+      />
     </span>
   );
 }

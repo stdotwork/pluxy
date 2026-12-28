@@ -40,6 +40,7 @@ import { usePageRefresh } from "../refresh";
 import { useRootMark } from "../rootMark";
 import { strings } from "../strings";
 import { BUSY_SHOWS_AFTER_MS, Notice, PageHead, useCoreEvents, useKit, useThemeState } from "../ui";
+import { LastShared } from "./accountComputers";
 import { AccountPanel } from "./accountPanel";
 import {
   type Address,
@@ -1110,6 +1111,7 @@ function AccountList({ data }: { data: ReturnType<typeof useAccountPool> }) {
                 <span class="accounts-batch-count num" aria-live="polite">
                   {t("selected", { count: selected.length })}
                 </span>
+                {selected.length > 0 && !asking && <LastShared accounts={selected} />}
                 <div class="accounts-batch-actions">
                   {ordered.length > 0 && (
                     <Button variant="ghost" size="small" disabled={busy} onClick={toggleVisible}>
@@ -1186,6 +1188,7 @@ function AccountList({ data }: { data: ReturnType<typeof useAccountPool> }) {
           close={() => setAsking(undefined)}
         >
           <p>{t("removeText", { count: asking.targets.length })}</p>
+          <LastShared accounts={asking.targets} />
           <div class="actions">
             <Button variant="danger" onClick={() => runBatch("remove", asking.chosen)}>
               {t("removeNow")}

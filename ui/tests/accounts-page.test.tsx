@@ -1070,6 +1070,70 @@ test("a row's menu puts the account first without opening it", async () => {
   expect(patch?.body).toEqual({ priority: 6 });
 });
 
+test("the pause menu and Remove show how many computers would have no other account from home", async () => {
+  const page = await mount([reply(account("main"), account("backup"))], {
+    get: {
+      "/devices": {
+        accounts: [
+          { id: "main", lent: true },
+          { id: "backup", lent: true },
+          { id: "expired", lent: false },
+        ],
+        devices: [
+          { id: "a", name: "Laptop", limited_to: ["main", "expired"], online: false },
+          { id: "b", name: "Desk", online: true },
+          { id: "c", name: "Studio", limited_to: [], online: true },
+        ],
+      },
+    },
+  });
+  const reads = () => page.calls.filter((c) => c.path === "/devices").length;
+  const open = async (label: string) => {
+    const trigger = all(page.root, "button").find((b) => attr(b, "aria-label") === label);
+    if (!trigger) throw new Error(label);
+    await click(trigger);
+  };
+  expect(reads()).toBe(0);
+  await open("Turn off main");
+  const warning = "1 computer has no other account from home.";
+  expect(page.text()).toContain(warning);
+  expect(reads()).toBe(1);
+  await open("Turn off main");
+  await open("More for backup");
+  expect(page.text()).not.toContain(warning);
+  await open("More for backup");
+  await open("More for main");
+  expect(page.text()).toContain(warning);
+  await click(button(page.root, "Remove…"));
+  expect(page.text()).toContain("Remove main?");
+  expect(page.text()).toContain(warning);
+  expect(page.changes()).toEqual([]);
+});
+
+test("a batch counts each computer once, even with local sign-ins, and ignores unshared accounts", async () => {
+  const page = await mount([reply(account("one"), account("two"))], {
+    get: {
+      "/devices": {
+        accounts: [
+          { id: "one", lent: true },
+          { id: "two", lent: true },
+        ],
+        devices: [
+          { id: "a", name: "Desk", online: true, status: { accounts: [{ id: "local", source: "login" }] } },
+          { id: "b", name: "Travel", limited_to: ["one"] },
+          { id: "c", name: "Spare", limited_to: ["other"] },
+        ],
+      },
+    },
+  });
+  await click(button(page.root, "Select"));
+  await click(button(page.root, "Select all"));
+  expect(page.text()).toContain("2 computers have no other account from home.");
+  await click(button(page.root, "Remove…"));
+  expect(page.text().split("2 computers have no other account from home.")).toHaveLength(2);
+  expect(page.changes()).toEqual([]);
+});
+
 test("a row turns its account off, and Remove asks about that account alone", async () => {
   const page = await mount([reply(account("a"), account("b"))]);
   const off = all(page.root, "button").find((b) => attr(b, "aria-label") === "Turn off b");

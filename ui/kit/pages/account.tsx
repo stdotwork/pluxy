@@ -42,7 +42,7 @@ import { accountIdentities, usePrivacy } from "../privacy";
 import { usePageRefresh } from "../refresh";
 import { rich, strings } from "../strings";
 import { BUSY_SHOWS_AFTER_MS, Button, Facts, Notice, PageHead, useKit, useLoad, usePoll, when } from "../ui";
-import { AccountComputers, ManagedOnHome } from "./accountComputers";
+import { AccountComputers, LastShared, ManagedOnHome } from "./accountComputers";
 import { Callout, kindIcon, kindLine, LimitList, useRun } from "./accountParts";
 import { AccountEdit, AccountSettings } from "./accountSettings";
 import { linesOf, orderWord, sectionsOf, signsInWith } from "./accounts.helpers";
@@ -799,6 +799,7 @@ function More(props: {
       {removing && (
         <ConfigDialog title={t("removeTitle", { name: props.name })} close={() => setRemoving(false)}>
           <p>{t("removeText")}</p>
+          <LastShared accounts={[a]} />
           {act.error && <Notice tone="danger">{p.text(act.error, props.ids)}</Notice>}
           <div class="actions">
             <Button
