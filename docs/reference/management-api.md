@@ -92,6 +92,7 @@ the extension's [error](protocol.md#errors), such as `retryable` and `retry_afte
 | 404 | `not_found` | No such route or thing |
 | 405 | `method_not_allowed` | The route takes other methods; `Allow` lists them |
 | 409 | `conflict` | The thing changed since it was read, or the change is not possible now; `message` says why |
+| 409 | `settings_changed` | Another edit changed this account. Fetch the latest settings and review your changes before saving again. |
 | 409 | `changed` | An install whose files are no longer those the person agreed to |
 | 409 | `busy` | The account is already spending a reset, or pluxy is already updating itself |
 | 409 | `restored`, `disabled` | An update the home asked for: this version was rolled back here, or permission to update was withdrawn |
