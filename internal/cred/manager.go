@@ -423,17 +423,17 @@ func (m *Manager) Credential(ctx context.Context, extension, id string) (*protoc
 		c := rec.Credential
 		return &c, rec.Version, nil
 	}
-	expired := rec.Credential.ExpiresAt != 0 && rec.Credential.ExpiresAt <= now.Unix()
 	due := m.due(rec)
-	if !due && expired && m.Refreshable(rec) {
-		return nil, 0, m.waitingError(rec, now)
-	}
 	if due && rec.Credential.ExpiresAt > now.Unix() && !keyless(rec.Credential) {
 		if !nostart.In(ctx) {
 			m.renewLater(rec)
 		}
 	} else if due {
-		r, e := m.renew(ctx, rec, false, m.timedReason(rec.Credential))
+		reason := m.timedReason(rec.Credential)
+		r, e := m.renew(ctx, rec, false, reason)
+		if e == nil && r.Version != rec.Version && r.Usable() && sameRenewalInputs(rec, r) && m.due(r) {
+			r, e = m.renew(ctx, r, false, reason)
+		}
 		now = m.now()
 		switch {
 		case e == nil && (r.Registration != rec.Registration || r.Extension != extension):
@@ -457,17 +457,24 @@ func (m *Manager) Credential(ctx context.Context, extension, id string) (*protoc
 			return nil, 0, out
 		}
 	}
-	if keyless(rec.Credential) && m.Refreshable(rec) {
+	expired := rec.Credential.ExpiresAt != 0 && rec.Credential.ExpiresAt <= now.Unix()
+	if (expired || keyless(rec.Credential)) && (due || m.Refreshable(rec)) {
 		return nil, 0, m.waitingError(rec, now)
 	}
 	c := rec.Credential
 	return &c, rec.Version, nil
 }
 
+func sameRenewalInputs(a, b Record) bool {
+	return a.Registration == b.Registration && a.Extension == b.Extension && a.SignIn == b.SignIn &&
+		sameCredential(a.Credential, b.Credential) && bytes.Equal(a.Account.Settings, b.Account.Settings) &&
+		a.Account.ProxyURL == b.Account.ProxyURL && maps.Equal(a.Account.Headers, b.Account.Headers)
+}
+
 func (m *Manager) waitingError(rec Record, now time.Time) *llm.Error {
-	msg := "the credential has expired and renewal is waiting after a failure"
+	msg := "the account has no usable credential yet"
 	if last := m.LastRenewalError(rec); last != nil {
-		msg += ": " + last.Message
+		msg = "the credential has expired and renewal is waiting after a failure: " + last.Message
 	}
 	out := credentialError(llm.CodeUnavailable, msg)
 	if left := route.TimeLeft(m.retryAt(rec), now); left > 0 {

@@ -207,7 +207,9 @@ func TestRenewalOfReplacedCredentialIsRefused(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		m.Credential(context.Background(), provID, "acct")
+		if c, _, e := m.Credential(context.Background(), provID, "acct"); e != nil || c == nil || c.AccessToken != "access-login" {
+			t.Errorf("Credential after the change = %+v, %+v", c, e)
+		}
 	}()
 	wait(t, p.started)
 	cur, _ := store.Get("acct")
@@ -238,7 +240,9 @@ func TestRenewalOfRemovedAccountIsRefused(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		m.Credential(context.Background(), provID, "acct")
+		if c, _, e := m.Credential(context.Background(), provID, "acct"); c != nil || e == nil {
+			t.Errorf("Credential after the change = %+v, %+v", c, e)
+		}
 	}()
 	wait(t, p.started)
 	if err := m.Remove("acct"); err != nil {
@@ -509,6 +513,60 @@ func TestCredentialWaitsWhenAnotherRenewalFailsMeanwhile(t *testing.T) {
 	}
 }
 
+type editBeforeRenewal func()
+
+func (edit editBeforeRenewal) BeginRenewal(string) (func(), string) {
+	edit()
+	return func() {}, ""
+}
+
+func (editBeforeRenewal) RenewalPause(string) string { return "" }
+
+func TestAnAccountEditDoesNotCountAsARenewal(t *testing.T) {
+	for _, edits := range []int{1, 2} {
+		t.Run(fmt.Sprintf("%d edits", edits), func(t *testing.T) {
+			p := &fakeProvider{}
+			m, _ := newManager(t, p, -time.Minute)
+			attempts := 0
+			m.guard = editBeforeRenewal(func() {
+				attempts++
+				if attempts <= edits {
+					label := fmt.Sprintf("Work %d", attempts)
+					if _, err := m.SetAccount("acct", nil, nil, &label); err != nil {
+						t.Error(err)
+					}
+				}
+			})
+			c, v, e := m.Credential(t.Context(), provID, "acct")
+			r, _ := m.Record("acct")
+			if attempts != 2 || r.Label != fmt.Sprintf("Work %d", edits) {
+				t.Fatalf("renewal attempts = %d, label %q; want two attempts and the latest edit", attempts, r.Label)
+			}
+			if edits == 2 {
+				if c != nil || e == nil || !e.Retryable || p.refreshCalls() != 0 {
+					t.Errorf("Credential = %+v, %+v, %d refreshes; want a retryable error without refreshing", c, e, p.refreshCalls())
+				}
+			} else if e != nil || c == nil || c.AccessToken != "access-1" || v != r.Version || p.refreshCalls() != 1 {
+				t.Errorf("Credential = %+v, version %d, %v, %d refreshes; want access-1 at version %d after one renewal", c, v, e, p.refreshCalls(), r.Version)
+			}
+		})
+	}
+}
+
+func TestRenewalReturningAnExpiredTokenBacksOff(t *testing.T) {
+	p := &fakeProvider{ttl: -time.Minute}
+	m, _ := newManager(t, p, -time.Minute)
+	for range 2 {
+		c, _, e := m.Credential(t.Context(), provID, "acct")
+		if c != nil || e == nil || e.Code != llm.CodeUnavailable || !e.Retryable || e.RetryAfterMS <= 0 {
+			t.Errorf("Credential = %+v, %+v; want no credential and a retry delay", c, e)
+		}
+	}
+	if n := p.refreshCalls(); n != 1 {
+		t.Errorf("refresh calls = %d, want 1", n)
+	}
+}
+
 func TestIneffectiveRenewalBacksOff(t *testing.T) {
 	p := &fakeProvider{ttl: time.Minute}
 	m, _ := newManager(t, p, -time.Minute)
@@ -680,7 +738,9 @@ func TestDisableDuringRenewalKeepsRotatedToken(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		m.Credential(context.Background(), provID, "acct")
+		if c, _, e := m.Credential(context.Background(), provID, "acct"); c != nil || e == nil || e.Code != llm.CodeAuth {
+			t.Errorf("Credential after the change = %+v, %+v", c, e)
+		}
 	}()
 	wait(t, p.started)
 	if _, err := m.SetDisabled("acct", true); err != nil {
@@ -708,7 +768,9 @@ func TestStaleFailureLeavesNewCredentialAlone(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		m.Credential(context.Background(), provID, "acct")
+		if c, _, e := m.Credential(context.Background(), provID, "acct"); c != nil || e == nil || !e.Retryable {
+			t.Errorf("Credential after the change = %+v, %+v", c, e)
+		}
 	}()
 	wait(t, p.started)
 	cur, _ := store.Get("acct")
@@ -1051,6 +1113,7 @@ func TestRenewalUnderOldSettingsIsDropped(t *testing.T) {
 		fail *llm.Error
 	}{
 		{"refused grant", &llm.Error{Code: llm.CodeAuth, Scope: llm.ScopeCredential, Message: "invalid_grant"}},
+		{"account on hold", onHold()},
 		{"passing failure", &llm.Error{Code: llm.CodeUnavailable, Retryable: true, Scope: llm.ScopeEndpoint, Message: "token endpoint down"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -1059,7 +1122,9 @@ func TestRenewalUnderOldSettingsIsDropped(t *testing.T) {
 			done := make(chan struct{})
 			go func() {
 				defer close(done)
-				m.Credential(context.Background(), provID, "acct")
+				if c, _, e := m.Credential(context.Background(), provID, "acct"); c != nil || e == nil || !e.Retryable {
+					t.Errorf("Credential after the change = %+v, %+v", c, e)
+				}
 			}()
 			wait(t, p.started)
 			newSettings(m, `{"base_url":"https://elsewhere.example"}`)
