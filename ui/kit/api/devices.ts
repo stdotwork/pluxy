@@ -1,3 +1,4 @@
+import type { EventSignal } from "../events";
 import type { Host } from "../host";
 import type { Gate } from "./packages";
 import { one } from "./path";
@@ -371,6 +372,12 @@ export const DEVICES_CHANGED = "devices.changed";
 export const DEVICE_ASKED = "device.asked";
 export const LINK_CHANGED = "link.changed";
 export const COMPUTERS_RUNNING = "computers.running";
+
+export function deviceUsageArrived(signal: EventSignal): boolean {
+  if (signal.kind !== "event" || signal.event.type !== DEVICES_CHANGED) return false;
+  const { data } = signal.event;
+  return typeof data === "object" && data !== null && "usage" in data && data.usage === true;
+}
 
 export const devicesApi = (host: Host) => ({
   devices: () => host.call<DevicesReply>("GET", "/devices"),

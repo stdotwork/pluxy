@@ -1,7 +1,7 @@
 import type { ComponentProps } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { problem, type UsageEvent, type UsageGroup } from "../api";
-import { DEVICES_CHANGED, type Device } from "../api/devices";
+import { DEVICES_CHANGED, type Device, deviceUsageArrived } from "../api/devices";
 import { usePageFrame } from "../appFrame";
 import { Button, Empty, Search, SegmentedControl, SkeletonRows } from "../base";
 import { Kept } from "../kept";
@@ -86,7 +86,7 @@ import { pageTitle } from "./titles";
 import { ToolMark } from "./toolMark";
 import { useLocalComputer } from "./usageComputers";
 import { restName } from "./usageNames";
-import { deviceUsageArrived, useRunningElsewhere } from "./useComputers";
+import { useRunningElsewhere } from "./useComputers";
 
 const t = strings("requests", {
   save: "Save as spreadsheet",

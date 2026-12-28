@@ -7,12 +7,12 @@ import {
   DEVICES_CHANGED,
   type Device,
   type DevicesReply,
+  deviceUsageArrived,
   type HomeComputers,
   LINK_CHANGED,
   type LinkStatus,
 } from "../api/devices";
 import type { RunningRequest } from "../api/requests";
-import type { EventSignal } from "../events";
 import type { Reply } from "../host";
 import { type Privacy, usePrivacy } from "../privacy";
 import { useCoreEvents, useKit, useLoad, usePoll } from "../ui";
@@ -94,12 +94,6 @@ function usePendingUsage(view: DevicesView | undefined, loading: boolean) {
     wake.current?.();
   };
   return { count: sample && sample.view === view ? sample.count : view?.link.usage_pending, finished };
-}
-
-export function deviceUsageArrived(signal: EventSignal): boolean {
-  if (signal.kind !== "event" || signal.event.type !== DEVICES_CHANGED) return false;
-  const { data } = signal.event;
-  return typeof data === "object" && data !== null && "usage" in data && data.usage === true;
 }
 
 export function useDevices() {
