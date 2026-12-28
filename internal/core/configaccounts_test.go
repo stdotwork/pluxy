@@ -101,7 +101,8 @@ func TestAccountSettingsRevisionRejectsAReplacementWithTheSameID(t *testing.T) {
 	r := startEchoCore(t, nil)
 	r.signedIn("local")
 	for _, id := range []string{"a", "local"} {
-		revision := r.account(id).SettingsRevision
+		first := r.account(id)
+		revision := first.SettingsRevision
 		if id == "a" {
 			r.editConfig(func(doc map[string]any) {
 				a := doc["extension"].(map[string]any)["accounts"].([]any)[0].(map[string]any)
@@ -109,6 +110,10 @@ func TestAccountSettingsRevisionRejectsAReplacementWithTheSameID(t *testing.T) {
 			})
 			if err := r.core.Reload("another credential"); err != nil {
 				t.Fatal(err)
+			}
+			current := r.account(id)
+			if first.SettingsIdentity == "" || current.SettingsIdentity == "" || first.SettingsIdentity == current.SettingsIdentity || current.SignIn != "" {
+				t.Fatal("a replaced config credential needs a new settings identity without a login sign-in")
 			}
 		} else {
 			if err := r.core.creds.Remove(id); err != nil {
@@ -120,5 +125,56 @@ func TestAccountSettingsRevisionRejectsAReplacementWithTheSameID(t *testing.T) {
 		if w.Code != http.StatusConflict || errorCodeOf(t, w) != "settings_changed" || r.account(id).SpendPaidUsage {
 			t.Errorf("consent for the previous %s: %d %s", id, w.Code, w.Body)
 		}
+	}
+}
+
+func TestRevokingPaidUsageInvalidatesAnEarlierDraft(t *testing.T) {
+	r := startEchoCore(t, nil)
+	r.signedIn("local")
+	m := r.core.Management()
+	for _, id := range []string{"a", "local"} {
+		path := "/accounts/" + id
+		before := r.account(id)
+		first := before.SettingsRevision
+		for _, paid := range []bool{true, false} {
+			w := manageCall(t, m, http.MethodPatch, path, fmt.Sprintf(`{"spend_paid_usage":%t}`, paid))
+			if w.Code != http.StatusOK || r.account(id).SpendPaidUsage != paid {
+				t.Fatalf("%s consent change to %t: %d %s", id, paid, w.Code, w.Body)
+			}
+		}
+		if r.account(id).SettingsIdentity != before.SettingsIdentity {
+			t.Errorf("a settings change replaced the identity of %s", id)
+		}
+		w := manageCall(t, m, http.MethodPatch, path, fmt.Sprintf(`{"settings_revision":%q,"spend_paid_usage":true}`, first))
+		if w.Code != http.StatusConflict || errorCodeOf(t, w) != "settings_changed" || r.account(id).SpendPaidUsage {
+			t.Errorf("%s accepted consent from before revocation: %d", id, w.Code)
+		}
+	}
+}
+
+func TestReloadingAnIdenticalAccountAfterRemovalInvalidatesItsDraft(t *testing.T) {
+	r := startEchoCore(t, twoConfigAccounts)
+	first := r.account("a")
+	var account any
+	for _, remove := range []bool{true, false} {
+		r.editConfig(func(doc map[string]any) {
+			x := doc["extension"].(map[string]any)
+			accounts := x["accounts"].([]any)
+			if remove {
+				account, x["accounts"] = accounts[0], accounts[1:]
+			} else {
+				x["accounts"] = append(accounts, account)
+			}
+		})
+		if err := r.core.Reload("edit accounts"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if r.account("a").SettingsIdentity == first.SettingsIdentity {
+		t.Error("a replacement reused the previous account's settings identity")
+	}
+	w := manageCall(t, r.core.Management(), http.MethodPatch, "/accounts/a", fmt.Sprintf(`{"settings_revision":%q,"spend_paid_usage":true}`, first.SettingsRevision))
+	if w.Code != http.StatusConflict || errorCodeOf(t, w) != "settings_changed" || r.account("a").SpendPaidUsage {
+		t.Errorf("an identical replacement accepted old consent: %d", w.Code)
 	}
 }

@@ -593,8 +593,8 @@ func (m *Management) check(id string) *AccountCheck {
 	return m.Check(id)
 }
 
-func (m *Management) configView(a route.Account) AccountView {
-	v := AccountView{ID: a.ID, Name: a.ID, Source: "config", Extension: a.Extension, State: cred.StateActive, SettingsRevision: m.configRevision(a)}
+func (m *Management) configView(cfg *Config, a route.Account) AccountView {
+	v := AccountView{ID: a.ID, Name: a.ID, Source: "config", Extension: a.Extension, State: cred.StateActive, SettingsRevision: m.configRevision(cfg, a)}
 	if a.Credential != nil {
 		v.Kind = a.Credential.Kind
 		if m.Shape != nil {
@@ -616,6 +616,7 @@ func (m *Management) configView(a route.Account) AccountView {
 	if m.AccountTags != nil {
 		v.Tags = m.AccountTags(a.ID, "config:"+a.Extension)
 	}
+	v.SettingsIdentity = m.configIdentity(cfg, a, v.Settings)
 	v.EditInFile = m.configFileOnly()
 	v.Check = m.check(a.ID)
 	return v
@@ -634,8 +635,9 @@ func (m *Management) shownSettings(a route.Account) (json.RawMessage, bool) {
 }
 
 func (m *Management) View(id string) (AccountView, bool) {
-	if a, ok := m.configured(id); ok {
-		return m.configView(a), true
+	cfg := m.cfg()
+	if a, ok := configured(cfg, id); ok {
+		return m.configView(cfg, a), true
 	}
 	for _, rec := range m.creds.Records() {
 		if rec.ID == id {
@@ -654,7 +656,7 @@ func (m *Management) Views() []AccountView {
 	cfg := m.cfg()
 	views := []AccountView{}
 	for _, a := range cfg.Accounts() {
-		views = append(views, m.configView(a))
+		views = append(views, m.configView(cfg, a))
 	}
 	for _, rec := range m.creds.Records() {
 		if _, shadowed := configured(cfg, rec.ID); !shadowed {
@@ -1065,7 +1067,7 @@ func (m *Management) patch(w http.ResponseWriter, r *http.Request) {
 	}
 	cfg := m.cfg()
 	if cfgAcct, ok := configured(cfg, id); ok {
-		if revision != "" && revision != m.configRevision(cfgAcct) {
+		if revision != "" && revision != m.configRevision(cfg, cfgAcct) {
 			writeCredError(w, errSettingsChanged)
 			return
 		}
@@ -1300,9 +1302,13 @@ func (m *Management) patchConfigured(w http.ResponseWriter, cfg *Config, id stri
 		if a, ok = m.patchConfigFields(w, cfg, id, a, fields); !ok {
 			return
 		}
+		current := m.cfg()
+		if latest, ok := configured(current, id); ok {
+			cfg, a = current, latest
+		}
 	}
 	if turn == nil {
-		respond.JSON(w, http.StatusOK, management.AccountReply{Account: m.configView(a)})
+		respond.JSON(w, http.StatusOK, management.AccountReply{Account: m.configView(cfg, a)})
 		return
 	}
 	if m.TurnOff != nil {
@@ -1314,7 +1320,7 @@ func (m *Management) patchConfigured(w http.ResponseWriter, cfg *Config, id stri
 	if !turn.Off && m.state != nil {
 		m.state.Unban(id)
 	}
-	respond.JSON(w, http.StatusOK, management.AccountReply{Account: m.configView(a)})
+	respond.JSON(w, http.StatusOK, management.AccountReply{Account: m.configView(cfg, a)})
 }
 
 func (m *Management) patchConfigFields(w http.ResponseWriter, cfg *Config, id string, a route.Account, req map[string]json.RawMessage) (route.Account, bool) {
@@ -1404,9 +1410,6 @@ func (m *Management) patchConfigFields(w http.ResponseWriter, cfg *Config, id st
 	}
 	if !m.EditConfigAccount(w, cfg, id, fields) {
 		return a, false
-	}
-	if cur, ok := m.configured(id); ok {
-		return cur, true
 	}
 	return probe, true
 }

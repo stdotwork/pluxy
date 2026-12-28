@@ -1139,6 +1139,9 @@ func (c *Core) discard(next, prev *snapshot) {
 }
 
 func (c *Core) publish(next, prev *snapshot, hash, why string) {
+	if prev != nil {
+		next.Config.TrackAccountEdits(prev.Config, next.revision)
+	}
 	c.accounts.Lock()
 	defer c.accounts.Unlock()
 	next.routedAt = time.Now()

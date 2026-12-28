@@ -175,6 +175,11 @@ When editing a label, API key, routing rule or provider setting, send the accoun
 409 `settings_changed` and writes nothing. A config change during the write can also return
 409 `conflict`. Read the account again and review the changes before saving.
 
+Changing a setting back to its previous value still invalidates an earlier revision. Read a new
+revision after core restarts. For accounts in the config file, compare `settings_identity` before
+carrying a draft over to a newer revision. If the identity changed, start a fresh edit. Core gives
+the account a new identity when its credential changes or it sees the account removed and added again.
+
 Quota and health updates leave the revision alone. Send tags, `disabled`, `disabled_until` and
 `only_here` separately, without a revision. Omitting `settings_revision` makes a settings edit
 unconditional. Older cores omit the field and accept only unconditional settings edits.

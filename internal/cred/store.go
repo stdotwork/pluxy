@@ -9,6 +9,7 @@ import (
 	"io"
 	"log"
 	"maps"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -29,6 +30,8 @@ const (
 )
 
 type Record struct {
+	SettingsVersion uint64 `json:"-"`
+
 	Format        int                 `json:"format"`
 	ID            string              `json:"id"`
 	Extension     string              `json:"extension"`
@@ -385,6 +388,7 @@ func (s *Store) Create(r Record) (Record, error) {
 		}
 	}
 	r.Format, r.Version, r.Registration = RecordFormat, 1, newRegistration()
+	r.SettingsVersion = 0
 	r.CreatedAt = s.now().UTC()
 	r.UpdatedAt, r.IssuedAt = r.CreatedAt, issuedBy(r.IssuedAt, r.CreatedAt)
 	r.Account.ID, r.Account.Credential = r.ID, nil
@@ -420,6 +424,11 @@ func (s *Store) update(id, registration string, version uint64, change func(*Rec
 	next.ID, next.Format, next.Registration, next.Extension, next.CreatedAt = cur.ID, RecordFormat, cur.Registration, cur.Extension, cur.CreatedAt
 	next.Account.ID, next.Account.Credential = cur.ID, nil
 	next.Version = cur.Version + 1
+	next.SettingsVersion = cur.SettingsVersion
+	if cur.Named != next.Named || cur.Label != next.Label || cur.ToHome != next.ToHome || cur.ToHomeChosen != next.ToHomeChosen ||
+		cur.Home != next.Home || cur.HomeID != next.HomeID || !reflect.DeepEqual(cur.Moving, next.Moving) || !reflect.DeepEqual(cur.Account, next.Account) {
+		next.SettingsVersion = next.Version
+	}
 	next.UpdatedAt = s.now().UTC()
 	if sameCredential(next.Credential, cur.Credential) {
 		next.IssuedAt, next.FromFile = cur.Issued(), cur.FromFile
