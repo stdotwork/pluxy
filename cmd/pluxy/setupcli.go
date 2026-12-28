@@ -108,8 +108,8 @@ func setupCommands() []command {
 	return []command{
 		{
 			words:      "setup",
-			routes:     []string{"GET /setup", "GET /accounts", "GET /login-methods", "GET /status", "POST /setup/apply", "POST /setup/import", "POST /setup/switch", "POST /setup/clients/{id}/connect", "POST /setup/skip", "POST /setup/done"},
-			summary:    "set pluxy up on this computer: start it when it is not running, then find coding tools and a CLIProxyAPI setup, install the kinds of AI account you use, sign in, and connect your coding tools; on a terminal it asks at each step, with --yes it takes the usual answers and says what is left",
+			routes:     []string{"GET /setup", "GET /accounts", "GET /login-methods", "GET /status", "GET /link", "GET /devices", "GET /link/homes", "POST /link", "DELETE /link/requests/{match}", "POST /setup/apply", "POST /setup/import", "POST /setup/switch", "POST /setup/clients/{id}/connect", "POST /setup/skip", "POST /setup/done"},
+			summary:    "set pluxy up on this computer: start it when it is not running, then sign in here or link to another computer to use its accounts. Setup finds coding tools and a CLIProxyAPI setup and asks before installing providers or connecting tools. With --yes it takes the usual answers and says what is left",
 			startsCore: true,
 			flags: func(fs *flag.FlagSet, o *opts) {
 				fs.BoolVar(&o.yes, "yes", false, "ask nothing and take each step's usual answer: start pluxy when it is not running, install the suggested picks, connect the coding tools found once an account works, and finish setup when nothing is left. A sign-in needs you, so it stops there (exit 7) and names the pluxy account add command for each kind of account, which opens a sign-in page or reads an API key; run it, then pluxy setup --yes again")

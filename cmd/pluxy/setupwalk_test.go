@@ -151,6 +151,10 @@ func (f *fakeWalk) serve(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		write(map[string]any{"extensions": exts})
+	case call == "GET /link":
+		write(management.LinkStatus{State: management.LinkNone})
+	case call == "GET /devices":
+		write(management.DevicesReply{})
 	case call == "GET /accounts":
 		write(map[string]any{"accounts": append([]map[string]any{}, f.accounts...)})
 	case call == "POST /accounts":
@@ -948,4 +952,56 @@ func TestSetupWalkEndsWithARealTest(t *testing.T) {
 		t.Fatalf("after declining the test: exit %d, calls %v\n%s", code, declined.calls, errOut)
 	}
 	wantAll(t, "stdout", out, "pluxy tool test claude-code sends one short message")
+}
+
+func TestSetupOffersToLinkOnlyOnAFreshComputer(t *testing.T) {
+	const picks = `"picks":[{"id":"pluxy/claude","kind":"provider","title":"Claude","suggested":true}]`
+	const fresh, none = `{"first_run":true,` + picks + `}`, `{"state":"none"}`
+	for _, tc := range []struct {
+		name, setup, link, devices string
+		accounts                   cannedReply
+		offer                      bool
+	}{
+		{"fresh", fresh, none, `{}`, listed(), true},
+		{"last attempt failed", fresh, `{"state":"none","attempt":{"ended_at":"2026-12-24T14:02:08Z"}}`, `{}`, listed(), true},
+		{"linked", fresh, linkedHere, `{}`, listed(), false},
+		{"waiting", fresh, waitingHere, `{}`, listed(), false},
+		{"home", fresh, none, `{"linking":{"open":true}}`, listed(), false},
+		{"disabled account", fresh, none, `{}`, listed(`{"id":"mine","extension":"pluxy/claude","disabled":true}`), false},
+		{"skipped accounts", `{"first_run":true,"skipped":["accounts"],` + picks + `}`, none, `{}`, listed(), false},
+		{"finished", `{"first_run":false,` + picks + `}`, none, `{}`, listed(), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv, calls := scriptedCore(t, map[string][]cannedReply{
+				"GET /setup": {ok(tc.setup)}, "GET /accounts": {tc.accounts}, "GET /status": {ok(`{}`)},
+				"GET /link": {ok(tc.link)}, "GET /devices": {ok(tc.devices)},
+			})
+			w, asked := setupAt(srv.URL, "")
+			want := "Install Claude?"
+			if tc.offer {
+				want = "Answer [1/2"
+			}
+			if err := w.run(); err != errWalkEnded || !strings.HasPrefix(asked.String(), want) {
+				t.Fatalf("first prompt = %q, want %q, error %v after %v", asked.String(), want, err, calls())
+			}
+		})
+	}
+}
+
+func TestSetupCanSignInLocallyAfterBackingOutOfLinking(t *testing.T) {
+	f := freshWalk(t)
+	f.methods = []any{map[string]any{"method": "api_key", "kind": "api_key", "label": "API key",
+		"inputs": []any{map[string]any{"name": "api_key", "label": "API key", "secret": true}}}}
+	key := newAccountID()
+	var out, asked strings.Builder
+	x := &invocation{ctx: t.Context(), client: &management.Client{URL: f.srv.URL, Key: newAccountID()}, tty: true, getenv: noEnv,
+		stdin: strings.NewReader("2\nback\n1\n\n\n" + key + "\n"), stdout: &out, stderr: &asked}
+	if err := walkSetup(x); err != errWalkEnded {
+		t.Fatalf("setup returned %v, want it to stop at the next question", err)
+	}
+	added := f.sent("POST /accounts")
+	if len(added) != 1 || added[0]["input"].(map[string]any)["api_key"] != key || f.called("POST /link") != 0 {
+		t.Fatal("the local sign-in did not get its answer or setup tried to link")
+	}
+	wantAll(t, "stderr", asked.String(), "API key:", "Add another Claude account?")
 }

@@ -219,7 +219,7 @@ func TestSetupGoesOnOnceLinkedWhenAnAccountStays(t *testing.T) {
 	})
 	var out, errOut bytes.Buffer
 	x := &invocation{ctx: t.Context(), client: &management.Client{URL: srv.URL, Key: "k"}, stdout: &out, stderr: &errOut, tty: true}
-	w := &setupWalk{x: x, in: newWalkInput(x.ctx, strings.NewReader("y\nall\n"), nil)}
+	w := &setupWalk{x: x, in: newWalkInput(x.ctx, strings.NewReader("\ny\nall\n"), nil)}
 	x.ask = w.ask
 	if err := w.linkStep(); err != nil {
 		t.Fatalf("the link step: %v, want setup to go on, as the link is made", err)
@@ -281,7 +281,7 @@ func TestACoreThatCannotCheckTheSignInIsGivenNoAccountToSend(t *testing.T) {
 				"setup":      (*setupWalk).linkStep,
 			} {
 				srv, calls := scriptedCore(t, map[string][]cannedReply{"POST /link": {{http.StatusAccepted, strings.Replace(c.linked, `"linked"`, `"waiting"`, 1)}}, "GET /link": {ok(c.linked)}, "GET /accounts": {ok(c.accounts)}, "GET /link/homes": {ok(homesFound)}})
-				w, errOut := setupAt(srv.URL, "y\nall\n")
+				w, errOut := setupAt(srv.URL, "\ny\nall\n")
 				if err := link(w); err != nil || strings.Contains(errOut.String(), "Which ones") || slices.ContainsFunc(calls(), changesAnything) {
 					t.Errorf("%s: %v after %v, want it linked with no question it could not keep to:\n%s", how, err, calls(), errOut)
 				}

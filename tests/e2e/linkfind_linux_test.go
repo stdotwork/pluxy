@@ -181,10 +181,10 @@ func setUpAsADeviceOf(t *testing.T, homeIP string) (r *terminalRun, onDevice fun
 	}
 
 	r = onTerminal(t, env, "setup", "--config", config, "--start", "process")
-	r.expect(`Where should pluxy run\?`)
-	r.expect(`3\. On this computer, as a device of my home`)
+	r.expect(`How do you want to use pluxy\?`)
+	r.expect(`2\. Use accounts from another computer`)
 	r.expect(`Answer \[1/2/3, Enter for 1\]: `)
-	r.send("3\n")
+	r.send("2\n")
 	pid, _ := strconv.Atoi(r.expect(`\(process (\d+)\)`)[1])
 	t.Cleanup(func() {
 		if p, err := os.FindProcess(pid); err == nil {
@@ -194,6 +194,8 @@ func setUpAsADeviceOf(t *testing.T, homeIP string) (r *terminalRun, onDevice fun
 		}
 	})
 	r.expect(`Link to your home`)
+	r.expect(`Join code or address`)
+	r.send("\n")
 	r.expect(`on server at http://` + regexp.QuoteMeta(homeIP) + `:7589, found through Tailscale`)
 	r.expect(`Link to .*\? \[Y/n\]: `)
 	r.send("\n")
@@ -326,14 +328,44 @@ func TestSetupAsADeviceStopsWhenThisPluxyIsAHome(t *testing.T) {
 
 	r := onTerminal(t, env, "setup", "--config", config, "--start", "process")
 	r.expect(`Answer \[1/2/3, Enter for 1\]: `)
-	r.send("3\n")
+	r.send("2\n")
 	r.expect(`Link to your home`)
 	r.expect(`this pluxy is a home`)
 	r.expect(`pluxy link status shows this pluxy's link, and a pluxy that is a home cannot also be a device`)
 	if code := r.exit(); code != 6 {
 		t.Errorf("pluxy setup exited %d, want 6:\n%s", code, r.text())
 	}
-	if strings.Contains(r.text(), "Type your home's address") {
+	if strings.Contains(r.text(), "Join code or address") {
 		t.Errorf("setup asked for a home's address on a pluxy that is a home:\n%s", r.text())
+	}
+}
+
+func TestSetupLinksARunningCoreWithAJoinCode(t *testing.T) {
+	t.Parallel()
+	home := startLinkCore(t)
+	join := joinCodeOf(t, home, 1)
+	dev := startLinkCoreAt(t, fmt.Sprintf("127.0.0.1:%d", freePort(t)))
+	env := append(os.Environ(), testHomeEnv(t.TempDir())...)
+	env = append(env, "PLUXY_HOME="+filepath.Dir(dev.state), "PLUXY_MANAGEMENT_KEY="+managementKey)
+	r := onTerminal(t, env, "setup")
+	r.expect(`2\. Use accounts from another computer`)
+	r.send("2\n")
+	r.expect(`pluxy device add`)
+	r.expect(`Join code or address`)
+	r.send("back\n")
+	r.expect(`2\. Use accounts from another computer`)
+	if s := dev.linkStatus(t); s.State != mgmt.LinkNone {
+		t.Fatalf("going back left a link: %+v", s)
+	}
+	r.send("2\n")
+	r.expect(`Join code or address`)
+	r.send("pluxy link " + join + "\n")
+	r.expect(`linked to your home`)
+	r.expect(`1/2 Tools`)
+	if strings.Contains(r.text(), join) || strings.Contains(r.text(), "1/5 Found") {
+		t.Fatal("setup displayed the join code or asked for local setup")
+	}
+	if s := dev.linkStatus(t); s.State != mgmt.LinkLinked || s.Home == nil || s.Home.CoreID != coreIDOf(t, home.base) {
+		t.Fatalf("after setup the device was not linked to the chosen home: %+v", s)
 	}
 }

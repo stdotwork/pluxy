@@ -83,10 +83,21 @@ Run guided setup:
 pluxy setup
 ```
 
-When core is not running, setup asks where pluxy should run (this computer, another computer, or
-this computer as a [device](devices.md) of your home) and starts it in the background, as a
-[background service](background-service.md) where the system has a service manager. Then it walks
-through these steps, asking at each:
+On a new computer, choose how to get your accounts. Setup starts pluxy here if needed, as a
+[background service](background-service.md) where the system has a service manager.
+
+- **Sign in on this computer** takes you through the steps below.
+- **Use accounts from another computer** links this computer to your [home](devices.md). Make
+  sure your home is [reachable](devices.md#before-you-start), then run `pluxy device add` there.
+  Paste the private join code or the whole `pluxy link` command into setup here. You can also enter
+  your home's address or press Enter to search. In that case, [check the match phrase and approve
+  the request](devices.md#link-by-approving-a-request) on your home. Type `back` at the prompt to
+  change your choice. Once linked, setup goes straight to **Tools** and **Done**. If an account is
+  ready, you can send a test message. It uses that account’s quota.
+- **Manage another computer without linking** shows how to run commands against that computer.
+  This option appears when pluxy is stopped and leaves it stopped.
+
+When you sign in here, setup asks about each step.
 
 1. **Found**: what it found on this computer: coding tools, their sign-ins, a CLIProxyAPI setup.
 2. **Switch**: only when it found CLIProxyAPI. See
