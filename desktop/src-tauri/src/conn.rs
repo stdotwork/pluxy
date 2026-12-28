@@ -4014,9 +4014,8 @@ pub(crate) fn enter_key_planned<K: AsRef<str>>(
 pub(crate) fn show_home_planned<K: AsRef<str>>(
     conn: &Shared,
     held: &Held,
-    address: &str,
-    id: &str,
-    name: &str,
+    (address, id, name): (&str, &str, &str),
+    route: impl FnOnce(KeyTarget) -> Result<KeyTarget, String>,
     recover: impl FnOnce(RecoveryPlan),
     ask: impl FnOnce(String, bool) -> Result<Option<(K, bool)>, String>,
 ) -> (Entry, View, RecoveryPlan) {
@@ -4033,7 +4032,7 @@ pub(crate) fn show_home_planned<K: AsRef<str>>(
         conn,
         held,
         |c| c.prepare_home_key(address, id, name),
-        KeyTarget::route,
+        route,
         ask,
     )
 }
@@ -8242,9 +8241,8 @@ mod tests {
             let (entry, view, _) = show_home_planned(
                 &self.conn,
                 &self.held,
-                &self.home,
-                id,
-                "server",
+                (&self.home, id, "server"),
+                KeyTarget::route,
                 |_| {},
                 ask,
             );
@@ -8691,9 +8689,8 @@ mod tests {
         let (entry, _, _) = show_home_planned(
             &l.conn,
             &l.held,
-            &failing,
-            HOME_ID,
-            "server",
+            (&failing, HOME_ID, "server"),
+            KeyTarget::route,
             |_| {},
             typed("typed-for-the-home", false),
         );
@@ -8705,8 +8702,14 @@ mod tests {
             Ok(None)
         };
         *answers_as.lock().unwrap() = other.to_owned();
-        let (entry, _, _) =
-            show_home_planned(&l.conn, &l.held, &failing, other, "server", |_| {}, cancel);
+        let (entry, _, _) = show_home_planned(
+            &l.conn,
+            &l.held,
+            (&failing, other, "server"),
+            KeyTarget::route,
+            |_| {},
+            cancel,
+        );
         assert_eq!(entry, Entry::Cancelled);
         assert_eq!(
             asked.get(),
@@ -8716,9 +8719,8 @@ mod tests {
         let (entry, _, _) = show_home_planned(
             &l.conn,
             &l.held,
-            &failing,
-            HOME_ID,
-            "server",
+            (&failing, HOME_ID, "server"),
+            KeyTarget::route,
             |_| {},
             typed("typed-for-the-home", false),
         );
@@ -8727,9 +8729,8 @@ mod tests {
         let (entry, _, _) = show_home_planned(
             &l.conn,
             &l.held,
-            &failing,
-            HOME_ID,
-            "server",
+            (&failing, HOME_ID, "server"),
+            KeyTarget::route,
             |_| {},
             typed("typed-for-the-home", false),
         );
@@ -8853,8 +8854,14 @@ mod tests {
         let (dir, conn) = unchosen();
         let held = Held::default();
         let started = Instant::now();
-        let (entry, _, _) =
-            show_home_planned(&conn, &held, &base, HOME_ID, "server", |_| {}, never_asked);
+        let (entry, _, _) = show_home_planned(
+            &conn,
+            &held,
+            (&base, HOME_ID, "server"),
+            KeyTarget::route,
+            |_| {},
+            never_asked,
+        );
         assert!(matches!(entry, Entry::Failed(_)), "{entry:?}");
         assert!(
             started.elapsed() < HOME_WAIT * 3,
@@ -8991,9 +8998,8 @@ mod tests {
         let (entry, _, _) = show_home_planned(
             &reopened,
             &Held::default(),
-            &l.home,
-            HOME_ID,
-            "server",
+            (&l.home, HOME_ID, "server"),
+            KeyTarget::route,
             |_| {},
             |_, _| -> Typed {
                 asked.set(true);
@@ -9051,9 +9057,8 @@ mod tests {
         let (entry, _, _) = show_home_planned(
             &l.conn,
             &l.held,
-            &l.home,
-            HOME_ID,
-            "server",
+            (&l.home, HOME_ID, "server"),
+            KeyTarget::route,
             |_| order.borrow_mut().push("recover"),
             |_, _| -> Typed {
                 order.borrow_mut().push("ask");
@@ -9094,19 +9099,25 @@ mod tests {
 
     #[test]
     fn the_key_window_masks_the_homes_name_while_names_are_hidden() {
-        let (dir, conn) = unchosen();
-        let mut target = conn
-            .grab()
-            .prepare_home_key("http://127.0.0.1:7589", HOME_ID, "server")
-            .unwrap();
-        assert!(target
-            .summary()
-            .contains("Shows your home, server, in this app."));
-        target = target.route_with_names_hidden().unwrap();
-        assert!(target
-            .summary()
-            .contains("Shows your home, s***r, in this app."));
-        fs::remove_dir_all(dir).ok();
+        let l = Linked::signed_in("home-key-privacy", false);
+        let (entry, view, _) = show_home_planned(
+            &l.conn,
+            &l.held,
+            (&l.home, HOME_ID, "server"),
+            KeyTarget::route_with_names_hidden,
+            |_| {},
+            |summary, _| -> Typed {
+                assert!(summary.contains(&format!("Key for {}", l.home)));
+                assert!(
+                    summary.contains("Shows your home, s***r, in this app."),
+                    "{summary}"
+                );
+                assert!(!summary.contains("server"));
+                Ok(None)
+            },
+        );
+        assert_eq!(entry, Entry::Cancelled);
+        assert_eq!(view.target.as_deref(), Some(l.device.as_str()));
     }
 
     #[test]

@@ -4,7 +4,8 @@ import { usePrivacy } from "../privacy";
 import { strings } from "../strings";
 import { COMPUTER_FILTERS, type Computer, type ComputerFilter, needsUpdate, passes } from "./computers";
 import { accessSummary } from "./deviceAccess";
-import { ComputerTags, failedText, Hours, Problem, requestCount, StateLine, Tools } from "./devicesMap";
+import { ComputerTags, failedText, Problem, requestCount, StateLine, Tools } from "./devicesMap";
+import { Hours } from "./hourly";
 
 const t = strings("devicesList", {
   title: "All computers",

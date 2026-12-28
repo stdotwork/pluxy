@@ -929,9 +929,9 @@ async fn view_home(
     name: String,
 ) -> Result<KeyEntryResult, String> {
     let app = webview.app_handle().clone();
-    native_key_entry(webview, move |conn, held, _, ask| {
+    native_key_entry(webview, move |conn, held, route, ask| {
         let recover = |plan| recovery::schedule(app, plan);
-        conn::show_home_planned(conn, held, &address, &id, &name, recover, ask)
+        conn::show_home_planned(conn, held, (&address, &id, &name), route, recover, ask)
     })
     .await
 }

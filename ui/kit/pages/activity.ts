@@ -8,7 +8,7 @@ import { backWhen } from "../parts/account";
 import { coveredByPlan } from "../parts/cost";
 import { failureGroupCodes, failureWord, isFailureGroup, stateText } from "../states";
 import { strings } from "../strings";
-import { dateText, daysFrom, formatRange, formatTime, hourRange } from "../time";
+import { clockRange, dateText, daysFrom, formatTime, hourRange } from "../time";
 import {
   type Filters,
   hereZone,
@@ -162,17 +162,23 @@ export const hasFilters = (f: Filters) =>
 
 const spanWord = (from: string | undefined, to: string | undefined, now: number): string | undefined => {
   const [since, until] = [from && Date.parse(from), to && Date.parse(to)];
+  const midnight = (ms: number) => new Date(ms).setHours(0, 0, 0, 0) === ms;
+  const at = (ms: number) =>
+    midnight(ms)
+      ? dateText(ms, now)
+      : t("windowDay", { day: dateText(ms, now), hours: formatTime(ms, "clock") });
   if (since && until) {
     const day = formatTime(since, "day");
-    if (until - since === HOUR_MS) return t("windowDay", { day, hours: hourRange(since) });
     const nextDay = daysFrom(until, since);
-    if (nextDay <= 1 && until - since > 22 * HOUR_MS) return day;
-    return nextDay === 0
-      ? t("windowDay", { day, hours: formatRange(since, until) })
+    if (nextDay === 0 || until - since <= HOUR_MS)
+      return t("windowDay", { day, hours: clockRange(new Date(since), new Date(until)) });
+    if (!midnight(since) || !midnight(until)) return t("windowSpan", { from: at(since), to: at(until) });
+    return nextDay === 1
+      ? day
       : t("windowSpan", { from: dateText(since, now), to: dateText(until - 1, now) });
   }
-  if (since) return t("windowSince", { from: dateText(since, now) });
-  return until ? t("windowUntil", { to: dateText(until, now) }) : undefined;
+  if (since) return t("windowSince", { from: at(since) });
+  return until ? t("windowUntil", { to: at(until) }) : undefined;
 };
 
 export function weekOffsets(from: number, to: number): number[] {
@@ -187,11 +193,18 @@ export function weekOffsets(from: number, to: number): number[] {
   return [...offsets];
 }
 
-export function bucketHourName(hour: number, offsets: number[]): string {
-  const minutes = [...new Set(offsets.map((offset) => ((-offset % 60) + 60) % 60))].sort((a, b) => a - b);
-  if (!minutes.length) return t("hourDuring", { hours: hourRange(new Date(2026, 1, 1, hour)) });
+export const bucketMinute = (offset: number) => ((-offset % 60) + 60) % 60;
+
+export function bucketStarts(hour: number, offsets: number[]): string {
+  const minutes = [...new Set(offsets.map(bucketMinute))].sort((a, b) => a - b);
   const starts = minutes.map((minute) => formatTime(new Date(2026, 1, 1, hour, minute), "clock"));
-  return t("hourFrom", { starts: new Intl.ListFormat(undefined, { type: "disjunction" }).format(starts) });
+  return new Intl.ListFormat(undefined, { type: "disjunction" }).format(starts);
+}
+
+export function bucketHourName(hour: number, offsets: number[]): string {
+  return offsets.length
+    ? t("hourFrom", { starts: bucketStarts(hour, offsets) })
+    : t("hourDuring", { hours: hourRange(new Date(2026, 1, 1, hour)) });
 }
 
 function weekHourName(at: WeekHour, since: string | undefined, end: number): string {

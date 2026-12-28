@@ -70,15 +70,21 @@ test("Restart in the switcher restarts the app's own pluxy and hands the new con
   Reflect.deleteProperty(globalThis, "window");
 });
 
-test("a pluxy the app only connects to is Connected, not Running: the app does not check that it answers", () => {
+test("the sidebar distinguishes a sign-in from an unavailable pluxy", () => {
   const remote: Connection = { ...base, mode: "remote", target: "https://box.example:8317", signed_in: true };
   const r = connectionStatus(remote);
-  expect([r.state, r.word, r.where]).toEqual(["unknown", "Connected", "box.example:8317"]);
+  expect([r.state, r.word, r.where]).toEqual(["unknown", "Signed in", "box.example:8317"]);
+  expect(connectionStatus({ ...remote, unreachable: true })).toMatchObject({
+    state: "down",
+    word: "Not answering",
+    where: "box.example:8317",
+    href: "#/settings/connection",
+  });
   expect(connectionMenu(remote).map((i) => i.kind)).toEqual(["address", "link"]);
   expect(coreName(remote)).toBe("box.example:8317");
   const local: Connection = { ...base, mode: "local", target: "http://127.0.0.1:8317", signed_in: true };
   const l = connectionStatus(local);
-  expect([l.word, l.where]).toEqual(["Connected", "this computer :8317"]);
+  expect([l.word, l.where]).toEqual(["Signed in", "this computer :8317"]);
   expect(connectionMenu(local).map((i) => i.kind)).toEqual(["address", "link"]);
 });
 

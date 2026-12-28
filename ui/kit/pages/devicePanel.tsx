@@ -28,8 +28,9 @@ import { AccountChoice, AccountName, accessChoices } from "./deviceAccess";
 import { DeviceHealth } from "./deviceHealth";
 import { MissingProviders } from "./deviceProviders";
 import { type LentRow, recipientSummary } from "./devices.helpers";
-import { ComputerTags, count, Hours, providerAccounts, StateLine } from "./devicesMap";
+import { ComputerTags, providerAccounts, StateLine } from "./devicesMap";
 import { UpdateOne } from "./deviceUpdates";
+import { count, Hours } from "./hourly";
 import { runningFor, slug, useSeconds } from "./requestsRunning";
 import { ToolMark } from "./toolMark";
 

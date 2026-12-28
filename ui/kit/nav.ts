@@ -182,6 +182,9 @@ const sectionLabel = (id: SectionId, page: PageDef): string =>
 export const sectionAddress = (section: string, view = ""): string =>
   view ? `settings/${section}/${view}` : `settings/${section}`;
 
+export const SHOW_LOG_SETTING = "show";
+export const requestLogSetting = `#/settings/logging?${SHOW_LOG_SETTING}=logs.request_log`;
+
 export const TRACE_LOG_ADDRESS = "#/failed-requests/";
 
 export const traceLogAddress = (trace: string): string => `${TRACE_LOG_ADDRESS}${encodeURIComponent(trace)}`;

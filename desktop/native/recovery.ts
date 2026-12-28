@@ -173,7 +173,7 @@ export async function checkRecovery(
 
   if (first.view.mode !== "managed") {
     const mode = first.view.mode;
-    await words(mode, (l) => l.startsWith("pluxy: Connected to "), "Quit");
+    await words(mode, (l) => l.startsWith("pluxy: Signed in to "), "Quit");
     const labels = [...menu().keys()];
     soft(
       !LABELS.some((l) => labels.includes(l)),

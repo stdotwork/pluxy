@@ -27,6 +27,7 @@ import {
 } from "./computers";
 import { accessSummary } from "./deviceAccess";
 import { onThisComputer } from "./devices.helpers";
+import { count } from "./hourly";
 import { Machine } from "./machine";
 import { slug } from "./requestsRunning";
 import { ToolMark } from "./toolMark";
@@ -86,8 +87,6 @@ const RUN_MS = 2_700;
 const ONCE_MS = 1_200;
 const TOOL_DOT = 22;
 const TOOLS_MOST = 5;
-
-export const count = (n: number) => n.toLocaleString("en");
 
 export const requestCount = (n: number) => t("requests", { count: n, total: count(n) });
 
@@ -149,20 +148,6 @@ export function Problem(props: { computer: Computer }) {
     <span class="dnet-problem" data-kind={props.computer.problem?.kind}>
       <Icon name={adding ? "download" : "alert"} size={13} />
       <span>{problemText(props.computer)}</span>
-    </span>
-  );
-}
-
-export function Hours(props: { hourly: readonly number[]; top: number }) {
-  return (
-    <span class="dnet-hours" aria-hidden="true">
-      {props.hourly.map((n, i) => (
-        <span
-          key={i}
-          data-empty={n === 0 ? "" : undefined}
-          style={{ height: `${n === 0 ? 0 : Math.max(8, (n / Math.max(1, props.top)) * 100)}%` }}
-        />
-      ))}
     </span>
   );
 }

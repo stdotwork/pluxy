@@ -28,7 +28,7 @@ import type { Line } from "./accounts.helpers";
 import type { TestState } from "./accountTest";
 import { clientNames, ModelRate } from "./accountTools";
 import { Panel, Section } from "./detailPane";
-import { count, Hours } from "./devicesMap";
+import { count, Hours } from "./hourly";
 import { slug } from "./requestsRunning";
 import { PanelActions, QuotaButton, type RowActionSet, RowTest } from "./rowActions";
 import { ToolMark } from "./toolMark";

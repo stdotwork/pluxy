@@ -87,7 +87,9 @@ function App(props: { initial: Connection; privacy: PrivacyState }) {
   const { privacy } = props;
   const masks = privacyMasks(usePrivacyOn(privacy));
   const [conn, setConn] = useState(props.initial);
-  const [shown, setShown] = useState(props.initial);
+  const [details, setShown] = useState(props.initial);
+  const [unreachable, setUnreachable] = useState(false);
+  const shown = useMemo(() => (unreachable ? { ...details, unreachable } : details), [details, unreachable]);
   const [generation, setGeneration] = useState(0);
   const latest = useRef(props.initial);
   const startup = useMemo(() => createStartupStore(), []);
@@ -96,6 +98,7 @@ function App(props: { initial: Connection; privacy: PrivacyState }) {
     forgetWindows();
     latest.current = c;
     setConn(c);
+    setUnreachable(false);
     setShown(c);
     setGeneration((n) => n + 1);
   }, []);
@@ -115,7 +118,7 @@ function App(props: { initial: Connection; privacy: PrivacyState }) {
     [changed],
   );
   const host = useMemo(
-    () => appHost(conn, changed, refreshed, () => latest.current === conn),
+    () => appHost(conn, changed, refreshed, () => latest.current === conn, setUnreachable),
     [conn, changed, refreshed],
   );
   const [keepsRunning, setKeepsRunning] = useState(false);

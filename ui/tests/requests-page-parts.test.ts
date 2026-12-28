@@ -2,8 +2,8 @@ import { expect, test } from "bun:test";
 import type { ActiveRequest } from "../kit/api";
 import { coreFilters, filtersOf, NO_FILTERS, queryOf, SLOW_MS } from "../kit/pages/activity";
 import { runningState } from "../kit/pages/requestLines";
-import { chartView, columnWindow, firstShown } from "../kit/pages/requestsChart";
-import { spanOf } from "../kit/pages/usageView";
+import { chartView, firstShown } from "../kit/pages/requestsChart";
+import { columnWindow, spanOf } from "../kit/pages/usageView";
 
 const NOW = new Date(2026, 11, 26, 15, 30);
 const at = (seconds: number) => new Date(NOW.getTime() - seconds * 1_000).toISOString();
@@ -43,10 +43,12 @@ test("slow and the days shown live in the address and reach core as filters", ()
 test("the chart opens a picked day into its hours and stays there for a picked hour", () => {
   const month = chartView(NO_FILTERS, "", NOW);
   expect(month.range).toBe("30d");
-  const day = columnWindow(spanOf(month, NOW), 27);
+  const day = columnWindow(spanOf(month, NOW), 27, "local");
   const hours = chartView({ ...NO_FILTERS, ...day }, "", NOW);
   expect([hours.range, hours.day]).toEqual(["day", "2026-12-24"]);
-  const hour = columnWindow(spanOf(hours, NOW), 9);
+  const span = spanOf(hours, NOW);
+  const nine = span.starts.findIndex((at) => at.getHours() === 9);
+  const hour = columnWindow(span, nine);
   expect(chartView({ ...NO_FILTERS, ...hour }, "", NOW).day).toBe("2026-12-24");
   expect(new Date(hour.since ?? "").getHours()).toBe(9);
   expect(chartView({ ...NO_FILTERS, since: day.since }, "", NOW).range).toBe("7d");

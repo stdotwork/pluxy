@@ -86,17 +86,17 @@ fn the_tray_says_pluxy_in_each_mode() {
         (in_background("stopped"), "pluxy: Stopped", "Quit"),
         (
             at(Some(Mode::Local), Some("http://127.0.0.1:8317"), true),
-            "pluxy: Connected to 127.0.0.1:8317",
+            "pluxy: Signed in to 127.0.0.1:8317",
             "Quit",
         ),
         (
             at(Some(Mode::Remote), Some("https://pluxy.example"), true),
-            "pluxy: Connected to pluxy.example",
+            "pluxy: Signed in to pluxy.example",
             "Quit",
         ),
         (
             at(Some(Mode::Remote), Some("https://[::1]:9443"), true),
-            "pluxy: Connected to [::1]:9443",
+            "pluxy: Signed in to [::1]:9443",
             "Quit",
         ),
         (
@@ -129,7 +129,7 @@ fn the_tray_says_pluxy_in_each_mode() {
                 quit_stops: true,
                 ..at(Some(Mode::Remote), Some("http://100.64.0.2:7589"), true)
             },
-            "pluxy: Connected to 100.64.0.2:7589",
+            "pluxy: Signed in to 100.64.0.2:7589",
             managed_quit,
         ),
     ] {

@@ -221,7 +221,8 @@ export function ConnectForm(props: {
   submit: string;
 }) {
   const form = useConnect(props.connection, props.onChange);
-  const current = props.connection.link === "tailscale_off" ? t("current") : FORM.connected;
+  const current =
+    props.connection.unreachable || props.connection.link === "tailscale_off" ? t("current") : FORM.connected;
   return (
     <form
       class="connect-form"

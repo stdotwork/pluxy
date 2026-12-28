@@ -1,6 +1,7 @@
 package usage
 
 import (
+	"bytes"
 	"cmp"
 	"os"
 	"slices"
@@ -9,8 +10,10 @@ import (
 )
 
 const (
-	maxBoundaryDays  = 4
-	maxBoundaryBytes = 2 << 20
+	maxCachedCalendarDays = 192
+	maxCalendarDayBytes   = 128 << 10
+	maxBoundaryDays       = 4
+	maxBoundaryBytes      = 2 << 20
 )
 
 type boundaryDay struct {
@@ -44,9 +47,9 @@ func (r boundaryRecords) between(since, until time.Time) []summaryRow {
 	return r.rows[lo:max(lo, hi)]
 }
 
-func (f Filter) boundaries() map[string]*boundaryDay {
+func (f Filter) boundaries(midnights []time.Time) map[string]*boundaryDay {
 	var days map[string]*boundaryDay
-	for i, at := range []time.Time{f.Since, f.Until} {
+	for i, at := range append([]time.Time{f.Since, f.Until}, midnights...) {
 		if at.Equal(at.Truncate(time.Hour)) {
 			continue
 		}
@@ -60,13 +63,50 @@ func (f Filter) boundaries() map[string]*boundaryDay {
 			b = &boundaryDay{day: day, first: -1, last: 24}
 			days[day] = b
 		}
-		if i == 0 {
+		switch i {
+		case 0:
 			b.first, b.since = at.Hour(), at
-		} else {
+		case 1:
 			b.last, b.until = at.Hour(), at
+		default:
+			b.clipped.midnights = append(b.clipped.midnights, at)
 		}
 	}
 	return days
+}
+
+func (b *boundaryDay) includes(hour int) bool {
+	return hour == b.first || hour == b.last || !b.clipped.midnight(hour).IsZero()
+}
+
+func byHour(r summaryRow, hour int) int { return cmp.Compare(r.Hour, hour) }
+
+func (b *boundaryDay) populated(rows []summaryRow) bool {
+	for hour := range 24 {
+		if b.includes(hour) {
+			if _, ok := slices.BinarySearchFunc(rows, hour, byHour); ok {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func (b *boundaryDay) keepsRecords() bool {
+	return len(b.clipped.midnights) == 0 && b.bytes <= maxBoundaryBytes
+}
+
+func (b *boundaryDay) mayHold(line []byte) bool {
+	_, val, ok := bytes.Cut(line, []byte(`"timestamp":"`))
+	if !ok {
+		return true
+	}
+	stamp, rest, ok := bytes.Cut(val, []byte{'"'})
+	if !ok || bytes.Contains(rest, []byte(`"timestamp"`)) {
+		return true
+	}
+	at, err := time.Parse(time.RFC3339Nano, string(stamp))
+	return err != nil || b.includes(at.UTC().Hour())
 }
 
 func (b *boundaryDay) contains(at time.Time) bool {
@@ -74,13 +114,13 @@ func (b *boundaryDay) contains(at time.Time) bool {
 }
 
 func (b *boundaryDay) add(e *Event, hour int) {
-	if hour != b.first && hour != b.last {
+	if !b.includes(hour) {
 		return
 	}
 	if b.contains(e.Timestamp) {
 		b.clipped.add(e, hour)
 	}
-	if b.bytes > maxBoundaryBytes {
+	if !b.keepsRecords() {
 		return
 	}
 	key := e.summaryKey(hour)
@@ -97,7 +137,7 @@ func (b *boundaryDay) add(e *Event, hour int) {
 
 func (b *boundaryDay) finish(info os.FileInfo) {
 	b.info = info
-	if b.bytes <= maxBoundaryBytes {
+	if b.keepsRecords() {
 		sort.Stable(b.records)
 		b.clipped = hourRows{}
 	} else {
@@ -110,7 +150,11 @@ func sameDayFile(a, b os.FileInfo) bool {
 	return a.Size() == b.Size() && a.ModTime().Equal(b.ModTime()) && os.SameFile(a, b)
 }
 
-func (b *boundaryDay) reuse(cache []*boundaryDay, path string) bool {
+func (b *boundaryDay) reuse(s *Store, path string) bool {
+	cache := s.boundaries
+	if len(b.clipped.midnights) > 0 {
+		cache = s.calendars
+	}
 	info, err := os.Lstat(path)
 	if err != nil || !info.Mode().IsRegular() {
 		return true
@@ -119,7 +163,8 @@ func (b *boundaryDay) reuse(cache []*boundaryDay, path string) bool {
 		if c.day != b.day || c.first != b.first || c.last != b.last || !sameDayFile(c.info, info) {
 			continue
 		}
-		if c.bytes <= maxBoundaryBytes || c.since.Equal(b.since) && c.until.Equal(b.until) {
+		if c.keepsRecords() || c.since.Equal(b.since) && c.until.Equal(b.until) &&
+			slices.Equal(c.clipped.midnights, b.clipped.midnights) {
 			b.info, b.records, b.bytes, b.clipped = c.info, c.records, c.bytes, c.clipped
 			return true
 		}
@@ -129,33 +174,59 @@ func (b *boundaryDay) reuse(cache []*boundaryDay, path string) bool {
 
 func (s *Store) forgetBoundaries(day string) {
 	s.boundaries = slices.DeleteFunc(s.boundaries, func(c *boundaryDay) bool { return c.day == day })
+	s.calendars = slices.DeleteFunc(s.calendars, func(c *boundaryDay) bool { return c.day == day })
+}
+
+func (s *Store) rememberBoundary(b *boundaryDay) {
+	cache, limit, budget := &s.boundaries, maxBoundaryDays, maxBoundaryBytes
+	calendar := len(b.clipped.midnights) > 0
+	if calendar {
+		cache, limit, budget = &s.calendars, maxCachedCalendarDays, maxCalendarDayBytes
+	}
+	if !b.keepsRecords() && b.clipped.bytes > budget {
+		return
+	}
+	*cache = slices.DeleteFunc(*cache, func(c *boundaryDay) bool {
+		return c.day == b.day && (calendar || c.first == b.first && c.last == b.last)
+	})
+	if len(*cache) == limit {
+		*cache = slices.Delete(*cache, 0, 1)
+	}
+	*cache = append(*cache, b)
 }
 
 func (s *Store) appendDay(out []*daySummaryFile, ds *daySummaryFile, b *boundaryDay) []*daySummaryFile {
 	if b == nil || b.info == nil {
 		return append(out, ds)
 	}
-	if b.bytes <= maxBoundaryBytes || b.clipped.bytes <= maxBoundaryBytes {
-		s.boundaries = slices.DeleteFunc(s.boundaries, func(c *boundaryDay) bool {
-			return c.day == b.day && c.first == b.first && c.last == b.last
-		})
-		if len(s.boundaries) == maxBoundaryDays {
-			s.boundaries = slices.Delete(s.boundaries, 0, 1)
-		}
-		s.boundaries = append(s.boundaries, b)
-	}
-	byHour := func(r summaryRow, hour int) int { return cmp.Compare(r.Hour, hour) }
+	s.rememberBoundary(b)
 	from, _ := slices.BinarySearchFunc(ds.Rows, b.first+1, byHour)
 	to, _ := slices.BinarySearchFunc(ds.Rows, b.last, byHour)
 	view := *ds
 	view.Rows = ds.Rows[from:max(from, to)]
 	rows := b.clipped.rows
-	if b.bytes <= maxBoundaryBytes {
+	if b.keepsRecords() {
 		rows = b.records.between(b.since, b.until)
 	}
 	split, _ := slices.BinarySearchFunc(rows, b.first+1, byHour)
 	if split > 0 {
 		out = append(out, &daySummaryFile{Day: ds.Day, Rows: rows[:split]})
+	}
+	for _, at := range b.clipped.midnights {
+		if at.Hour() <= b.first || at.Hour() >= b.last {
+			continue
+		}
+		first, _ := slices.BinarySearchFunc(view.Rows, at.Hour(), byHour)
+		next, _ := slices.BinarySearchFunc(view.Rows, at.Hour()+1, byHour)
+		if first > 0 {
+			out = append(out, &daySummaryFile{Day: ds.Day, Rows: view.Rows[:first]})
+		}
+		end, _ := slices.BinarySearchFunc(rows, at.Hour()+1, byHour)
+		if end > split {
+			out = append(out, &daySummaryFile{Day: ds.Day, Rows: rows[split:end]})
+		}
+		view.Rows = view.Rows[next:]
+		split = end
 	}
 	out = append(out, &view)
 	if split < len(rows) {

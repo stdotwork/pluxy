@@ -8,7 +8,7 @@ import { Icon } from "../icons";
 import { SettingRow, StatePane } from "../parts";
 import { usePrivacy } from "../privacy";
 import { strings } from "../strings";
-import { type Loaded, Notice, Switch, useKit, useLoad, usePoll } from "../ui";
+import { type Loaded, Notice, Switch, useKit } from "../ui";
 import { CopyButton } from "./copyButton";
 import { SettingGroup } from "./settingGroup";
 import { useWarningDialog } from "./settingRows";
@@ -61,8 +61,6 @@ const t = strings("remoteAccess", {
   refreshFailed: "Could not refresh reachability. Showing the last results.",
 });
 
-const POLL_MS = 5000;
-
 export interface AccessOptions {
   tailscaleSetup?: (refresh: () => void) => ComponentChildren;
 }
@@ -106,13 +104,6 @@ function NetworkMark(props: { name: "wifi" | "share" | "computer" | "globe" }) {
       <Icon name={props.name} />
     </span>
   );
-}
-
-export function useNetwork(): Loaded<NetworkStatus> {
-  const { api } = useKit();
-  const load = useLoad("network", api.network);
-  usePoll(load.reload, POLL_MS, !load.loading);
-  return load;
 }
 
 function ProblemNote(props: { problem: NetworkProblem; tone: "warn" | "danger" }) {

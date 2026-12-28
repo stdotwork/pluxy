@@ -89,7 +89,26 @@ func (c *Core) handleUsage(m *server.Management) {
 			writeUsageError(w, err)
 			return
 		}
-		sum := c.usage.SummarizeDetail(f, bucket, buckets, usage.Detail{Split: split, Flows: flows, Clock: clock, Zone: zone})
+		basis := q.Get("day_basis")
+		if basis != "" {
+			if basis != "local" || zone == nil || bucket != 24*time.Hour || buckets != 0 || f.Since.IsZero() {
+				writeUsageError(w, errors.New("day_basis=local requires zone, bucket=24h and since, without buckets"))
+				return
+			}
+			last := f.Until.Add(-time.Nanosecond)
+			if f.Until.IsZero() {
+				last = time.Now()
+			}
+			date := func(t time.Time) time.Time {
+				y, m, d := t.In(zone).Date()
+				return time.Date(y, m, d, 0, 0, 0, 0, time.UTC)
+			}
+			if last.Before(f.Since) || date(last).Sub(date(f.Since)) >= maxUsageBuckets*24*time.Hour {
+				writeUsageError(w, fmt.Errorf("day_basis=local requires a positive range of at most %d calendar days", maxUsageBuckets))
+				return
+			}
+		}
+		sum := c.usage.SummarizeDetail(f, bucket, buckets, usage.Detail{Split: split, Flows: flows, Clock: clock, Zone: zone, Calendar: basis == "local"})
 		names := c.accountNames()
 		for i, g := range sum.Accounts {
 			sum.Accounts[i].Label = names[g.Name]

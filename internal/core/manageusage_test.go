@@ -448,3 +448,52 @@ func BenchmarkManageUsage30Days5kPerDay(b *testing.B) {
 		}
 	})
 }
+
+func TestUsageCalendarDays(t *testing.T) {
+	day := time.Now().UTC().Truncate(24*time.Hour).AddDate(0, 0, -3)
+	midnight := day.Add(18*time.Hour + 30*time.Minute)
+	c := startTestCoreWithUsage(t, func(dir string) {
+		writeRawUsageDay(t, dir, day, []usage.Event{
+			{Seq: 1, Timestamp: midnight.Add(-time.Nanosecond), Model: "m"},
+			{Seq: 2, Timestamp: midnight, Model: "m"},
+			{Seq: 3, Timestamp: midnight.Add(15 * time.Minute), Model: "m"},
+		})
+	})
+	start := midnight.AddDate(0, 0, -1).Format(time.RFC3339)
+	q := "/usage?zone=Asia/Kolkata&bucket=24h&clock=true&split=model&since=" + start
+	var legacy management.UsageReply
+	if code, raw := callUsageMgmt(t, c, q, &legacy); code != http.StatusOK || len(legacy.Series) < 2 || legacy.Series[0].Requests != 3 || strings.Contains(string(raw), "day_basis") {
+		t.Fatalf("legacy %d %s", code, raw)
+	}
+	var local management.UsageReply
+	code, raw := callUsageMgmt(t, c, q+"&day_basis=local", &local)
+	if code != http.StatusOK || local.DayBasis != "local" || local.Requests != 3 || len(local.Series) < 2 ||
+		local.Series[0].Requests != 1 || local.Series[1].Requests != 2 || !local.Series[1].Start.Equal(midnight) ||
+		len(local.Split) != 1 || !slices.Equal(local.Split[0].Series, local.Series[:2]) ||
+		!slices.Equal(local.Clock, legacy.Clock) || local.ClockBasis != "utc_hour" {
+		t.Errorf("calendar days %d %s", code, raw)
+	}
+	for _, bad := range []string{
+		q + "&day_basis=unknown", q + "&day_basis=local&buckets=3", q + "&day_basis=local&until=" + start,
+		"/usage?day_basis=local&zone=UTC&bucket=24h",
+		"/usage?day_basis=local&zone=UTC&bucket=1h&since=7d",
+		"/usage?day_basis=local&bucket=24h&since=7d",
+		"/usage?day_basis=local&bucket=24h&zone=UTC&since=2000d",
+	} {
+		if code, _ := callUsageMgmt(t, c, bad, nil); code != http.StatusBadRequest {
+			t.Errorf("%s returned %d", bad, code)
+		}
+	}
+}
+
+func TestUsageCalendarLimitWhenMidnightIsSkipped(t *testing.T) {
+	c := startTestCoreWithUsage(t, nil)
+	path := "/usage?day_basis=local&bucket=24h&zone=America/Santiago&since=2022-09-27T03:00:00Z&until=2026-09-06T04:00:00"
+	var local management.UsageReply
+	if code, _ := callUsageMgmt(t, c, path+"Z", &local); code != http.StatusOK || len(local.Series) != 1440 {
+		t.Errorf("1,440 local dates returned status %d and %d days", code, len(local.Series))
+	}
+	if code, _ := callUsageMgmt(t, c, path+".000000001Z", nil); code != http.StatusBadRequest {
+		t.Errorf("1,441 local dates returned status %d", code)
+	}
+}

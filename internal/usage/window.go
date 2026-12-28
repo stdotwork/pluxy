@@ -35,6 +35,34 @@ func (w seriesWindow) at(t time.Time) int {
 	}
 }
 
+func calendarWindow(f Filter, now time.Time, zone *time.Location) seriesWindow {
+	start, end := f.span(now, nil)
+	if f.Until.IsZero() {
+		end = end.Add(time.Nanosecond)
+	}
+	y, m, d := start.In(zone).Date()
+	w := seriesWindow{bucket: 24 * time.Hour, local: true}
+	for i := 0; len(w.starts) < maxSeriesBuckets; i++ {
+		date := time.Date(y, m, d+i, 0, 0, 0, 0, time.UTC)
+		yy, mm, dd := date.Date()
+		at := time.Date(yy, mm, dd, 0, 0, 0, 0, zone)
+		if at.Day() != dd {
+			_, at = at.ZoneBounds()
+			if at.Day() != dd {
+				continue
+			}
+		} else if previous := at.Add(-time.Nanosecond); previous.Day() == dd {
+			_, offset := previous.Zone()
+			at = date.Add(-time.Duration(offset) * time.Second).In(zone)
+		}
+		if !at.Before(end) && len(w.starts) > 0 {
+			break
+		}
+		w.starts = append(w.starts, at)
+	}
+	return w
+}
+
 func localDays(start, end time.Time, zone *time.Location) []time.Time {
 	y, m, d := start.In(zone).Date()
 	last := end.In(zone)

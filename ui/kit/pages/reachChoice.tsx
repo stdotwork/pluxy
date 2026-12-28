@@ -8,8 +8,8 @@ import { Icon } from "../icons";
 import { rich, strings } from "../strings";
 import { Notice, useKit } from "../ui";
 import { parseListen } from "./configAccess.rules";
-import { useNetwork } from "./remoteAccess";
 import { RestartCoreButton } from "./settingRows";
+import { useNetwork } from "./useNetwork";
 
 const t = strings("reachChoice", {
   question: "Other computers cannot reach this pluxy yet. How will they connect?",

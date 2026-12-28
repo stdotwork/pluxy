@@ -1,9 +1,8 @@
 import { money } from "../parts/cost";
 import { strings } from "../strings";
-import { hourRange } from "../time";
 import { requestsHref } from "./activity";
 import type { UsageRead } from "./usageRead";
-import { costDriver, spanFilters } from "./usageView";
+import { costDriver, hourName, spanFilters } from "./usageView";
 
 const t = strings("usage.costDriver", {
   title: "What drove the cost",
@@ -38,7 +37,7 @@ export function CostDriver({ read, compared }: { read: UsageRead; compared: bool
           : t("highest", { model, amount: money(amount), total: money(u.cost_usd ?? 0) })}{" "}
         {hour &&
           t(read.view.picks.model ? "peakSelected" : "peak", {
-            hour: hourRange(new Date(hour.start)),
+            hour: hourName(read.span.starts[peak] ?? new Date(hour.start)),
             amount: money(hour.cost_usd ?? 0),
           })}{" "}
         {missing > 0 && t("missing", { count: missing })}

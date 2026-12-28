@@ -3,27 +3,30 @@ import { h } from "preact";
 import { renderToString } from "preact-render-to-string";
 import type { UsageBucket, UsageClockHour, UsageEvent, UsageGroup, UsageSummary } from "../kit/api";
 import { coreFilters, filtersOf, NO_FILTERS, queryOf, windowName } from "../kit/pages/activity";
+import { chartView } from "../kit/pages/requestsChart";
 import { matchesFilters } from "../kit/pages/requestsLive";
 import { UsageWeek } from "../kit/pages/usageCards";
 import { delayedComputers } from "../kit/pages/usageComputers";
+import { dayNotice } from "../kit/pages/usageRead";
 import {
   addressOf,
   chartOf,
   columnFilters,
+  columnWindow,
   comparable,
   computerByKey,
   costDriver,
+  hourName,
   movedBy,
   moversOf,
   queriesOf,
-  shiftedStarts,
   spanOf,
   viewOf,
   weekOf,
   withPick,
   yesterdayCosts,
 } from "../kit/pages/usageView";
-import { hourRange } from "../kit/time";
+import { formatTime, hourRange } from "../kit/time";
 
 const zone = process.env.TZ;
 afterEach(() => {
@@ -149,20 +152,20 @@ test("a day has 24 hours, 23 or 25 where the clocks change, and today is compare
   const today = spanOf({ range: "day" }, at);
   expect(today.until).toBeUndefined();
   expect(today.before.since.toISOString()).toBe("2026-12-24T00:00:00.000Z");
-  expect(today.before.until.toISOString()).toBe("2026-12-24T10:00:00.000Z");
+  expect(today.before.until.toISOString()).toBe("2026-12-24T09:30:00.000Z");
 });
 
-test("30 days start at a local midnight, and a zone off the hour asks from its next whole hour", () => {
+test("longer charts start at local midnight, even partway through a UTC hour", () => {
   inZone("Australia/Sydney");
   const sydney = spanOf({ range: "30d" }, new Date("2026-11-25T23:00:00Z"));
   expect(sydney.starts).toHaveLength(30);
-  expect(shiftedStarts(sydney, true)).toEqual([]);
+  expect(dayNotice({ key: "", view: view("range=30d"), span: sydney, now: summary() })).toBeUndefined();
   expect(sydney.starts[29]?.toISOString()).toBe("2026-11-25T13:00:00.000Z");
   expect(sydney.starts[0]?.toISOString()).toBe("2026-10-27T13:00:00.000Z");
   inZone("Asia/Kolkata");
   const india = spanOf({ range: "7d" }, new Date("2026-12-25T09:30:00Z"));
   expect(india.starts[0]?.toISOString()).toBe("2026-12-18T18:30:00.000Z");
-  expect(india.since.toISOString()).toBe("2026-12-18T19:00:00.000Z");
+  expect(india.since.toISOString()).toBe("2026-12-18T18:30:00.000Z");
 });
 
 test("a period is compared with the same weekdays before it", () => {
@@ -184,13 +187,19 @@ test("one read asks for the days, the split and the week; the period before asks
     "24h",
     "acc_a",
   ]);
+  expect(q.get("day_basis")).toBe("local");
+  expect(new URLSearchParams(before).get("day_basis")).toBe("local");
   expect(new URLSearchParams(before).has("split")).toBe(false);
   expect(new URLSearchParams(before).get("account")).toBe("acc_a");
   const day = view("day=2026-12-20");
-  expect(new URLSearchParams(queriesOf(day, spanOf(day, now)).now).get("bucket")).toBe("1h");
+  for (const query of Object.values(queriesOf(day, spanOf(day, now)))) {
+    const hourly = new URLSearchParams(query);
+    expect(hourly.get("bucket")).toBe("1h");
+    expect(hourly.has("day_basis")).toBe(false);
+  }
 });
 
-test("day links cover the UTC hours counted in each column, including split series and comparisons", () => {
+test("daily links use the grouping core returned, including when an older core omits it", () => {
   for (const [name, minutes] of [
     ["Asia/Kolkata", 30],
     ["Asia/Kathmandu", 45],
@@ -200,14 +209,30 @@ test("day links cover the UTC hours counted in each column, including split seri
     for (const range of ["7d", "30d", "90d"] as const) {
       const v = viewOf(new URLSearchParams({ range, show: "failed", key: "k1" }), at);
       const span = spanOf(v, at);
-      expect(shiftedStarts(span, true).map((t) => t.getMinutes())).toEqual([minutes]);
+      const read = { key: "", view: v, span };
+      const first = formatTime(new Date(2026, 11, 24, 0, minutes), "clock");
+      expect(dayNotice({ ...read, now: summary() })).toContain(first);
+      expect(dayNotice({ ...read, now: summary({ day_basis: "local" }) })).toBeUndefined();
       const end = span.starts.length - 1;
       const query = queriesOf(v, span);
       expect(columnFilters(v, span, 0).since).toBe(new URLSearchParams(query.now).get("since") ?? "");
       expect(new URLSearchParams(query.now).has("until")).toBe(false);
       expect(new URLSearchParams(query.before).get("since")).toBe(
-        new Date(2026, 11, 25 - end - span.back, 0, minutes).toISOString().replace(".000Z", "Z"),
+        new Date(2026, 11, 25 - end - span.back).toISOString().replace(".000Z", "Z"),
       );
+      for (const basis of ["local", "approximate"] as const) {
+        const bounds = {
+          since: new Date(2026, 11, 24).toISOString().replace(".000Z", "Z"),
+          until: new Date(2026, 11, 25).toISOString().replace(".000Z", "Z"),
+        };
+        const day = columnWindow(span, end - 1, basis);
+        expect(day).toEqual(bounds);
+        expect(chartView({ ...NO_FILTERS, ...day }, "", at)).toMatchObject({
+          range: "day",
+          day: "2026-12-24",
+        });
+        expect(columnFilters(v, span, end - 1, basis)).toMatchObject({ ...bounds, key: "k1", failed: true });
+      }
       const yesterday = columnFilters(v, span, end - 1);
       expect(yesterday).toMatchObject({
         key: "k1",
@@ -216,9 +241,13 @@ test("day links cover the UTC hours counted in each column, including split seri
         until: "2026-12-24T19:00:00Z",
       });
       expect(columnFilters(v, span, end).since).toBe(yesterday.until);
-      const day = spanOf({ range: "day", day: "2026-12-24" }, at);
-      expect(columnFilters(v, day, 0).since).toBe(yesterday.since);
-      expect(columnFilters(v, day, 23).until).toBe(yesterday.until);
+      expect(columnWindow(span, end - 1)).toEqual({ since: yesterday.since, until: yesterday.until });
+      const legacy = { ...NO_FILTERS, ...yesterday };
+      expect(chartView(legacy, "", at).range).toBe("7d");
+      const chip = windowName(legacy, at.getTime());
+      expect(chip).toContain("Dec 24");
+      expect(chip).toContain("Dec 25");
+      expect(chip).toContain(first);
       const start = new Date(2026, 11, 24).toISOString();
       const was = new Date(2026, 11, 24 - span.back).toISOString();
       const chart = chartOf(
@@ -233,28 +262,117 @@ test("day links cover the UTC hours counted in each column, including split seri
   }
 });
 
+test("the notice covers approximate totals in either visible period", () => {
+  inZone("Asia/Kathmandu");
+  const v = view("");
+  const span = spanOf(v, now);
+  const read = { key: "", view: v, span };
+  const before = summary({ day_basis: "approximate" });
+  expect(dayNotice({ ...read, now: before })).toContain("approximate");
+  const exact = summary({ day_basis: "local" });
+  expect(dayNotice({ ...read, now: exact, before })).toBeUndefined();
+  const compared = summary({ day_basis: "local", kept_since: span.before.since.toISOString() });
+  expect(dayNotice({ ...read, now: compared, before })).toContain("approximate");
+  const day = view("range=day");
+  expect(dayNotice({ ...read, view: day, span: spanOf(day, now), now: summary() })).toContain(
+    "hourly totals",
+  );
+});
+
 test("the two edges of a day follow different offsets when clocks move by half an hour", () => {
   inZone("Australia/Lord_Howe");
   const at = new Date(2026, 3, 6, 12);
   const span = spanOf({ range: "7d" }, at);
-  expect(shiftedStarts(span).map((t) => t.getMinutes())).toEqual([0, 30]);
-  expect(columnFilters(view(""), span, 5)).toMatchObject({
+  expect(dayNotice({ key: "", view: view(""), span, now: summary() })).toContain("12:00 AM or 12:30 AM");
+  const day = { ...NO_FILTERS, ...columnFilters(view(""), span, 5, "local") };
+  expect(chartView(day, "", at)).toMatchObject({ range: "day", day: "2026-04-05" });
+  expect(coreFilters(day)).toMatchObject({
+    since: "2026-04-04T13:00:00Z",
+    until: "2026-04-05T13:30:00Z",
+  });
+  const legacy = { ...NO_FILTERS, ...columnFilters(view(""), span, 5) };
+  expect(chartView(legacy, "", at).range).toBe("7d");
+  expect(coreFilters(legacy)).toMatchObject({
     since: "2026-04-04T13:00:00Z",
     until: "2026-04-05T14:00:00Z",
   });
 });
 
-test("before the first counted hour, today's comparison cannot end before it begins", () => {
+test("today compares the same local time even in the first partial hour", () => {
   inZone("Asia/Kathmandu");
   const today = spanOf({ range: "day" }, new Date(2026, 11, 25, 0, 4));
   expect(today.until).toBeUndefined();
-  expect(today.before.until).toEqual(today.before.since);
+  expect(today.before.until).toEqual(new Date(2026, 11, 24, 0, 4));
+});
+
+test("a picked date clips both ends of the chart, including the split series and clicks", () => {
+  for (const [zone, day, first, last, count] of [
+    ["Asia/Kolkata", "2026-12-24", 30, 30, 25],
+    ["Asia/Kathmandu", "2026-12-24", 45, 45, 25],
+    ["Australia/Adelaide", "2026-10-04", 30, 30, 24],
+    ["Australia/Adelaide", "2026-04-05", 30, 30, 26],
+    ["Australia/Lord_Howe", "2026-10-04", 30, 0, 24],
+    ["Australia/Lord_Howe", "2026-04-05", 0, 30, 25],
+  ] as const) {
+    inZone(zone);
+    const v = view(`day=${day}`);
+    const span = spanOf(v, now);
+    const start = new Date(`${day}T00:00:00`),
+      end = new Date(start);
+    end.setDate(end.getDate() + 1);
+    expect(span.since).toEqual(start);
+    expect(span.until).toEqual(end);
+    expect(span.starts).toHaveLength(count);
+    expect(span.before.until).toEqual(start);
+    const firstEnd = new Date(start.getTime() + (first || 60) * 60000);
+    const lastStart = new Date(end.getTime() - (60 - last) * 60000);
+    const a = columnFilters(v, span, 0);
+    const b = columnFilters(v, span, count - 1);
+    expect([a.since, a.until, b.since, b.until].map((x) => new Date(x))).toEqual([
+      start,
+      firstEnd,
+      lastStart,
+      end,
+    ]);
+    if (first) {
+      expect(hourName(start)).toContain(formatTime(firstEnd, "clock"));
+      expect(windowName({ ...NO_FILTERS, ...a })).toContain(hourName(start));
+    }
+    if (last) expect(windowName({ ...NO_FILTERS, ...b })).toContain(hourName(lastStart));
+    const series = [
+      bucket(new Date(start.getTime() - ((60 - first) % 60) * 60000).toISOString(), 1),
+      bucket(lastStart.toISOString(), 2),
+    ];
+    const chart = chartOf(summary({ series, split: [{ name: "m", series }] }), undefined, span, "requests");
+    expect(chart.total).toBe(3);
+    expect(chart.series[0]?.values[0]).toBe(1);
+    expect(chart.series[0]?.values.at(-1)).toBe(2);
+    for (let i = 1; i < count; i++)
+      expect(columnFilters(v, span, i - 1).until).toBe(columnFilters(v, span, i).since);
+  }
+});
+
+test("the comparison combines yesterday's repeated hour and keeps its last hour", () => {
+  inZone("America/New_York");
+  const span = spanOf({ range: "day", day: "2026-11-02" }, now);
+  const before = summary({
+    series: [
+      bucket("2026-11-01T05:00:00Z", 2),
+      bucket("2026-11-01T06:00:00Z", 3),
+      bucket("2026-11-02T04:00:00Z", 1),
+    ],
+  });
+  const chart = chartOf(summary({ series: [] }), before, span, "requests");
+  expect(chart.before).toHaveLength(24);
+  expect(chart.before[1]).toBe(5);
+  expect(chart.before[23]).toBe(1);
+  expect(chart.before.reduce((sum, n) => sum + n, 0)).toBe(6);
 });
 
 test("a column opens the requests of its own day", () => {
   inZone("UTC");
   const v = view("show=failed&key=k1");
-  const span = spanOf(v, now);
+  const span = spanOf(v, new Date(2026, 11, 25, 9, 30));
   const f = columnFilters(v, span, 5);
   expect(f).toMatchObject({ key: "k1", failed: true });
   expect(Date.parse(f.since ?? "")).toBe(new Date(2026, 11, 24).getTime());

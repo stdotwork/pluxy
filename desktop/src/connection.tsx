@@ -43,6 +43,8 @@ const t = strings("desktopConnection", {
   details: "Details",
   current: "Current",
   tailscaleOff: "Tailscale unavailable",
+  lostHome: "Your home is not answering",
+  lost: "pluxy is not answering",
 });
 
 const VERSIONS = {
@@ -192,11 +194,17 @@ function Now(props: { connection: Connection; onChange: (c: Connection) => void 
   const version = c.mode === "managed" ? c.core?.version : undefined;
   const who = whoRuns(c);
   const tailscaleOff = c.link === "tailscale_off";
-  const tone = pane?.tone ?? (tailscaleOff ? "warn" : c.mode ? "good" : "neutral");
+  const tone = pane?.tone ?? (c.unreachable ? "danger" : tailscaleOff ? "warn" : c.mode ? "good" : "neutral");
+  const heading = c.unreachable
+    ? t(c.home === undefined ? "lost" : "lostHome")
+    : !pane && tailscaleOff
+      ? t("tailscaleOff")
+      : stateHeading(c);
   const chip = tone === "danger" ? "bad" : tone === "neutral" ? "muted" : tone;
 
   let act: Command | "sign-out" | undefined;
   if (pane) act = pane.primary === "connect" || pane.primary === "where" ? undefined : pane.primary;
+  else if (c.unreachable && c.home !== undefined) act = "device";
   else if (c.mode === "managed") act = "restart";
   else if (host.features.has("signOut")) act = "sign-out";
 
@@ -208,7 +216,7 @@ function Now(props: { connection: Connection; onChange: (c: Connection) => void 
           <div class="where-identity">
             <h2 id="where-now">{WHERE.now}</h2>
             <p class="where-state" data-tone={tone}>
-              <StateChip tone={chip}>{!pane && tailscaleOff ? t("tailscaleOff") : stateHeading(c)}</StateChip>
+              <StateChip tone={chip}>{heading}</StateChip>
             </p>
             {who && <p class="where-line">{who}</p>}
           </div>
@@ -222,6 +230,16 @@ function Now(props: { connection: Connection; onChange: (c: Connection) => void 
               >
                 {label(act)}
               </Control>
+              {c.unreachable && act === "device" && host.features.has("signOut") && (
+                <Control
+                  icon="unplug"
+                  variant="ghost"
+                  disabled={busy !== undefined}
+                  onClick={() => run("sign-out")}
+                >
+                  {WHERE.signOut}
+                </Control>
+              )}
               {opensPanel && (
                 <Control icon="external" disabled={busy !== undefined} onClick={() => run("panel")}>
                   {busy === "panel" ? WHERE.openingPanel : WHERE.openPanel}

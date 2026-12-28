@@ -23,7 +23,6 @@ import {
   tryAgainWord,
   useFix,
   useNaming,
-  useNow,
   useQuotaMembership,
   useShownAfter,
   useWindows,
@@ -54,7 +53,7 @@ import { HomeProblemsBand } from "./homeProblemsBand";
 import { HomeRequests } from "./homeRequests";
 import { HomeServices } from "./homeServices";
 import { HomeStartMap, type MapStart } from "./homeStartMap";
-import { flowsQuery, trendQuery } from "./homeToday";
+import { homeQueries } from "./homeToday";
 import { BrokenToolLine, brokenTools } from "./homeTools";
 import { StaleToolsNotice } from "./listenNotices";
 import { notSignedIn } from "./notSignedIn";
@@ -64,6 +63,7 @@ import { LinkChoice } from "./setupChoice";
 import { laterPending, SetupLaterCard } from "./setupLater";
 import { pageTitle } from "./titles";
 import { useInUse } from "./turns";
+import { midnight } from "./usageView";
 import { runningElsewhere, useTrafficRead } from "./useComputers";
 
 export const homeMore = later(() => import("./groups/homeMore"));
@@ -106,12 +106,14 @@ export const QUOTA_AFTER_MS = 1_000;
 export const COUNTS_AFTER_MS = 10_000;
 export const LATEST_READ = 40;
 
+type DatedUsage = UsageSummary & { day: number };
+
 interface Round {
   accounts: Read<Account[]>;
   status: Read<Status>;
   outages: Read<Outage[]>;
-  usage: Read<UsageSummary>;
-  today: Read<UsageSummary>;
+  usage: Read<DatedUsage>;
+  today: Read<DatedUsage>;
   latest: Read<UsageEvent[]>;
 }
 
@@ -219,6 +221,11 @@ function useRound() {
         });
         return reply;
       };
+      const totals = async (which: "today" | "yesterday") => {
+        const queries = homeQueries(new Date());
+        const reply = await api.usage(queries[which]);
+        return { ...reply, body: reply.body && { ...reply.body, day: queries.day } };
+      };
       const [accounts, status, outages, usage, today, latest] = await Promise.all([
         read("accounts", listAccounts, (prev, r) => ({
           accounts: settle(prev.accounts, r, (b) => b.accounts),
@@ -229,12 +236,12 @@ function useRound() {
         })),
         read(
           "usage",
-          () => api.usage(trendQuery(Date.now())),
+          () => totals("yesterday"),
           (prev, r) => ({ usage: settle(prev.usage, r, (b) => b) }),
         ),
         read(
           "today",
-          () => api.usage(flowsQuery(Date.now())),
+          () => totals("today"),
           (prev, r) => ({ today: settle(prev.today, r, (b) => b) }),
         ),
         read(
@@ -268,6 +275,20 @@ function useRound() {
   }, [refresh]);
   const answered = useRefreshSource("accounts", (progress) => refresh(PARTS, progress), round.outages.at);
   usePoll(again, HOME_POLL_MS);
+  const [now, setNow] = useState(Date.now);
+  const day = midnight(new Date(now)).getTime();
+  useEffect(() => {
+    const next = midnight(new Date(now), 1).getTime();
+    const timer = setTimeout(
+      () => {
+        const at = Date.now();
+        setNow(at);
+        if (midnight(new Date(at)).getTime() !== day) void readParts(["usage", "today"]);
+      },
+      Math.min(30_000, next - Date.now()),
+    );
+    return () => clearTimeout(timer);
+  }, [now, day, readParts]);
   useEffect(() => {
     void again();
     const shown = () => {
@@ -322,7 +343,20 @@ function useRound() {
     }
     settling.current ??= setTimeout(() => void refresh(ACCOUNT_PARTS), EVENT_SETTLE_MS);
   });
-  return { round, again, deviceUsage, reloadOutages, quotaList };
+  const current = (read: Read<DatedUsage>) =>
+    !read.data || read.data.day === day
+      ? read
+      : read.phase === "failed"
+        ? { ...read, data: undefined }
+        : LOADING.today;
+  return {
+    round: { ...round, usage: current(round.usage), today: current(round.today) },
+    now,
+    again,
+    deviceUsage,
+    reloadOutages,
+    quotaList,
+  };
 }
 
 function useOnce() {
@@ -423,7 +457,7 @@ function NoAccounts(props: { setup?: Setup; children: ComponentChildren }) {
 export function HomePage() {
   const p = usePrivacy();
   const { api } = useKit();
-  const { round, again, deviceUsage, reloadOutages, quotaList } = useRound();
+  const { round, now, again, deviceUsage, reloadOutages, quotaList } = useRound();
   const naming = useNaming(round.accounts.data);
   const { setup, keys, packages, settings, readSettings, readPackages, readSetup } = useOnce();
   const outages = round.outages.data ?? [];
@@ -443,8 +477,8 @@ export function HomePage() {
     if (type !== LINK_CHANGED) devices.reload();
     if (type === LINK_CHANGED || type === undefined) link.reload();
   });
-  const now = useNow(30_000);
-  const { accounts, status, usage, today, latest } = round;
+  const { accounts, status, usage: yesterday, today, latest } = round;
+  const recent = today.data && yesterday.data && today.data.total_requests + yesterday.data.total_requests;
   const list = accounts.data;
   useQuotaMembership(accounts.phase === "ready" ? list : undefined);
   const using = useInUse(!!list?.length, latest.data);
@@ -513,7 +547,7 @@ export function HomePage() {
     />
   );
   const linked = link.data;
-  const counted = usage.phase === "ready" && !!usage.data?.enabled;
+  const counted = today.phase === "ready" && !!today.data?.enabled;
   const computers = linked && (linked.state === "linked" || !!devices.data?.devices?.length) && (
     <Kept
       by={[
@@ -656,11 +690,9 @@ export function HomePage() {
           firstBack={grouped.firstBack}
           computers={computers}
           running={inFlight.length}
-          quiet={inFlight.length === 0 && latest.data?.length === 0 && usage.data?.total_requests === 0}
+          quiet={inFlight.length === 0 && latest.data?.length === 0 && recent === 0}
           clients={setup?.found.clients}
-          onlyRequest={
-            latest.data?.length === 1 && (usage.data?.total_requests ?? 0) <= 1 ? latest.data[0] : undefined
-          }
+          onlyRequest={latest.data?.length === 1 && (recent ?? 0) <= 1 ? latest.data[0] : undefined}
           account={(id) => naming.byId(id)}
           now={now}
         />
@@ -682,11 +714,11 @@ export function HomePage() {
           run={fix}
           now={now}
         />
-        <Kept by={[usage, today.data, keys, list, again, now]}>
+        <Kept by={[today, yesterday.data, keys, list, again, now]}>
           {() => (
             <HomeFigures
-              usage={usage}
-              today={today.data}
+              usage={today}
+              yesterday={yesterday.data}
               keys={keys}
               subscriptions={list.some((a) => a.kind === "oauth")}
               perUse={list.some((a) => billingOf(a) === "paid")}
@@ -707,7 +739,7 @@ export function HomePage() {
             now={now}
           />
           <HomeRequests
-            usage={usage}
+            usage={yesterday.data?.total_requests ? yesterday : today}
             latest={latest}
             running={inFlight}
             names={{ account: naming.byId, keys, packages, here: computers ? linked?.name : undefined }}

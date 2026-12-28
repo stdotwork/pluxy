@@ -4,6 +4,7 @@ import { Icon, type IconName } from "../../ui/kit/icons";
 import { type Privacy, usePrivacy } from "../../ui/kit/privacy";
 import { strings } from "../../ui/kit/strings";
 import { useCopy } from "../../ui/kit/ui";
+import { noAnswer, plainError } from "./connectionCopy";
 import { coreName, coreTitle, type SwitcherItem, type Views } from "./frameStatus";
 import type { Connection } from "./host";
 
@@ -19,6 +20,8 @@ const t = strings("coreSwitcher", {
   thisDevice: "This device",
   homeView: "Your home",
   homeOf: "Your home, {name}",
+  homeFailed: "Could not open your home. {reason} Still showing this device.",
+  homeFailedAt: "Could not open your home at {host}. {reason} Still showing this device.",
 });
 
 function Address(props: { value: string; home?: string }) {
@@ -108,6 +111,7 @@ function viewRows(views: Views, p: Privacy): ViewRow[] {
 function ViewChoice(props: { row: ViewRow; views: Views }) {
   const { row, views } = props;
   const { running, failed, start } = useRun(() => views.show(row.view));
+  const privacy = usePrivacy();
   if (row.view === views.current)
     return (
       <span class="sb-view-item" aria-current="true" data-view={row.view}>
@@ -116,6 +120,11 @@ function ViewChoice(props: { row: ViewRow; views: Views }) {
         <Icon name="check" size={14} />
       </span>
     );
+  let reason = plainError(failed);
+  if (row.view === "home" && reason && noAnswer(failed)) {
+    const host = !privacy.on && views.homeHost;
+    reason = host ? t("homeFailedAt", { host, reason }) : t("homeFailed", { reason });
+  }
   return (
     <>
       <button type="button" class="sb-view-item" aria-busy={running} data-view={row.view} onClick={start}>
@@ -123,7 +132,7 @@ function ViewChoice(props: { row: ViewRow; views: Views }) {
         <span>{row.label}</span>
         {running && <span class="switcher-note">{t("working")}</span>}
       </button>
-      <Failed why={failed} />
+      <Failed why={reason} />
     </>
   );
 }

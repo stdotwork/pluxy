@@ -74,7 +74,7 @@ fn status_text(v: &View) -> String {
         (Some(Mode::Managed), _, Some(c)) if c.state == "recovering" => "pluxy: Restarting".into(),
         (Some(Mode::Managed), _, _) => "pluxy: Stopped".into(),
         (Some(Mode::Local | Mode::Remote), Some(t), _) if v.signed_in => {
-            format!("pluxy: Connected to {}", host_of(t))
+            format!("pluxy: Signed in to {}", host_of(t))
         }
         _ => "pluxy: Not connected".into(),
     }

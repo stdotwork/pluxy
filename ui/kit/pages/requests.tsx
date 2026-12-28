@@ -86,6 +86,7 @@ import { pageTitle } from "./titles";
 import { ToolMark } from "./toolMark";
 import { useLocalComputer } from "./usageComputers";
 import { restName } from "./usageNames";
+import { midnight } from "./usageView";
 import { useRunningElsewhere } from "./useComputers";
 
 const t = strings("requests", {
@@ -163,6 +164,9 @@ export function endWhen(time: string, now: number = Date.now(), locale?: string)
     : clockText(at, now, locale);
 }
 
+const dayEnd = () => midnight(new Date(), 1).getTime();
+const listKey = (filters: Filters, end = dayEnd()) => `${filters.within ? end : 0}:${queryOf(filters)}`;
+
 const olderCursor = (list: List) => list.gap?.before ?? list.rows.at(-1)?.seq;
 
 const restoredList = (view: KeptView, revision: number): List | undefined =>
@@ -216,7 +220,9 @@ export function RequestsPage() {
   const wanted = wantedOf(query);
   const want = wanted ? `${wanted.seq ?? ""}/${wanted.trace}` : "";
   const search = searchOf(query);
-  const key = queryOf(filters);
+  const { turn, next, wait, settle } = useTurned();
+  const end = useMemo(dayEnd, [turn, visit.view]);
+  const key = listKey(filters, end);
   const accounts = useLoad("accounts", api.accounts);
   const devices = useLoad("devices", api.devices);
   const [delivered, setDelivered] = useState(false);
@@ -243,7 +249,6 @@ export function RequestsPage() {
   const [reading, setReading] = useState(true);
   const [older, setOlder] = useState(false);
   const [off, setOff] = useState(false);
-  const { turn, next, wait, settle } = useTurned();
   const [expanded, setExpanded] = useState<ReadonlySet<number>>(memory.expanded ?? new Set());
   const [stamp, setStamp] = useState(0);
   const latest = useRef(list);
@@ -267,7 +272,7 @@ export function RequestsPage() {
   const [capped, setCapped] = useState(false);
 
   const coreFilter = () => coreFilters(filters, accounts.data?.accounts);
-  const everyFailed = filters.failed ? queryOf({ ...filters, reason: undefined }) : "";
+  const everyFailed = filters.failed ? listKey({ ...filters, reason: undefined }, end) : "";
   const [failedSeen, setFailedSeen] = useState(memory.failed);
   const pendingFailures = useRef<{
     read: ReturnType<typeof api.usageEventsBefore>;
@@ -285,6 +290,23 @@ export function RequestsPage() {
   const computer = local ? here : opened?.device;
   const gone = answer !== undefined && answer.seq === undefined;
   const seek = opened || gone ? "" : want;
+
+  useEffect(() => {
+    if (!filters.within || open) return;
+    let timer: ReturnType<typeof setTimeout>;
+    const check = () => {
+      clearTimeout(timer);
+      if (document.hidden) return;
+      if (dayEnd() !== end) next();
+      else timer = setTimeout(check, end - Date.now());
+    };
+    check();
+    document.addEventListener("visibilitychange", check);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", check);
+    };
+  }, [filters.within, end, open, next]);
 
   const visitRef = useRef(visit);
   const leftForSettings = useRef<HTMLElement | undefined>(undefined);
@@ -306,7 +328,7 @@ export function RequestsPage() {
       setExpanded(back.expanded ?? new Set());
       setFailedSeen(back.failed);
       newest.current = back.held;
-      restoring.current = back.list !== undefined && back.list.key === queryOf(filtersOf(next.query));
+      restoring.current = back.list !== undefined && back.list.key === listKey(filtersOf(next.query));
     }
     show(next);
   };
@@ -1238,7 +1260,7 @@ export function RequestsPage() {
         <p class="req-cost-note">{t("slowNote", { seconds: SLOW_MS / 1_000 })}</p>
       )}
       {!nearby && !recordOff && !filters.slow && (
-        <Kept by={[visit, accounts.data]}>
+        <Kept key={end} by={[visit, accounts.data]}>
           {() => (
             <RequestsChart
               filters={filters}
