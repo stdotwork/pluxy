@@ -826,8 +826,22 @@ func bodyReadFailure(r *http.Request, err error, encoding string) ([]byte, *llm.
 	var tooLarge *http.MaxBytesError
 	if errors.As(err, &tooLarge) {
 		_, _ = io.CopyN(io.Discard, r.Body, drainedRequestBody)
-		return nil, &llm.Error{Code: llm.CodeInvalidRequest, Status: http.StatusRequestEntityTooLarge,
-			Message: fmt.Sprintf("request body is too large: the most is %d MiB", MaxRequestBody>>20)}, true
+		body := "The request body"
+		if encoding != "" {
+			body = "The decompressed request body"
+		} else {
+			if coding, _ := requestContentEncoding(r.Header); coding == "zstd" {
+				body = "The compressed request body"
+			}
+			if r.ContentLength > MaxRequestBody {
+				body += fmt.Sprintf(" (declared size %d bytes)", r.ContentLength)
+			}
+		}
+		message := fmt.Sprintf("%s exceeds pluxy's %d MiB limit. Shorten the input, start a new chat or send fewer attachments.", body, MaxRequestBody>>20)
+		if t := traceOf(r); t != nil {
+			t.sizeError = message
+		}
+		return nil, &llm.Error{Code: llm.CodeInvalidRequest, Status: http.StatusRequestEntityTooLarge, Message: message}, true
 	}
 	if encoding == "" || r.Context().Err() != nil {
 		return nil, nil, false

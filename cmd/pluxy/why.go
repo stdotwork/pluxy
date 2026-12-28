@@ -358,6 +358,12 @@ func (o *overview) whyNext(e usage.Event, models []string) []problem {
 			out = append(out, problem{title: "The first account is back " + clock(*e.RetryAt, o.at) + ", in " + shortSpan(e.RetryAt.Sub(o.at)) + "."})
 		}
 		out = append(out, problem{fix: []string{"route", e.Model}, about: "shows which account would take it now"})
+	case e.Status == http.StatusRequestEntityTooLarge:
+		reason := "The request was too large."
+		if e.Attempts > 0 {
+			reason = "The request was too large for this provider or its extension."
+		}
+		out = append(out, problem{title: reason + " Start a new chat or send fewer attachments."})
 	case len(out) == 0 && e.Model != "":
 		out = append(out, problem{title: "The provider failed, not your setup. Send it again; if it keeps failing:", fix: []string{"route", e.Model}, about: "shows which account would take it now"})
 	}
