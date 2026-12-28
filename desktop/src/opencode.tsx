@@ -1,7 +1,7 @@
 import { useId, useState } from "preact/hooks";
 import { SettingRow } from "../../ui/kit/parts/settingRow";
 import { strings } from "../../ui/kit/strings";
-import { Button, ConfirmButton, Notice, PageHead, Switch, useAction, useKit } from "../../ui/kit/ui";
+import { Button, ConfirmButton, Notice, PageHead, Switch } from "../../ui/kit/ui";
 import type { AgentPage } from "./addonItems";
 import {
   FileChoice,
@@ -22,6 +22,7 @@ import {
   useToolSetup,
 } from "./clientPage";
 import { PathText } from "./environmentBlock";
+import { ModelImport, useModelImport } from "./modelImport";
 import {
   attachmentDefault,
   CLIENT,
@@ -35,7 +36,7 @@ import {
   type ReadBack,
   withModels,
 } from "./opencodeForm";
-import { plainReply, useShown } from "./toolWords";
+import { useShown } from "./toolWords";
 
 const t = strings("opencode", {
   title: "OpenCode",
@@ -55,7 +56,6 @@ const t = strings("opencode", {
   list: "Model list",
   listNote:
     "The models OpenCode lists under pluxy. Attachments lets OpenCode send images and PDFs to a model.",
-  importModels: "Import models from pluxy",
   empty: "No models yet.",
   displayName: "Display name",
   attachments: "Attachments",
@@ -104,7 +104,6 @@ const fromFile = (r: ReadBack): Form => {
 };
 
 export function OpenCodePage() {
-  const { api } = useKit();
   const [where, setWhere] = useState<"default" | "file" | "root">("default");
   const [file, setFile] = useState("");
   const [root, setRoot] = useState("");
@@ -120,7 +119,9 @@ export function OpenCodePage() {
       : where === "root"
         ? { targets: [{ root: root.trim(), path: inRoot.trim() }] }
         : {};
+  const imports = useModelImport();
   const s = useToolSetup<Preview>({
+    importing: imports.busy,
     pkg: PACKAGE,
     name: t("title"),
     scan: "opencode",
@@ -144,21 +145,6 @@ export function OpenCodePage() {
   };
   const setRow = (i: number, patch: Partial<Model>) =>
     edit({ models: form.models.map((m, j) => (j === i ? { ...m, ...patch } : m)) });
-  const imports = useAction(() => {});
-  const doImport = () =>
-    imports.run(async () => {
-      const r = plainReply(await api.servedModels());
-      if (r.body) {
-        const found = r.body.models.map((m) => ({
-          id: m.id,
-          name: m.display_name ?? "",
-          attachment: attachmentDefault(m.id),
-          ...metadataOf(m),
-        }));
-        edit({ models: withModels(form.models, found) });
-      }
-      return r;
-    });
   const add = () => {
     const id = newModel.trim();
     edit({ models: withModels(form.models, [{ id, name: "", attachment: attachmentDefault(id) }]) });
@@ -202,12 +188,21 @@ export function OpenCodePage() {
       {s.addon === "on" && st && (
         <Section title={t("models")} aside={<SaveButton s={s} dirty={dirty} form={input} held={held} />}>
           <ModelList id={listId} s={s} />
-          <SettingRow name={t("list")} description={t("listNote")}>
-            <Button busy={imports.busy} onClick={doImport} disabled={s.busy || imports.busy || !s.core}>
-              {t("importModels")}
-            </Button>
-          </SettingRow>
-          {imports.error && <Notice tone="danger">{shown.text(imports.error)}</Notice>}
+          <ModelImport
+            s={s}
+            imports={imports}
+            name={t("list")}
+            description={t("listNote")}
+            merge={(models) => {
+              const found = models.map((m) => ({
+                id: m.id,
+                name: m.display_name ?? "",
+                attachment: attachmentDefault(m.id),
+                ...metadataOf(m),
+              }));
+              setForm((f) => ({ ...f, models: withModels(f.models, found, ids) }));
+            }}
+          />
           {form.models.length === 0 && (
             <div class="tool-say">
               <p class="muted">{t("empty")}</p>
