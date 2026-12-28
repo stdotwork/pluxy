@@ -9,6 +9,9 @@ import (
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/stdotwork/pluxy/internal/server"
+	"github.com/stdotwork/pluxy/management"
 )
 
 func TestEditConfigAccountRefusesAnAccountReadBeforeAReload(t *testing.T) {
@@ -35,7 +38,7 @@ func TestEditConfigAccountRefusesAnAccountReadBeforeAReload(t *testing.T) {
 
 	fields := map[string]json.RawMessage{"settings": json.RawMessage(`{"api_key":"fake-old-key","base_url":"https://gw.example/v1"}`)}
 	rec := httptest.NewRecorder()
-	if r.core.editConfigAccount(rec, read, "a", fields) {
+	if r.core.editConfigAccount(rec, read, "a", fields) != nil {
 		t.Fatal("the edit went through on an account read before the reload")
 	}
 	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), `"conflict"`) {
@@ -50,7 +53,7 @@ func TestEditConfigAccountRefusesAnAccountReadBeforeAReload(t *testing.T) {
 	}
 
 	rec = httptest.NewRecorder()
-	if !r.core.editConfigAccount(rec, r.core.Config(), "a", map[string]json.RawMessage{"settings": json.RawMessage(`{"api_key":"fake-new-key","base_url":"https://gw.example/v1"}`)}) {
+	if r.core.editConfigAccount(rec, r.core.Config(), "a", map[string]json.RawMessage{"settings": json.RawMessage(`{"api_key":"fake-new-key","base_url":"https://gw.example/v1"}`)}) == nil {
 		t.Fatalf("the edit on a current read was refused: %d %s", rec.Code, rec.Body)
 	}
 	if got, _ := os.ReadFile(path); !strings.Contains(string(got), "gw.example") || !strings.Contains(string(got), "fake-new-key") {
@@ -212,5 +215,39 @@ func TestAccountPatchKeepsAnEditMadeJustBeforeTheConfigIsReplaced(t *testing.T) 
 	r.restart()
 	if got := r.account("a"); got.Priority != 123 || got.Weight != nil {
 		t.Errorf("after restart priority = %d, weight set = %t, want the editor's priority alone", got.Priority, got.Weight != nil)
+	}
+}
+
+func TestAccountPatchRepliesWithItsOwnRevisionForUndo(t *testing.T) {
+	r := startEchoCore(t, nil)
+	first, second := r.core.Management(), r.core.Management()
+	original := r.account("a")
+	var saved management.Account
+	write := first.EditConfigAccount
+	first.EditConfigAccount = func(w http.ResponseWriter, cfg *server.Config, id string, fields map[string]json.RawMessage) *server.Config {
+		committed := write(w, cfg, id, fields)
+		if committed == nil {
+			t.Fatal("first edit failed")
+		}
+		saved = r.account(id)
+		body := fmt.Sprintf(`{"settings_revision":%q,"only_for":["claude-code"]}`, saved.SettingsRevision)
+		if next := manageCall(t, second, http.MethodPatch, "/accounts/a", body); next.Code != http.StatusOK {
+			t.Fatalf("second edit: %d %s", next.Code, next.Body)
+		}
+		return committed
+	}
+	body := fmt.Sprintf(`{"settings_revision":%q,"only_for":["codex"]}`, original.SettingsRevision)
+	w := manageCall(t, first, http.MethodPatch, "/accounts/a", body)
+	var reply management.AccountReply
+	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &reply) != nil {
+		t.Fatalf("first edit: %d %s", w.Code, w.Body)
+	}
+	if a := reply.Account; len(a.OnlyFor) != 1 || a.OnlyFor[0] != "codex" || a.SettingsRevision != saved.SettingsRevision {
+		t.Errorf("first edit returned %v with its own revision = %t", a.OnlyFor, a.SettingsRevision == saved.SettingsRevision)
+	}
+	undo := fmt.Sprintf(`{"settings_revision":%q,"only_for":null}`, reply.Account.SettingsRevision)
+	w = manageCall(t, second, http.MethodPatch, "/accounts/a", undo)
+	if a := r.account("a"); w.Code != http.StatusConflict || errorCodeOf(t, w) != "settings_changed" || len(a.OnlyFor) != 1 || a.OnlyFor[0] != "claude-code" {
+		t.Errorf("Undo returned %d and left only_for = %v, want 409 and the second edit", w.Code, a.OnlyFor)
 	}
 }

@@ -17,8 +17,8 @@ func (c *Core) configAccountsFileOnly() string {
 	return ""
 }
 
-func (c *Core) editConfigAccount(w http.ResponseWriter, read *server.Config, id string, fields map[string]json.RawMessage) bool {
-	err := c.WriteConfig("changed account "+id, func(cur []byte) ([]byte, error) {
+func (c *Core) editConfigAccount(w http.ResponseWriter, read *server.Config, id string, fields map[string]json.RawMessage) *server.Config {
+	committed, err := c.writeConfigSnapshot("", "changed account "+id, func(cur []byte) ([]byte, error) {
 		snap := c.cur.Load()
 		if snap != nil && snap.Config != read {
 			return nil, &editError{http.StatusConflict, "conflict", "the config changed while this edit was being made; try again in a moment"}
@@ -43,7 +43,7 @@ func (c *Core) editConfigAccount(w http.ResponseWriter, read *server.Config, id 
 	})
 	if err != nil {
 		c.writeChangeError(w, err)
-		return false
+		return nil
 	}
-	return true
+	return committed
 }
