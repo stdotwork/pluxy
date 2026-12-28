@@ -231,12 +231,12 @@ function copyWithoutSecureContext(value: string): boolean {
   }
 }
 
-export async function copyText(value: string): Promise<CopyOutcome> {
+export async function copyText(value: string, current = () => true): Promise<CopyOutcome> {
   try {
     await navigator.clipboard.writeText(value);
     return "copied";
   } catch {
-    return copyWithoutSecureContext(value) ? "copied" : "failed";
+    return current() && copyWithoutSecureContext(value) ? "copied" : "failed";
   }
 }
 
@@ -246,20 +246,19 @@ export function useCopy(
 ): { state?: CopyOutcome; copy: () => Promise<CopyOutcome | undefined> } {
   const [state, setState] = useState<CopyOutcome>();
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const live = useRef(true);
-  useEffect(() => {
-    live.current = true;
-    return () => {
-      live.current = false;
-    };
-  }, []);
-  useEffect(() => {
+  const attempt = useRef(0);
+  useLayoutEffect(() => {
     setState(undefined);
-    return () => clearTimeout(timer.current);
+    return () => {
+      attempt.current++;
+      clearTimeout(timer.current);
+    };
   }, [value]);
   const copy = useCallback(async () => {
-    const next = await copyText(value);
-    if (!live.current) return undefined;
+    const id = ++attempt.current;
+    const current = () => attempt.current === id;
+    const next = await copyText(value, current);
+    if (!current()) return undefined;
     clearTimeout(timer.current);
     setState(next);
     if (next === "copied") timer.current = setTimeout(() => setState(undefined), showsMs);
@@ -520,7 +519,14 @@ export function List<T>(props: {
   if (!first) return null;
   const name = (item: T) =>
     props.onSelect ? (
-      <button type="button" class="item-name" onClick={() => props.onSelect?.(props.id(item))}>
+      <button
+        type="button"
+        class="item-name"
+        onClick={(event) => {
+          event.stopPropagation();
+          props.onSelect?.(props.id(item));
+        }}
+      >
         {first.value(item)}
       </button>
     ) : (
