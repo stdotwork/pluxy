@@ -330,6 +330,11 @@ test("hero shows the chip word and tone for every tool state, plus version and l
   const remoteWorld = world({ address: "http://192.168.1.20:8317" });
   const rm = await open("#/tools/claude-code", remoteWorld);
   expect(byPart(rm.root, "tool-hero")[0]?.textContent).toContain("On the computer pluxy runs on");
+
+  const tunnel = await open("#/tools/claude-code", world({ address: "http://127.0.0.1:8317" }), {
+    isRemote: true,
+  });
+  expect(byPart(tunnel.root, "tool-hero")[0]?.textContent).toContain("On the computer pluxy runs on");
 });
 
 test("a tool's page says Checking… until pluxy has looked again, never the state a kept scan gave it", async () => {
@@ -804,6 +809,9 @@ test("changes list shows the client's moved config path when its folder was move
   const m = await open("#/tools/claude-code", w);
   expect(factValue(m.root, "Address")).toBe("http://127.0.0.1:8317");
   expect(factValue(m.root, "Settings file")).toBe("/srv/claude/settings.json");
+  const hidden = await open("#/tools/claude-code", world({ clients: [moved], privacy: true }));
+  expect(hidden.root.textContent).not.toContain("/srv/");
+  expect(byPart(hidden.root, "tool-steps")[0]?.textContent).toContain("…/claude/settings.json");
 });
 
 function testFact(line: FakeNode, label: string): string {

@@ -40,6 +40,7 @@ import {
   Notice,
   PageHead,
   useAction,
+  useComputer,
   useCopy,
   useCoreEvents,
   useKit,
@@ -531,7 +532,9 @@ export function Steps(props: {
             return (
               <div key={file.path} class="tool-file">
                 <div class="tool-file-head">
-                  <span>{rich(t("step2"), { path: <span class="mono">{file.path}</span> })}</span>
+                  <span>
+                    {rich(t("step2"), { path: <span class="mono">{shownPath(file.path, p.on)}</span> })}
+                  </span>
                   <CopyButton value={text} />
                 </div>
                 {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a long line scrolls sideways, and keys must reach it */}
@@ -897,6 +900,7 @@ export function ToolListView(
   },
 ) {
   const { host } = useKit();
+  const computer = useComputer();
   const { state } = props;
   const setup = state.setup;
   const { noteOf, setRowNote } = useRowNote();
@@ -993,7 +997,7 @@ export function ToolListView(
       <section class="tools-coding" aria-labelledby="tools-coding">
         <header class="tools-section-head" data-part="tools-scope">
           <h2 id="tools-coding" class="tools-heading">
-            {remote ? t("scopeThere") : t("scopeHere")}
+            {computer?.label ?? (remote ? t("scopeThere") : t("scopeHere"))}
           </h2>
           {!state.checking && !stale && groups && total > 1 && (
             <span class="tools-count">{t("connectedCount", { count: groups.connected.length, total })}</span>

@@ -55,6 +55,7 @@ export function toolHooks(input: ToolHooksInput): {
       toolAction: remote ? undefined : toolAction(agents, view, input.loadDevice),
     },
     tool: {
+      isRemote: remote,
       localPage: (client) => (remote ? undefined : localToolPage(client, agents, view)),
     },
   };

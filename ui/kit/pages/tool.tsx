@@ -8,7 +8,7 @@ import { usePrivacy } from "../privacy";
 import { usePageRefresh, useRefreshSource } from "../refresh";
 import { shownPath } from "../save";
 import { rich, strings } from "../strings";
-import { Notice, PageHead, useKit, useLoad } from "../ui";
+import { Notice, PageHead, useComputer, useKit, useLoad } from "../ui";
 import { AgentToolsSection, choiceFor, useAgentToolsChoice } from "./agentTools";
 import { onThisMachine } from "./setup.helpers";
 import { pageTitle } from "./titles";
@@ -88,6 +88,7 @@ const t = strings("tool", {
 });
 
 export interface ToolPageOptions {
+  isRemote?: boolean;
   localPage?: (client: SetupClient) => ComponentChildren | undefined;
 }
 
@@ -483,6 +484,7 @@ function ToolCallout(props: {
 function ToolView(props: { id: string; options?: ToolPageOptions }) {
   const { host } = useKit();
   const p = usePrivacy();
+  const computer = useComputer();
   const state = useToolsState();
   const made = useMadeKeys();
   const [pickedModel, setPickedModel] = useState<string>();
@@ -553,8 +555,8 @@ function ToolView(props: { id: string; options?: ToolPageOptions }) {
 
   const name = client.name;
   const status = state.checking ? "checking" : toolState(client, isUnchecked(client) && client.installed);
-  const remote = !onThisMachine(host.address);
-  const where = remote ? t("placePluxy") : t("placeThis");
+  const remote = props.options?.isRemote === true || !onThisMachine(host.address);
+  const where = computer?.where ?? (remote ? t("placePluxy") : t("placeThis"));
   const path = client.config ? shownPath(client.config, p.on) : "";
   const lookedAt = scannedAt(data);
   const stale = lookedAt !== undefined && (setup.phase === "failed" || Boolean(state.scanError));
@@ -657,7 +659,7 @@ function ToolView(props: { id: string; options?: ToolPageOptions }) {
             <StateChip tone={chip.tone}>{chip.word}</StateChip>
             <span class="tool-hero-place">
               <Icon name={remote ? "server" : "computer"} size={14} />
-              <span>{remote ? t("onPluxyComputer") : t("onThisComputer")}</span>
+              <span>{computer?.label ?? (remote ? t("onPluxyComputer") : t("onThisComputer"))}</span>
             </span>
           </p>
         </div>

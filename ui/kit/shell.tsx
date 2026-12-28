@@ -65,7 +65,7 @@ import { withSharedReads } from "./sharedReads";
 import type { CoreStatus, NavBadge, NavLink, Switcher } from "./sidebar";
 import { rich, strings } from "./strings";
 import type { ThemeState } from "./theme/state";
-import { type Kit, KitContext, Notice } from "./ui";
+import { ComputerContext, type Kit, KitContext, Notice } from "./ui";
 import { useMismatch, VersionNotice } from "./versionNotice";
 
 export type { PageDef } from "./destinations";
@@ -97,6 +97,8 @@ const t = strings("shell", {
   safeAddress: "Page blank or unreadable? Add ?safe to the end of the address.",
   yourHome: "Your home",
   linkedComputer: "Linked computer",
+  onHome: "your home",
+  onLinked: "your linked computer",
   tabHome: "Home",
   tabDevice: "Device",
   namesHidden: "Names hidden",
@@ -745,6 +747,13 @@ export function Shell(props: {
   const linked = link?.state === "linked";
   const device = linked ? visibleDeviceName(link.name, privacyOn) : "";
   const computer = linked ? device || t("tabDevice") : hasDevices ? t("tabHome") : "";
+  const identity = useMemo(() => {
+    if (linked) {
+      const label = t("linkedComputer");
+      return { label: device ? `${label} · ${device}` : label, where: device || t("onLinked") };
+    }
+    return hasDevices ? { label: t("yourHome"), where: t("onHome") } : undefined;
+  }, [linked, device, hasDevices]);
   const tabPage = route?.kind === "extension" ? pageTitle("extensions") : shownTitle;
   const tabTitle =
     !signedIn || !route || props.surface === "app"
@@ -861,7 +870,7 @@ export function Shell(props: {
   const providers = (children: ComponentChildren) => (
     <KitContext.Provider value={kit}>
       <PrivacyContext.Provider value={masks}>
-        {children}
+        <ComputerContext.Provider value={identity}>{children}</ComputerContext.Provider>
         <ToastStack store={toasts} />
       </PrivacyContext.Provider>
     </KitContext.Provider>
@@ -982,10 +991,9 @@ export function Shell(props: {
               }
               end={
                 <>
-                  {computer && (
+                  {identity && (
                     <span class="label" style={{ overflowWrap: "anywhere" }}>
-                      {linked ? t("linkedComputer") : t("yourHome")}
-                      {device && ` · ${device}`}
+                      {identity.label}
                     </span>
                   )}
                   <NamesHiddenButton privacy={privacy} />
