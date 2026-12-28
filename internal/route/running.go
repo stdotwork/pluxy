@@ -62,6 +62,9 @@ const (
 func (s *State) readDue(a *Account, now time.Time, every time.Duration) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.stale(scopeCredential, a) {
+		return false
+	}
 	id := a.ID
 	every = s.paidReadDue(a, every)
 	acc := s.account(id)
@@ -128,7 +131,7 @@ func (r *Router) Refresh(ctx context.Context) {
 		if s.readDue(a, r.now(), every) {
 			asked := r.now()
 			q, e := rd.Reading(held, *a)
-			s.noteReading(a.ID, q, e, asked, r.now())
+			s.noteReading(a, q, e, asked, r.now())
 		}
 		release()
 	}

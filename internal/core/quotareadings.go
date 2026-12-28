@@ -3,6 +3,7 @@ package core
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/url"
 	"time"
@@ -17,16 +18,49 @@ import (
 
 const maxQuotaHistory = 5000
 
-func (c *Core) openQuotaReadings() {
-	c.quotas = quotastore.Open(quotastore.Options{Dir: StateDir(c.opts.ConfigPath)})
-	kept := map[string]route.QuotaReading{}
-	for _, r := range c.quotas.Latest() {
-		kept[r.Account] = route.QuotaReading{At: r.At, Checked: r.Checked, Quota: r.Quota, Source: r.Source}
+func (c *Core) retainQuotaProviders(s *snapshot) {
+	next := map[string]string{}
+	for _, rec := range c.creds.Records() {
+		next[rec.ID] = rec.Extension
 	}
-	c.state.RestoreReadings(kept)
+	for _, a := range s.Config.Accounts() {
+		next[a.ID] = a.Extension
+	}
+	prev := c.quotaProviders
+	if prev != nil && maps.Equal(next, prev) {
+		return
+	}
+	c.quotas.Retain(next)
+	if prev == nil {
+		c.quotaSince = map[string]time.Time{}
+		kept := map[string]route.QuotaReading{}
+		for _, r := range c.quotas.Latest() {
+			kept[r.Account] = route.QuotaReading{At: r.At, Checked: r.Checked, Quota: r.Quota, Source: r.Source}
+		}
+		c.state.RestoreReadings(kept)
+	} else {
+		now := time.Now().Truncate(time.Millisecond)
+		maps.DeleteFunc(c.quotaSince, func(id string, _ time.Time) bool { _, ok := next[id]; return !ok })
+		for id, provider := range next {
+			if prev[id] != provider {
+				c.quotaSince[id] = now
+			}
+		}
+	}
+	keep := func(id string) bool {
+		provider, ok := next[id]
+		return ok && (prev == nil || prev[id] == provider)
+	}
+	c.state.RetainQuotas(keep)
+	c.quotaProviders = next
 }
 
 func (c *Core) replyQuota(extension, account string, q *protocol.Quota, read time.Time) {
+	c.accounts.Lock()
+	defer c.accounts.Unlock()
+	if c.quotaProviders[account] != extension || !read.IsZero() && read.Before(c.quotaSince[account]) {
+		return
+	}
 	now := time.Now().UTC()
 	asked := now
 	if !read.IsZero() && read.Before(now) {
@@ -44,7 +78,7 @@ func (c *Core) replyQuota(extension, account string, q *protocol.Quota, read tim
 
 func (c *Core) keepReading(account string, r route.QuotaReading) {
 	if c.quotas != nil {
-		c.quotas.Note(quotastore.Reading{Account: account, At: r.At, Checked: r.Checked, Source: r.Source, Quota: r.Quota})
+		c.quotas.Note(quotastore.Reading{Account: account, Provider: c.quotaProviders[account], At: r.At, Checked: r.Checked, Source: r.Source, Quota: r.Quota})
 	}
 }
 
@@ -122,7 +156,7 @@ func (h *hostCalls) quotaHistoryCall(params json.RawMessage) (any, *llm.Error) {
 	}
 	out := protocol.QuotaReadings{Readings: make([]protocol.QuotaReading, 0, len(kept))}
 	for _, k := range kept {
-		out.Readings = append(out.Readings, protocol.QuotaReading{Account: v.ID, PublicID: v.PublicID, Label: v.Label, Provider: v.Extension,
+		out.Readings = append(out.Readings, protocol.QuotaReading{Account: v.ID, PublicID: v.PublicID, Label: v.Label, Provider: k.Provider,
 			FetchedAt: k.At.UTC(), Source: k.Source, Quota: k.Quota})
 	}
 	return out, nil

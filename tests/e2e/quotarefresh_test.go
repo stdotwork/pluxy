@@ -140,3 +140,62 @@ func TestQuotaOfATurnedOffAccountIsItsLastReadingOrHowToTurnItOn(t *testing.T) {
 		t.Fatalf("the provider was asked %d times, want %d", got, asked)
 	}
 }
+
+func TestQuotaFollowsTheProviderWhenAnAccountIDIsReused(t *testing.T) {
+	first := testPackageID(t, "test/first", "1.0.0")
+	second := testPackageID(t, "test/second", "1.0.0")
+	path := filepath.Join(t.TempDir(), "config.json")
+	use := func(pkg, plan string) {
+		writeConfig(t, path, map[string]any{
+			"listen":         "127.0.0.1:0",
+			"client_keys":    []string{clientKey},
+			"management_key": managementKeyHash,
+			"routing":        map[string]any{"quota_refresh_ms": 0},
+			"extension": map[string]any{
+				"manifest": filepath.Join(pkg, "pluxy-extension.json"),
+				"accounts": []any{map[string]any{"id": "one", "settings": map[string]any{"plan": plan, "no_limits": true}}},
+			},
+		})
+	}
+	start := func() (string, func()) {
+		base, _, stop, err := startCoreStoppable(t, filepath.Join(binDir, "pluxy"), "-config", path, "-watch-interval", "0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return base, stop
+	}
+	read := func(base, want string) {
+		t.Helper()
+		var got mgmt.QuotaReply
+		if code := manage(t, base, http.MethodGet, "/accounts/one/quota?max_age=120s", nil, &got); code != http.StatusOK || got.Quota == nil || got.Quota.Plan != want {
+			t.Errorf("quota status %d, reading %v, want plan %s", code, got.Quota, want)
+		}
+	}
+	use(first, "first")
+	base, stop := start()
+	read(base, "first")
+	use(second, "second")
+	if code, _ := reload(t, base); code != http.StatusOK {
+		t.Fatalf("reload %d", code)
+	}
+	if got := accountQuota(t, base, "one"); got != nil {
+		t.Errorf("list after replacing provider still has a reading")
+	}
+	read(base, "second")
+	use(second, "changed settings")
+	if code, _ := reload(t, base); code != http.StatusOK {
+		t.Fatalf("reload %d", code)
+	}
+	read(base, "second")
+	stop()
+	base, stop = start()
+	read(base, "second")
+	stop()
+	use(first, "first again")
+	base, stop = start()
+	defer stop()
+	if got := accountQuota(t, base, "one"); got != nil {
+		t.Errorf("restart restored another provider's reading")
+	}
+	read(base, "first again")
+}

@@ -424,11 +424,17 @@ func (s *State) Retain(prevRouter, nextRouter *Router, same func(old, cur *Accou
 	kept := map[string]bool{}
 	endpoints := map[string]bool{}
 	weights := map[string]int{}
+	replaced := map[string]bool{}
 	for i := range next {
 		a := &next[i]
 		weights[a.ID] = a.weight()
 		for j := range prev {
-			if prev[j].ID == a.ID && same(&prev[j], a) {
+			if prev[j].ID != a.ID {
+				continue
+			}
+			if prev[j].Extension != a.Extension {
+				replaced[a.ID] = true
+			} else if same(&prev[j], a) {
 				kept[a.ID] = true
 				endpoints[a.endpoint()] = true
 			}
@@ -445,6 +451,9 @@ func (s *State) Retain(prevRouter, nextRouter *Router, same func(old, cur *Accou
 	var lifted []string
 	s.mu.Lock()
 	for _, a := range prev {
+		if replaced[a.ID] {
+			s.account(a.ID).forgetQuota()
+		}
 		if !kept[a.ID] {
 			changed[a.ID] = true
 			s.account(a.ID).since = gen
@@ -522,8 +531,11 @@ func (s *State) restart(old, fresh []*Account, kept map[string]bool) {
 	}
 	revs, endpoints := map[string]uint64{}, map[string]bool{}
 	s.mu.Lock()
-	for _, a := range old {
+	for i, a := range old {
 		acc := s.account(a.ID)
+		if a.Extension != fresh[i].Extension {
+			acc.forgetQuota()
+		}
 		acc.rev++
 		revs[a.ID] = acc.rev
 		if !kept[a.endpoint()] {

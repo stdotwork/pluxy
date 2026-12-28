@@ -12,13 +12,18 @@ type sample struct {
 	used float64
 }
 
+type providerSeries map[string]map[string]series
+
 type series struct {
 	reset, window int64
 	samples       []sample
 }
 
 func (s *Store) sample(r Reading) {
-	prev := s.recent[r.Account]
+	if s.recent[r.Account] == nil {
+		s.recent[r.Account] = providerSeries{}
+	}
+	prev := s.recent[r.Account][r.Provider]
 	next := map[string]series{}
 	at := r.At.Unix()
 	for _, l := range r.Quota.Limits {
@@ -44,7 +49,7 @@ func (s *Store) sample(r Reading) {
 		}
 		next[l.ID] = series{l.ResetsAt, l.WindowSeconds, append(v.samples, p)}
 	}
-	s.recent[r.Account] = next
+	s.recent[r.Account][r.Provider] = next
 }
 
 func (s *Store) Pace(account string, at time.Time) map[string]int64 {
@@ -55,7 +60,7 @@ func (s *Store) Pace(account string, at time.Time) map[string]int64 {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var out map[string]int64
-	for id, v := range s.recent[account] {
+	for id, v := range s.recent[account][s.providers[account]] {
 		if v.reset <= now || len(v.samples) < 4 {
 			continue
 		}

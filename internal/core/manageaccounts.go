@@ -338,6 +338,13 @@ func (c *Core) accountQuota(ctx context.Context, s *snapshot, id string, maxAge 
 		}
 		asked := time.Now().UTC()
 		q, e := g.Quota(ctx, protocol.Account{ID: a.ID, Settings: a.Settings, Credential: cr, ProxyURL: a.ProxyURL, Headers: a.Headers})
+		if e == nil || e.Code == llm.CodeUnsupported {
+			c.accounts.Lock()
+			defer c.accounts.Unlock()
+			if c.quotaProviders[a.ID] != a.Extension || asked.Before(c.quotaSince[a.ID]) {
+				return nil, &llm.Error{Code: llm.CodeUnavailable, Message: "the account's provider changed during the quota check"}
+			}
+		}
 		if e == nil {
 			c.state.ForgetNoQuota(a.ID)
 			at := time.Now().UTC()

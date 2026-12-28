@@ -36,11 +36,12 @@ const (
 )
 
 type Reading struct {
-	Account string          `json:"account"`
-	At      time.Time       `json:"at"`
-	Source  string          `json:"source"`
-	Checked time.Time       `json:"checked_at,omitzero"`
-	Quota   *protocol.Quota `json:"quota"`
+	Account  string          `json:"account"`
+	Provider string          `json:"provider,omitempty"`
+	At       time.Time       `json:"at"`
+	Source   string          `json:"source"`
+	Checked  time.Time       `json:"checked_at,omitzero"`
+	Quota    *protocol.Quota `json:"quota"`
 }
 
 type Options struct {
@@ -66,7 +67,8 @@ type Store struct {
 	failing bool
 
 	mu        sync.Mutex
-	recent    map[string]map[string]series
+	providers map[string]string
+	recent    map[string]providerSeries
 	latest    map[string]Reading
 	changes   uint64
 	saved     uint64
@@ -99,7 +101,7 @@ type latestDoc struct {
 func Open(o Options) *Store {
 	s := &Store{
 		dir: o.Dir, now: o.Now, keep: o.Keep, gap: o.Gap, every: o.SaveEvery, maxBytes: o.MaxBytes,
-		recent: map[string]map[string]series{}, latest: map[string]Reading{}, written: map[string]point{}, held: map[string]Reading{},
+		recent: map[string]providerSeries{}, latest: map[string]Reading{}, written: map[string]point{}, held: map[string]Reading{},
 		forgotten: map[string]uint64{}, onDisk: map[string]bool{},
 	}
 	if s.now == nil {
@@ -185,6 +187,7 @@ func (s *Store) History(account string, since, until time.Time, max int) ([]Read
 		pending = append(pending, h)
 	}
 	_, forgotten := s.forgotten[account]
+	provider, scoped := s.providers[account]
 	s.mu.Unlock()
 
 	type id struct {
@@ -194,6 +197,9 @@ func (s *Store) History(account string, since, until time.Time, max int) ([]Read
 	seen := map[id]bool{}
 	var out []Reading
 	add := func(r Reading) {
+		if scoped && r.Provider != "" && r.Provider != provider {
+			return
+		}
 		if r.Account != account || r.At.Before(since) || !until.IsZero() && r.At.After(until) {
 			return
 		}
@@ -223,8 +229,10 @@ func (s *Store) Forget(account string) {
 	s.forgetLocked(account)
 }
 
-func (s *Store) Retain(known func(account string) bool) {
+func (s *Store) Retain(providers map[string]string) {
 	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.providers = maps.Clone(providers)
 	accounts := map[string]bool{}
 	for a := range s.latest {
 		accounts[a] = true
@@ -232,13 +240,28 @@ func (s *Store) Retain(known func(account string) bool) {
 	for a := range s.written {
 		accounts[a] = true
 	}
+	for _, q := range s.queue {
+		accounts[q.reading.Account] = true
+	}
 	maps.Copy(accounts, s.onDisk)
-	s.mu.Unlock()
-	maps.DeleteFunc(accounts, func(a string, _ bool) bool { return known(a) })
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	for a := range accounts {
-		s.forgetLocked(a)
+		provider, ok := providers[a]
+		if !ok {
+			s.forgetLocked(a)
+			continue
+		}
+		maps.DeleteFunc(s.recent[a], func(p string, _ map[string]series) bool { return p != provider })
+		if latest, ok := s.latest[a]; ok && latest.Provider != provider {
+			delete(s.latest, a)
+			s.changes++
+			s.scheduleLocked()
+		}
+		if last, ok := s.written[a]; ok && last.reading.Provider != provider {
+			if held, ok := s.held[a]; ok {
+				s.appendLocked(held, s.now())
+			}
+			delete(s.written, a)
+		}
 	}
 }
 

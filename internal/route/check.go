@@ -59,7 +59,7 @@ func (r *Router) Check(ctx context.Context) {
 		if banned {
 			r.state.checkedBan(a.ID, mark, q, e, r.now())
 		}
-		r.state.checked(claims, r.state.noteReading(a.ID, q, e, asked, r.now()), e, r.now())
+		r.state.checked(claims, r.state.noteReading(a, q, e, asked, r.now()), e, r.now())
 	}
 }
 
