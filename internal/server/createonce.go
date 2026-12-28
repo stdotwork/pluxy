@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/binary"
 	"io"
 	"mime"
 	"net/http"
@@ -69,7 +70,7 @@ func (c *createOnce) wrap(h func(w http.ResponseWriter, r *http.Request, g *Gene
 		}
 		r.Body = io.NopCloser(bytes.NewReader(raw))
 		id := sha256.Sum256([]byte(clientToken(r, false) + "\x00" + r.Method + " " + r.URL.Path + "\x00" + key))
-		body := sha256.Sum256(withoutBoundary(r.Header.Get("Content-Type"), raw))
+		body := createBodyHash(r.Header.Get("Content-Type"), raw)
 		for {
 			e, first := c.claim(id, body)
 			switch {
@@ -178,12 +179,43 @@ func (o *createOutcome) failed(e *llm.Error) {
 	}
 }
 
-func withoutBoundary(contentType string, raw []byte) []byte {
+func createBodyHash(contentType string, raw []byte) [32]byte {
 	_, params, err := mime.ParseMediaType(contentType)
 	if err != nil || !wirecase.IsMediaType(contentType, "multipart/form-data") || params["boundary"] == "" {
-		return raw
+		return sha256.Sum256(raw)
 	}
-	return bytes.ReplaceAll(raw, []byte(params["boundary"]), nil)
+	marker := []byte("--" + params["boundary"])
+	newline := []byte("\r\n")
+	h := sha256.New()
+	var size [8]byte
+	start, end := 0, 0
+	for line := range bytes.Lines(raw) {
+		offset := end
+		end += len(line)
+		tail, ok := bytes.CutPrefix(line, marker)
+		if !ok || start != 0 && !bytes.HasSuffix(raw[:offset], newline) {
+			continue
+		}
+		tail, last := bytes.CutPrefix(tail, []byte("--"))
+		tail = bytes.TrimLeft(tail, " \t")
+		if start == 0 && bytes.Equal(tail, []byte("\n")) {
+			newline = tail
+		}
+		if !bytes.Equal(tail, newline) && !(last && len(tail) == 0) {
+			continue
+		}
+		binary.BigEndian.PutUint64(size[:], uint64(offset-start))
+		h.Write(size[:])
+		h.Write(raw[start:offset])
+		start = offset + len(marker)
+		if last {
+			break
+		}
+	}
+	h.Write(raw[start:])
+	var sum [32]byte
+	h.Sum(sum[:0])
+	return sum
 }
 
 type createRecorder struct {
