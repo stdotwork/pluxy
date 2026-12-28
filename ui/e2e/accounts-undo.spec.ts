@@ -265,3 +265,47 @@ for (const width of [1440, 390])
       .click();
     await expect.poll(async () => (await work()).label).toBe(before.label);
   });
+
+test("a name typed before a concurrent rename stays in the dialog until confirmed", async ({ page }) => {
+  const path = "/accounts/home-max";
+  const read = async () => (await core.mgmt<{ account: Account }>("GET", path)).body.account.label;
+  const before = await read();
+  await openPanel(page, core, "/panel/#/accounts/home-max");
+  await signIn(page, core);
+  await page.getByRole("button", { name: "Rename", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  const name = dialog.getByRole("textbox");
+  await name.fill("Orchard");
+  expect((await core.mgmt("PATCH", path, { label: "Grove" })).status).toBe(200);
+  const save = page.waitForResponse((r) => r.url().endsWith(path) && r.request().method() === "PATCH");
+  await dialog.getByRole("button", { name: "Save", exact: true }).click();
+  expect((await save).status()).toBe(409);
+  await expect(name).toHaveValue("Orchard");
+  await expect(dialog).toContainText("Grove");
+  expect(await read()).toBe("Grove");
+  await dialog.getByRole("button", { name: "Save my name" }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(await read()).toBe("Orchard");
+  expect((await core.mgmt("PATCH", path, { label: before })).status).toBe(200);
+});
+
+test("Undo of a rename leaves a more recent name intact", async ({ page }) => {
+  const path = "/accounts/work-max";
+  const read = async () => (await core.mgmt<{ account: Account }>("GET", path)).body.account;
+  const before = await read();
+  await openPanel(page, core);
+  await signIn(page, core);
+  await goTo(page, "Accounts");
+  await page.getByRole("button", { name: "More for Work", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Rename…", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("textbox").fill("Office");
+  await dialog.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(notice(page, "Renamed to Office")).toBeVisible();
+  expect((await core.mgmt("PATCH", path, { label: "New office" })).status).toBe(200);
+  const rejected = page.waitForResponse((r) => r.url().endsWith(path) && r.request().method() === "PATCH");
+  await undo(page).click();
+  expect((await rejected).status()).toBe(409);
+  expect((await read()).label).toBe("New office");
+  expect((await core.mgmt("PATCH", path, { label: before.label })).status).toBe(200);
+});

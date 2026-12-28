@@ -1,8 +1,9 @@
 import { useState } from "preact/hooks";
-import { type Account, problem } from "../api";
-import { accountIdentities, usePrivacy } from "../privacy";
+import type { Account } from "../api";
+import { usePrivacy } from "../privacy";
 import { strings } from "../strings";
-import { Button, Notice, useKit } from "../ui";
+import { Button, Notice } from "../ui";
+import { useAccountSave } from "./accountSave";
 import { nameProblem } from "./accounts.helpers";
 import { ConfigDialog } from "./configDialog";
 
@@ -10,6 +11,9 @@ const t = strings("account.rename", {
   title: "Rename {name}",
   name: "Name",
   save: "Save",
+  changed: "This account changed elsewhere. The saved name is {name}. Your name was not saved.",
+  confirm: "Save my name",
+  retry: "Try again",
   cancel: "Cancel",
 });
 
@@ -17,25 +21,22 @@ export function RenameDialog(props: {
   account: Account;
   name: string;
   close: () => void;
-  saved: (label: string) => void;
+  saved: (label: string, before: Account, saved: Account) => void;
 }) {
-  const { api, unauthorized } = useKit();
+  const edit = useAccountSave();
+  const [opened] = useState(props.account);
+  const base = edit.conflict ?? opened;
   const p = usePrivacy();
   const [value, setValue] = useState(props.account.label ?? "");
   const [error, setError] = useState<string>();
-  const [busy, setBusy] = useState(false);
-  const save = async () => {
+  const save = () => {
     const why = nameProblem(value);
     if (why) return setError(why);
-    setBusy(true);
-    setError(undefined);
-    const r = await api.setAccount(props.account.id, { label: value.trim() });
-    setBusy(false);
-    if (r.status === 401) return unauthorized();
-    const failed = problem(r);
-    if (failed !== undefined) return setError(p.text(failed, accountIdentities(props.account)));
-    props.close();
-    props.saved(value.trim());
+    const label = value.trim();
+    void edit.save(base, { label }, (saved) => {
+      props.close();
+      props.saved(label, base, saved);
+    });
   };
   return (
     <ConfigDialog title={t("title", { name: props.name })} close={props.close}>
@@ -52,6 +53,7 @@ export function RenameDialog(props: {
             data-slot="input"
             type="text"
             autocomplete="off"
+            disabled={edit.busy}
             value={value}
             aria-invalid={error ? "true" : undefined}
             onInput={(e) => {
@@ -60,10 +62,13 @@ export function RenameDialog(props: {
             }}
           />
         </label>
-        {error && <Notice tone="danger">{error}</Notice>}
+        {edit.conflict && (
+          <Notice tone="warn">{t("changed", { name: p.id(base.label || base.name || base.id) })}</Notice>
+        )}
+        {(error || edit.error) && <Notice tone="danger">{error || edit.error}</Notice>}
         <div class="actions">
-          <Button type="submit" variant="primary" disabled={busy}>
-            {t("save")}
+          <Button type="submit" variant="primary" disabled={edit.busy}>
+            {t(edit.retry ? "retry" : edit.conflict ? "confirm" : "save")}
           </Button>
           <Button onClick={props.close}>{t("cancel")}</Button>
         </div>

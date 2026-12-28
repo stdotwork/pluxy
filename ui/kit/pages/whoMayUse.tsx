@@ -1,11 +1,12 @@
-import { useEffect, useState } from "preact/hooks";
-import { type Account, problem } from "../api";
+import { useState } from "preact/hooks";
+import type { Account } from "../api";
 import { MenuButton, type MenuItem, SegmentedControl } from "../base";
 import { Icon } from "../icons";
 import { accountHref } from "../parts";
-import { accountIdentities, usePrivacy } from "../privacy";
+import { usePrivacy } from "../privacy";
 import { strings } from "../strings";
 import { Button, Notice, useKit, useLoad } from "../ui";
+import { useAccountSave } from "./accountSave";
 import { slug } from "./requestsRunning";
 import { ToolMark } from "./toolMark";
 import {
@@ -37,6 +38,10 @@ const t = strings("whoMayUse", {
   chooseAgain: "Choose again",
   key: "key",
   failed: "Could not change who may use it. {reason}",
+  changed: "This account changed elsewhere. Your rule was not saved. The saved rule is “{rule}”.",
+  useSaved: "Use saved rule",
+  confirm: "Save my rule",
+  retry: "Try again",
   onlyThese: "Only {names}",
   notThese: "Not {names}",
   and: "{names} and {last}",
@@ -103,6 +108,7 @@ export function RuleMenu(props: {
   return (
     <span class="rp-rule">
       <MenuButton
+        key={a.settings_revision}
         text={said ?? t("menu")}
         label={t(said ? "menuOfRuled" : "menuOf", { name: props.name, rule: said ?? "" })}
         items={items}
@@ -112,18 +118,16 @@ export function RuleMenu(props: {
 }
 
 export function WhoMayUse(props: { account: Account; onChanged: () => void }) {
-  const { api, unauthorized } = useKit();
+  const { api } = useKit();
+  const edit = useAccountSave();
   const p = usePrivacy();
-  const a = props.account;
+  const [draft, setDraft] = useState<{ base: Account; rule: UseRule }>();
+  const [saved, setSaved] = useState<{ previous: Account; current: Account }>();
+  const a = saved?.previous === props.account ? saved.current : props.account;
+  const base = draft?.base ?? a;
+  const rule = draft?.rule ?? ruleOf(a);
   const keys = useLoad("keys", api.clientKeys);
   const setup = useLoad("setup", api.setup);
-  const saved = ruleOf(a);
-  const [draft, setDraft] = useState<UseRule>();
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string>();
-  const stamp = JSON.stringify(saved);
-  useEffect(() => setDraft(undefined), [stamp]);
-  const rule = draft ?? saved;
   const callers = callersOf(keys.data?.keys ?? [], setup.data?.found?.clients, rule);
   const names = rule.kind === "every" ? [] : rule.names;
   const known = new Set(callers.flatMap((c) => [c.name, ...c.keys]));
@@ -133,24 +137,20 @@ export function WhoMayUse(props: { account: Account; onChanged: () => void }) {
       .filter((n) => !known.has(n))
       .map((n) => ({ name: n, label: t("gone"), keys: [n], isTool: false })),
   ];
-  const send = async (chosen: UseRule) => {
+  const accept = (current: Account) => {
+    setSaved({ previous: props.account, current });
+    setDraft(undefined);
+    edit.reset();
+    props.onChanged();
+  };
+  const send = (chosen: UseRule) => {
     const next: UseRule =
       chosen.kind === "every"
         ? chosen
-        : { ...chosen, names: chosen.names.filter((n) => !a.gone_keys?.includes(n)) };
-    setDraft(next);
-    if (next.kind !== "every" && next.names.length === 0) return;
-    setBusy(true);
-    setError(undefined);
-    const reply = await api.setAccount(a.id, changeOf(next));
-    setBusy(false);
-    if (reply.status === 401) return unauthorized();
-    const why = problem(reply);
-    if (why) {
-      setDraft(undefined);
-      return setError(t("failed", { reason: p.text(why, accountIdentities(a)) }));
-    }
-    props.onChanged();
+        : { ...chosen, names: chosen.names.filter((n) => !base.gone_keys?.includes(n)) };
+    setDraft({ base, rule: next });
+    if (edit.conflict || (next.kind !== "every" && next.names.length === 0)) return;
+    void edit.save(base, changeOf(next), accept);
   };
   if (!canRule(a)) {
     const said = ruleSentence(rule, callers, p.id);
@@ -162,24 +162,26 @@ export function WhoMayUse(props: { account: Account; onChanged: () => void }) {
     ) : null;
   }
   const kind = rule.kind;
+  const empty = kind !== "every" && names.length === 0;
   return (
     <div class="who-may-use" data-part="who-may-use" data-rule={kind}>
       {isGone(a) && draft === undefined && (
         <Notice tone="warn">
-          {t("keptFromGone")} <Button onClick={() => void send(saved)}>{t("chooseAgain")}</Button>
+          {t("keptFromGone")} <Button onClick={() => void send(ruleOf(a))}>{t("chooseAgain")}</Button>
         </Notice>
       )}
       <SegmentedControl
         label={t("title")}
         choices={(["every", "only", "not"] as const).map((value) => ({ value, label: t(value) }))}
         value={kind}
+        disabled={edit.busy}
         onChange={(next) => {
-          if (next === kind || busy) return;
+          if (next === kind || edit.busy) return;
           void send(next === "every" ? { kind: next } : { kind: next, names: [] });
         }}
       />
       <p class="dpane-quiet">
-        {t(`${kind}About`)} {kind !== "every" && names.length === 0 && <strong>{t("pick")}</strong>}
+        {t(`${kind}About`)} {empty && <strong>{t("pick")}</strong>}
       </p>
       {kind !== "every" && (
         <ul class="dpane-checks">
@@ -191,7 +193,7 @@ export function WhoMayUse(props: { account: Account; onChanged: () => void }) {
                   <input
                     type="checkbox"
                     checked={on}
-                    disabled={busy}
+                    disabled={edit.busy}
                     onChange={() =>
                       void send({
                         kind,
@@ -216,7 +218,34 @@ export function WhoMayUse(props: { account: Account; onChanged: () => void }) {
           })}
         </ul>
       )}
-      {error && <Notice tone="danger">{error}</Notice>}
+      {edit.conflict && (
+        <>
+          <Notice tone="warn">
+            {t("changed", { rule: ruleSentence(ruleOf(edit.conflict), callers, p.id) ?? t("every") })}
+          </Notice>
+          <div class="actions">
+            <Button disabled={edit.busy} onClick={() => edit.conflict && accept(edit.conflict)}>
+              {t("useSaved")}
+            </Button>
+            <Button
+              disabled={edit.busy || !canRule(edit.conflict) || empty}
+              onClick={() => edit.conflict && void edit.save(edit.conflict, changeOf(rule), accept)}
+            >
+              {t("confirm")}
+            </Button>
+          </div>
+        </>
+      )}
+      {edit.error && (
+        <Notice tone="danger">
+          {t("failed", { reason: edit.error })}{" "}
+          {!edit.conflict && !empty && (
+            <Button disabled={edit.busy} onClick={() => send(rule)}>
+              {t("retry")}
+            </Button>
+          )}
+        </Notice>
+      )}
     </div>
   );
 }
