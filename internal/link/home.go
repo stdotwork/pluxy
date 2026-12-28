@@ -428,7 +428,7 @@ func (h *Home) requestView(r *request) management.LinkRequest {
 
 func (h *Home) view(d storedDevice) management.Device {
 	v := management.Device{Group: d.Group, ClientKeyIDs: d.ClientKeyIDs, ID: d.ID, Name: d.Name, OS: d.OS, Version: d.Version, Match: d.Match, Code: d.Code, LinkedAt: d.LinkedAt,
-		LastSeen: d.LastSeen, Address: d.Address, LimitedTo: d.LimitedTo}
+		LastSeen: d.LastSeen, Address: d.Address, LimitedTo: d.LimitedTo, AccessRevision: d.accessRevision()}
 	if c := h.conns[d.ID]; c != nil {
 		if c.update != nil {
 			u := *c.update

@@ -48,6 +48,7 @@ type ServeConfig struct {
 }
 
 type Node struct {
+	ID             string   `json:"ID,omitempty"`
 	HostName       string   `json:"HostName"`
 	DNSName        string   `json:"DNSName"`
 	OS             string   `json:"OS"`
@@ -81,6 +82,7 @@ type State struct {
 	Serve               ServeConfig `json:"serve"`
 	ServeFail           *Fail       `json:"serve_fail,omitempty"`
 	WriteFail           *Fail       `json:"write_fail,omitempty"`
+	RemoveFail          *Fail       `json:"remove_fail,omitempty"`
 	ReadsFailAfterWrite *Fail       `json:"reads_fail_after_write,omitempty"`
 	HangMillis          int         `json:"hang_ms,omitempty"`
 }
@@ -91,7 +93,7 @@ func Running(host, tailnet string, https bool) *Status {
 		Version:        "1.104.7-fake",
 		BackendState:   "Running",
 		TUN:            true,
-		Self:           &Node{HostName: host, DNSName: dns, OS: "linux", TailscaleIPs: []string{"100.64.0.1", "fd7a:115c:a1e0::1"}, Online: true},
+		Self:           &Node{ID: "fake-" + host + "." + tailnet, HostName: host, DNSName: dns, OS: "linux", TailscaleIPs: []string{"100.64.0.1", "fd7a:115c:a1e0::1"}, Online: true},
 		CurrentTailnet: &Tailnet{Name: tailnet, MagicDNSSuffix: tailnet, MagicDNSEnabled: true},
 		Peer:           map[string]Node{},
 	}
@@ -278,6 +280,9 @@ func Run(args []string, statePath string, stdout, stderr io.Writer) int {
 	case len(args) > 0 && args[0] == "serve":
 		if st.WriteFail != nil {
 			return fail(st.WriteFail)
+		}
+		if st.RemoveFail != nil && args[len(args)-1] == "off" {
+			return fail(st.RemoveFail)
 		}
 		code := serve(&st, args[1:], stdout, stderr)
 		if code == 0 {

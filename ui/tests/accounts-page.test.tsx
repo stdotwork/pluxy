@@ -9,6 +9,7 @@ import { forgetWindows } from "../kit/parts";
 import { PrivacyContext, privacyMasks } from "../kit/privacy";
 import { type Kit, KitContext } from "../kit/ui";
 import { all, button, type FakeNode, mountIn, restoreDom, settle } from "./fakeDom";
+import { RefreshFrame } from "./refreshFrame";
 
 const place = { hash: "#/accounts", replaced: [] as string[] };
 const hadLocation = Object.getOwnPropertyDescriptor(globalThis, "location");
@@ -74,6 +75,7 @@ async function mount(
   replies: (Reply<unknown> | Promise<Reply<unknown>> | "pending")[],
   more: {
     events?: Host["events"];
+    quota?: (path: string) => Reply<unknown> | Promise<Reply<unknown>>;
     status?: Reply<unknown>[];
     usage?: Reply<unknown>[];
     packages?: unknown[];
@@ -107,6 +109,7 @@ async function mount(
       }
       if (method === "GET" && path === "/packages")
         return { status: 200, body: { packages: more.packages ?? [] } };
+      if (more.quota && path.includes("/quota")) return more.quota(path);
       if (method === "DELETE") return { status: 204 };
       if (more.get?.[path]) return { status: 200, body: more.get[path] };
       return { status: 200, body: {} };
@@ -144,7 +147,13 @@ async function mount(
   const page = await mountIn(
     <KitContext.Provider value={kit}>
       <PrivacyContext.Provider value={privacyMasks(!!more.hideNames)}>
-        <AccountsPage />
+        {more.quota ? (
+          <RefreshFrame>
+            <AccountsPage />
+          </RefreshFrame>
+        ) : (
+          <AccountsPage />
+        )}
       </PrivacyContext.Provider>
     </KitContext.Provider>,
   );
@@ -1148,3 +1157,90 @@ test("Least quota left compares each account's lowest window and puts unknown li
   );
   expect(rowNames(page.root)).toEqual(["low", "new", "none"]);
 });
+
+async function sharedAccounts(stale?: Promise<Reply<unknown>>) {
+  jest.useFakeTimers();
+  let id = "travel";
+  let send: ((event: CoreEvent) => void) | undefined;
+  const list = () => reply(account(id, { source: "home", kind: "oauth" }));
+  const replies: (Reply<unknown> | Promise<Reply<unknown>>)[] = [list()];
+  const page = await mount(replies, {
+    events(_types, on) {
+      send = on;
+      return () => {};
+    },
+    quota(path) {
+      if (stale && !path.includes(`/${id}/`)) return stale;
+      return path.includes(`/${id}/`)
+        ? {
+            status: 200,
+            body: {
+              fetched_at: new Date().toISOString(),
+              quota: { limits: [{ id: "5h", window_seconds: 18000, used_percent: 40 }] },
+            },
+          }
+        : { status: 404, error: { code: "not_found", message: "missing" } };
+    },
+  });
+  const emit = async (type: string, data: unknown = {}) => {
+    await act(async () => send?.({ id: 1, type, at: new Date().toISOString(), data }));
+    await settle();
+  };
+  await emit("ready");
+  await advance(1_000);
+  expect(rowNames(page.root)).toEqual(["travel"]);
+  page.calls.length = 0;
+  id = "studio";
+  replies[0] = list();
+  return { ...page, emit, replies, list };
+}
+
+for (const reconnect of [true, false]) {
+  test(`Accounts replaces the old home selection once ${reconnect ? "on reconnect" : "while online"}`, async () => {
+    const page = await sharedAccounts();
+    if (reconnect) {
+      await page.emit("link.changed");
+      await page.emit("link.changed");
+    }
+    await page.emit("account.changed", { id: "travel", old_state: "ok", state: "none" });
+    await page.emit("account.changed", { id: "studio", old_state: "none", state: "ok" });
+    await advance(1_000);
+    expect(rowNames(page.root)).toEqual(["studio"]);
+    await advance(10_000);
+    expect(page.calls.filter((c) => c.path === "/accounts")).toHaveLength(1);
+  });
+}
+
+test("a refresh after home switches accounts leaves no stale quota warning", async () => {
+  const page = await sharedAccounts();
+  await click(button(page.root, "Refresh"));
+  await advance(1_000);
+  expect(rowNames(page.root)).toEqual(["studio"]);
+  expect(page.text()).toContain("Page refreshed");
+  expect(page.calls.some((c) => c.path.startsWith("/accounts/travel/quota"))).toBe(false);
+});
+
+for (const oldQuotaFirst of [true, false]) {
+  test(`a removed account's quota failure is cleared when it arrives ${oldQuotaFirst ? "before" : "after"} the delayed list`, async () => {
+    const stale = Promise.withResolvers<Reply<unknown>>();
+    const page = await sharedAccounts(stale.promise);
+    const slow = Promise.withResolvers<Reply<unknown>>();
+    page.replies[0] = slow.promise;
+    await click(button(page.root, "Refresh"));
+    await advance(1_500);
+    expect(page.calls.some((c) => c.path.startsWith("/accounts/travel/quota"))).toBe(true);
+    const removed = { status: 404, error: { code: "not_found", message: "missing" } };
+    if (oldQuotaFirst) {
+      stale.resolve(removed);
+      await settle();
+    }
+    slow.resolve(page.list());
+    await settle();
+    expect(rowNames(page.root)).toEqual(["studio"]);
+    if (!oldQuotaFirst) {
+      stale.resolve(removed);
+      await settle();
+    }
+    expect(page.text()).not.toContain("Could not refresh quota");
+  });
+}

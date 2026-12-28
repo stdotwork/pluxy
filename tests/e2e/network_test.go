@@ -426,7 +426,8 @@ func TestUninstallTakesCoreOffTheTailnet(t *testing.T) {
 			}
 			r := runCLIIn(t, t.TempDir(), env, "uninstall", "--yes", "--config", c.path)
 			if tc.tailscaleDown || tc.program != "" {
-				if r.code != 1 || !strings.Contains(r.stderr, "Tailscale still serves core at https://home.tail.example; "+byHand+" removes it by hand") {
+				if r.code != 1 || !strings.Contains(r.stderr, "saved address https://home.tail.example") ||
+					!strings.Contains(r.stderr, "pluxy uninstall --config") || strings.Contains(r.stderr, byHand) || strings.Contains(r.stderr, "still serves core") {
 					t.Fatalf("pluxy uninstall that cannot remove the share: %s", r)
 				}
 				if c.served(t, "443") != shared {

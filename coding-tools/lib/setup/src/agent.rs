@@ -30,12 +30,10 @@ fn text(s: &str) -> bool {
 
 fn list(input: &Value, field: &str, max: usize, ok: fn(&str) -> bool) -> Option<Vec<String>> {
     let items = input[field].as_array().filter(|l| l.len() <= max)?;
-    let out: Vec<String> = items
+    items
         .iter()
         .map(|v| v.as_str().filter(|s| ok(s)).map(String::from))
-        .collect::<Option<_>>()?;
-    let distinct = out.iter().enumerate().all(|(i, s)| !out[..i].contains(s));
-    distinct.then_some(out)
+        .collect()
 }
 
 impl AgentTools {
@@ -53,11 +51,13 @@ impl AgentTools {
                 "args lists at most {ARGS_MAX} arguments, with no control characters"
             ))
         })?;
-        let allow = list(input, "allow", TOOLS_MAX, name).ok_or_else(|| {
-            Error::invalid_request(format!(
-                "allow lists at most {TOOLS_MAX} distinct tool names of letters, digits, _ and -"
-            ))
-        })?;
+        let allow = list(input, "allow", TOOLS_MAX, name)
+            .filter(|l| l.iter().enumerate().all(|(i, s)| !l[..i].contains(s)))
+            .ok_or_else(|| {
+                Error::invalid_request(format!(
+                    "allow lists at most {TOOLS_MAX} distinct tool names of letters, digits, _ and -"
+                ))
+            })?;
         Ok(AgentTools {
             server: server.to_string(),
             command: command.to_string(),

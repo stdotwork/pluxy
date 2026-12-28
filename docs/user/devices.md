@@ -32,6 +32,11 @@ ChatGPT account. Each of the three linked computers has one request in progress.
    If you enter your home’s address instead, choose **Ask to link**. Compare the match phrase on
    both computers and choose **Approve** on your home only if the phrases match.
 
+If you paste a panel link such as `https://home.example/panel/#/devices`, check the suggested
+home address, choose **Use this address**, then **Ask to link**. Links containing `?` won’t offer
+this shortcut. Use a join code if the address includes `localhost` or `127.0.0.1`. Those addresses
+point back to the computer you’re linking.
+
 ## Give a guest temporary access
 
 On the home, open **Devices** and choose **Guest access** (under **More actions** on a phone).
@@ -102,6 +107,29 @@ on the other computer. Accounts managed on that computer need attention there.
 If a provider is missing, use **Try again now** when offered. An unverified extension needs someone
 at the computer to review it. A tool pointing to an old address needs reconnecting in Tools there.
 
+## Choose accounts for one computer
+
+On your home, open **Devices**, select the computer and look under **Accounts from home**.
+
+- **All accounts** shares every account your home can lend, including new accounts and API keys.
+- **Only chosen** shares just the accounts you tick. Even if you tick every account, new ones
+  stay off until you select them. Clear every box to share none.
+- If you leave an **Inactive** account ticked, sharing resumes when it becomes available.
+  Untick it to prevent that. This also applies to groups.
+
+Check the **Add** and **Remove** labels. Choose **Save access** to apply your edits or **Cancel**
+to discard them. If you see **Account access changed**, choose **Cancel**, review the latest
+selection and make your edits again.
+
+**Saved at home** means your home recorded the change. An offline computer receives it when it
+reconnects. Until then, existing sign-ins may still work unless they expire.
+
+Saving a computer’s own selection takes it out of its group. It keeps its current tool key choices.
+To change access for everyone in the group, [edit the group](#choose-accounts-for-a-group) instead.
+
+If the computer was outside a group, **Review previous selection** lets you check the old choices
+after saving. Choose **Save access** again to restore them, or **Cancel** to keep the latest save.
+
 ## Choose accounts for a group
 
 Once you have linked a computer, open **Devices** on your home and choose **New group**.
@@ -130,8 +158,10 @@ For a large group, search by computer name and select all shown. Clearing the se
 choices. Choose **List** and search for the group name to see its members.
 
 Open the group to change its members or accounts. A computer belongs to at most one group. Uncheck
-it or change its own accounts to take it out. Uncheck everyone to dissolve the group. Computers
-leaving the group keep their last account and tool key choices. Offline computers catch up when they reconnect.
+it to take it out, or uncheck everyone to dissolve the group. Computers you remove here keep
+their last account and tool key choices. Offline computers catch up when they reconnect.
+If the group changed while you were editing, **Reload group** discards your edits so you can
+review the latest choices.
 
 On the home, give the complete member list and account list each time. For example,
 `pluxy device group work laptop,office work-claude,work-codex` puts two computers in **work**.
@@ -297,9 +327,9 @@ connections. With the keyboard, use the arrow keys to move around the map and En
 
 - On your home, **Add a computer** goes from start to finish. If no other computer can reach this pluxy
   yet, it offers your local network or Tailscale and sets up the one you pick. It then shows the command
-  to run on the device, and says when that computer has joined, which accounts it can use and what is
-  left to do. Until then, **It does not work** covers a firewall, two different networks and a code that
-  ran out.
+  to run on the device, and says when that computer has joined, which accounts your home shares
+  and what is left to do. Until then, **It does not work** covers a firewall, two different networks
+  and a code that ran out.
 - A computer that asks to link shows on **Overview** and **Devices** with its match phrase, to approve or
   decline there, and marks **Devices** in the sidebar. The page also lists the join codes still valid.
 - Select a computer to rename it, choose the accounts it may use, see its requests by tool, see what is
@@ -366,8 +396,8 @@ sign-in that needs signing in again. `pluxy device list` on your home lists them
 
 For a computer you trust less, or to keep work and personal accounts apart, choose its accounts on the
 home before it links, so it never holds the others. On the Devices page, pick **Only some accounts**
-as you add a computer, or **Only chosen** before you approve one. A linked computer's details have the
-same choice. Or run:
+as you add a computer, or **Only chosen** before you approve one. You can also
+[change a linked computer’s access](#choose-accounts-for-one-computer) or use the command line.
 
 ```bash
 pluxy device add --accounts work-claude                         # for each computer that joins with the code

@@ -24,6 +24,7 @@ import {
   useFix,
   useNaming,
   useNow,
+  useQuotaMembership,
   useShownAfter,
   useWindows,
 } from "../parts";
@@ -220,7 +221,7 @@ function useRound() {
       };
       const [accounts, status, outages, usage, today, latest] = await Promise.all([
         read("accounts", listAccounts, (prev, r) => ({
-          accounts: settle(prev.accounts, r, (b) => b.accounts ?? []),
+          accounts: settle(prev.accounts, r, (b) => b.accounts),
         })),
         read("status", api.status, (prev, r) => ({ status: settle(prev.status, r, (b) => b) })),
         read("outages", api.outages, (prev, r) => ({
@@ -443,6 +444,7 @@ export function HomePage() {
   const now = useNow(30_000);
   const { accounts, status, usage, today, latest } = round;
   const list = accounts.data;
+  useQuotaMembership(accounts.phase === "ready" ? list : undefined);
   const using = useInUse(!!list?.length, latest.data);
   const elsewhere = runningElsewhere(staleAt === undefined ? traffic : undefined, p).filter(
     (r) => devices.phase === "ready" && devices.data?.devices?.some((d) => d.id === r.device && d.online),

@@ -71,7 +71,8 @@ const PLUXY_WAIT_MS = 4_000;
 const LOOK_EVERY_MS = 30_000;
 
 const kept = new Map<string, Windows>();
-type WindowRead = "read" | "failed" | "unreached" | "refused" | "late" | "left";
+const owners = new Map<string, Pick<Account, "extension">>();
+type WindowRead = "changed" | "read" | "failed" | "unreached" | "refused" | "late" | "left";
 
 interface Reading {
   answer: Promise<WindowRead>;
@@ -98,10 +99,36 @@ export function expireWindows() {
   for (const [id, w] of kept) if (!w.unsupported) asked.add(id);
 }
 
-export const windowsGeneration = () => generation;
+export const windowsGeneration = (id: string) => owners.get(id) ?? generation;
+
+function observeProvider({ id, extension }: Account) {
+  const previous = owners.get(id);
+  if (previous && previous.extension === extension) return;
+  if (previous) dropWindow(id);
+  owners.set(id, { extension });
+}
+
+function dropWindow(id: string) {
+  owners.delete(id);
+  kept.delete(id);
+  asked.delete(id);
+  slow.delete(id);
+  checking.delete(id);
+  reading.get(id)?.stop.abort();
+  reading.delete(id);
+}
+
+export function useQuotaMembership(allAccounts: readonly Account[] | undefined) {
+  useLayoutEffect(() => {
+    if (!allAccounts || !owners.size) return;
+    const present = new Set(allAccounts.map((a) => a.id));
+    for (const id of owners.keys()) if (!present.has(id)) dropWindow(id);
+  }, [allAccounts]);
+}
 
 export function forgetWindows() {
   generation++;
+  owners.clear();
   kept.clear();
   reading.clear();
   checking.clear();
@@ -129,10 +156,12 @@ function readWindow(id: string, ask: AskQuota): Reading {
   const stop = new AbortController();
   const began = Date.now();
   const from = generation;
+  const owner = owners.get(id);
   const answer = ask(stop.signal)
     .catch((): Reply<QuotaReply> => ({ status: 0 }))
     .then((r): WindowRead => {
       if (from !== generation) return "left";
+      if (owners.get(id) !== owner) return "changed";
       const replaced = reading.get(id) !== mine;
       if (!replaced) reading.delete(id);
       if (stop.signal.aborted && r.status === 0) return "late";
@@ -162,9 +191,11 @@ function missWindow(id: string, error?: string) {
 
 async function readWindowWithin(id: string, ask: AskQuota): Promise<WindowRead> {
   const from = generation;
+  const owner = owners.get(id);
   const { answer, stop } = readWindow(id, ask);
   const read = await within<WindowRead>(answer, WINDOWS_WAIT_MS, "late");
   if (from !== generation) return "left";
+  if (owner !== owners.get(id)) return "changed";
   if (read === "late") {
     stop.abort();
     slow.add(id);
@@ -192,13 +223,13 @@ export function useQuotaRead() {
   const { api, unauthorized } = useKit();
   return async (id: string) => {
     if (checking.has(id)) return;
-    const from = generation;
+    const from = windowsGeneration(id);
     const previous = kept.get(id)?.fetchedAt;
     const joined = reading.has(id);
     checking.add(id);
     for (const changed of checkListeners) changed(id);
     const read = await readWindowWithin(id, (signal) => api.quota(id, undefined, signal));
-    if (from !== generation) return;
+    if (from !== windowsGeneration(id)) return;
     checking.delete(id);
     const quota = kept.get(id);
     const result = quota && read !== "refused" ? { quota, joined, previous } : undefined;
@@ -331,6 +362,7 @@ export function useWindows(
     };
   }, []);
   const wanted = (accounts ?? []).filter((a) => {
+    observeProvider(a);
     const group = accountCondition(a, running, now).group;
     return group === "serving" || group === "waiting";
   });
@@ -348,11 +380,14 @@ export function useWindows(
       kept.set(a.id, windowsOf({ status: 200, body: a.quota }, at));
   }
   const ids = wanted.map((a) => a.id);
-  const key = ids.join("\n");
   const providers = useRef(new Map<string, string | undefined>());
   providers.current = new Map(wanted.map((a) => [a.id, a.extension]));
+  const key = JSON.stringify([...providers.current]);
   const readEach = useCallback(
     async (due: string[], wanting: () => boolean, progress?: () => void): Promise<string[]> => {
+      if (!due.length) return [];
+      const initial = new Map(due.map((id) => [id, owners.get(id)]));
+      const current = (id: string) => owners.has(id) && owners.get(id) === initial.get(id);
       const left = slowLast(due);
       const unread: string[] = [];
       let answeredAt = 0;
@@ -379,7 +414,7 @@ export function useWindows(
         const rest = left.filter((id) => providers.current.get(id) === provider);
         for (const id of rest) {
           left.splice(left.indexOf(id), 1);
-          missWindow(id);
+          if (current(id)) missWindow(id);
         }
         unread.push(...rest);
       };
@@ -387,6 +422,7 @@ export function useWindows(
         while (!refused && !given && !gone && wanting()) {
           const id = left.shift();
           if (id === undefined) return;
+          if (!current(id)) continue;
           const began = Date.now();
           const ask: AskQuota = (signal) => api.quota(id, WINDOWS_MIN_READ_S, signal);
           const read = await (progress ? readWindowWithin(id, ask) : readWindow(id, ask).answer);
@@ -394,6 +430,7 @@ export function useWindows(
             gone = true;
             return;
           }
+          if (read === "changed") continue;
           if (read !== "read") unread.push(id);
           if (read === "refused") {
             refused = true;
@@ -413,9 +450,9 @@ export function useWindows(
       };
       await Promise.all(Array.from({ length: WINDOWS_AT_ONCE }, work));
       if (gone) return [];
-      if (given) for (const id of left) missWindow(id);
+      if (given) for (const id of left) if (current(id)) missWindow(id);
       if (given && mounted.current) bump((n) => n + 1);
-      return [...unread, ...left];
+      return [...unread, ...left].filter(current);
     },
     [api, unauthorized],
   );
@@ -425,7 +462,7 @@ export function useWindows(
     const again = !Object.is(retried.current, refreshed);
     retried.current = refreshed;
     let room = WINDOWS_PER_VIEW;
-    const due = (key ? key.split("\n") : []).filter((id) => {
+    const due = ids.filter((id) => {
       const have = kept.get(id);
       if (asked.has(id)) return true;
       const old = (again && quotaMiss(have)) || !(have && windowsFresh(have, Date.now()));
@@ -444,17 +481,17 @@ export function useWindows(
   useQuotaChecks(wanted, out, () => bump((n) => n + 1));
   const unreadOf = (missed: readonly string[]): Unread[] =>
     wanted
-      .filter((a) => missed.includes(a.id))
+      .filter((a) => providers.current.has(a.id) && missed.includes(a.id))
       .map((a) => ({ what: "quota", account: { id: a.id, name: accountName(a) } }));
   const answered = useRefreshSource(
     "quota",
     async (progress) => {
-      let due = ids.filter((id) => !kept.get(id)?.unsupported);
+      let due = ids;
       const list = refreshingList?.();
       const failed: string[] = [];
-      if (list && due.length && !due.some((id) => reading.has(id))) {
+      if (list && due.length) {
         const from = generation;
-        const previous = new Map(due.map((id) => [id, kept.get(id)]));
+        const previous = new Map(due.map((id) => [id, { quota: kept.get(id), pending: reading.has(id) }]));
         const extensions = providers.current;
         const reply = await within(
           list.reply.catch(() => undefined),
@@ -467,17 +504,27 @@ export function useWindows(
         const now = Date.now();
         due = due.filter((id) => {
           const account = accounts.get(id);
-          if (account && account.extension !== extensions.get(id)) return true;
+          if (listed && !account) return false;
+          if (account && account.extension !== extensions.get(id)) {
+            observeProvider(account);
+            const group = accountCondition(account).group;
+            return !account.no_quota && (group === "serving" || group === "waiting");
+          }
           const current = kept.get(id);
-          if (current !== previous.get(id) && quotaMiss(current)) {
-            failed.push(id);
-            return false;
+          const before = previous.get(id);
+          if (current !== before?.quota) {
+            if (quotaMiss(current)) {
+              failed.push(id);
+              return false;
+            }
+            if (before?.pending && !reading.has(id)) return false;
           }
           return !account || !takeListedQuota(account, list.started, now);
         });
         bump((n) => n + 1);
       }
-      return unreadOf(failed.concat(await readEach(due, () => mounted.current, progress)));
+      const check = due.filter((id) => !kept.get(id)?.unsupported);
+      return unreadOf(failed.concat(await readEach(check, () => mounted.current, progress)));
     },
     oldestOf([...out.values()].map((w) => (w.state === "read" ? (w.fetchedAt ?? w.at) : undefined))),
   );

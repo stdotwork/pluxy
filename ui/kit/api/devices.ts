@@ -15,6 +15,7 @@ export interface DeviceUpdate {
 
 export interface Device {
   group?: string;
+  access_revision?: string;
   client_key_ids?: string[];
   update?: DeviceUpdate;
   id: string;
@@ -391,8 +392,11 @@ export const devicesApi = (host: Host) => ({
   computersTraffic: () => host.call<ComputersTraffic>("GET", "/devices/traffic"),
   renameDevice: (id: string, name: string) =>
     host.call<{ device: Device }>("PATCH", `/devices/${one(id)}`, { name }),
-  limitDevice: (id: string, accounts: string[] | null) =>
-    host.call<DeviceLimited>("PATCH", `/devices/${one(id)}`, { limited_to: accounts }),
+  limitDevice: (id: string, accounts: string[] | null, access_revision?: string) =>
+    host.call<DeviceLimited>("PATCH", `/devices/${one(id)}`, {
+      limited_to: accounts,
+      ...(access_revision !== undefined && { access_revision }),
+    }),
   removeDevice: (id: string) => host.call<DeviceRemoved>("DELETE", `/devices/${one(id)}`),
   saveDeviceGroup: (
     name: string,

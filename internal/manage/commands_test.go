@@ -211,6 +211,27 @@ func TestBufferedCommandRunKeepsAMebibyteOfEachStream(t *testing.T) {
 	}
 }
 
+func TestBufferedCommandRunKeepsOnlyWholeCharacters(t *testing.T) {
+	run := newFakeRun()
+	prefix := strings.Repeat("a", management.MaxCommandOutput-2)
+	send(run,
+		host.CommandEvent{Type: protocol.TypeCommandOut, Text: prefix},
+		host.CommandEvent{Type: protocol.TypeCommandOut, Text: "€"},
+		host.CommandEvent{Type: protocol.TypeCommandOut, Text: "x"},
+		host.CommandEvent{Type: protocol.TypeCommandErr, Text: prefix + "🦊"},
+		host.CommandEvent{Type: protocol.TypeCommandErr, Text: "y"},
+		host.CommandEvent{Type: protocol.TypeCommandExit})
+	srv := commandServer(t, &fakeCore{run: run})
+	resp := post(t, t.Context(), srv, `{"command":"count"}`)
+	var res management.CommandResult
+	if err := json.NewDecoder(resp.Body).Decode(&res); err != nil {
+		t.Fatal(err)
+	}
+	if res.Out != prefix || res.Err != prefix || !res.Truncated {
+		t.Errorf("out %d bytes, err %d bytes, want %d each, truncated %v", len(res.Out), len(res.Err), len(prefix), res.Truncated)
+	}
+}
+
 func TestBufferedCommandRunThatFailsHasNoExitCode(t *testing.T) {
 	run := newFakeRun()
 	send(run, host.CommandEvent{Type: llm.EventError, Error: &llm.Error{Code: llm.CodeExtensionCrashed, Message: "ended"}})

@@ -4,11 +4,15 @@ const URL_MAX: usize = 2048;
 
 const KEY_MAX: usize = 4096;
 
-fn has_scheme(base: &str) -> bool {
-    ["http://", "https://"].iter().any(|s| {
-        base.get(..s.len())
-            .is_some_and(|p| p.eq_ignore_ascii_case(s))
-    })
+fn has_http_host(base: &str) -> bool {
+    let Some((scheme, rest)) = base.split_once("://") else {
+        return false;
+    };
+    let authority = rest.split(['/', '?', '#', '\\']).next().unwrap_or_default();
+    let host = authority.rsplit('@').next().unwrap_or_default();
+    (scheme.eq_ignore_ascii_case("http") || scheme.eq_ignore_ascii_case("https"))
+        && !host.is_empty()
+        && !host.starts_with(':')
 }
 
 fn plain(text: &str) -> bool {
@@ -20,7 +24,7 @@ pub fn check_base_url(base: &str) -> Result<(), Error> {
 }
 
 pub fn check_base_url_with(base: &str, also: impl Fn(&str) -> bool) -> Result<(), Error> {
-    if has_scheme(base) && base.len() <= URL_MAX && plain(base) && also(base) {
+    if base.len() <= URL_MAX && has_http_host(base) && plain(base) && also(base) {
         Ok(())
     } else {
         Err(Error::invalid_request(

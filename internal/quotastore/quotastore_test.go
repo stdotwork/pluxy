@@ -380,7 +380,7 @@ func TestRetain(t *testing.T) {
 	s := open(t, o)
 	note(s, c, "keep", 0, quota(2))
 	note(s, c, "drop", 0, quota(3))
-	s.Retain(func(account string) bool { return account == "keep" })
+	s.Retain(map[string]string{"keep": ""})
 	want(t, s.Latest(), "keep@0s=2")
 	want(t, history(t, s, "drop"))
 	want(t, history(t, s, "gone-from-history-only"))
@@ -543,7 +543,7 @@ func TestConcurrentUse(t *testing.T) {
 				case i%17 == 0:
 					s.Forget(account)
 				case i%13 == 0:
-					s.Retain(func(string) bool { return true })
+					s.Retain(map[string]string{"a": "", "b": "", "c": "", "d": ""})
 				case i%7 == 0:
 					if _, err := s.History(account, time.Time{}, time.Time{}, 5); err != nil {
 						t.Error(err)
@@ -604,4 +604,45 @@ func BenchmarkHistoryOfOneAccountAmongTwenty(b *testing.B) {
 			b.Fatalf("%d readings, %v", len(got), err)
 		}
 	}
+}
+
+func TestProviderSwitchKeepsHistorySeparateUntilTheAccountIsRemoved(t *testing.T) {
+	o, c := options(t)
+	s := open(t, o)
+	use := func(provider string) { s.Retain(map[string]string{"a": provider}) }
+	add := func(provider string, at time.Duration, value float64) {
+		c.set(at)
+		r := reading("a", at, value)
+		r.Provider = provider
+		s.Note(r)
+	}
+	use("first")
+	add("first", 0, 10)
+	add("first", time.Minute, 20)
+	use("second")
+	want(t, s.Latest())
+	want(t, history(t, s, "a"))
+	add("second", 2*time.Minute, 30)
+	want(t, history(t, s, "a"), "a@2m0s=30")
+	s.Close()
+	s = open(t, o)
+	use("first")
+	want(t, history(t, s, "a"), "a@0s=10", "a@1m0s=20")
+	use("second")
+	want(t, history(t, s, "a"), "a@2m0s=30")
+	s.Retain(nil)
+	s.Close()
+	want(t, onDisk(t, o))
+}
+
+func TestProviderSwitchDoesNotHideQueuedHistoryFromRemoval(t *testing.T) {
+	o, _ := options(t)
+	s := open(t, o)
+	r := reading("a", 0, 10)
+	r.Provider = "first"
+	s.Note(r)
+	s.Retain(map[string]string{"a": "second"})
+	s.Retain(nil)
+	s.Close()
+	want(t, history(t, open(t, o), "a"))
 }

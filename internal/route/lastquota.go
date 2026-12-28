@@ -51,6 +51,10 @@ func (a *accountState) distrust() {
 func (s *State) NoteQuota(id string, q *protocol.Quota, asked, at time.Time) QuotaReading {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.noteQuota(id, q, asked, at)
+}
+
+func (s *State) noteQuota(id string, q *protocol.Quota, asked, at time.Time) QuotaReading {
 	if q == nil {
 		r, _ := s.lastQuota(id)
 		return r
@@ -219,15 +223,19 @@ func (s *State) RestoreReadings(readings map[string]QuotaReading) {
 func (s *State) ForgetQuota(id string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.peek(id).reading = nil
+	s.peek(id).forgetQuota()
+}
+
+func (a *accountState) forgetQuota() {
+	a.reading, a.noQuota, a.readAt = nil, nil, time.Time{}
 }
 
 func (s *State) RetainQuotas(known func(id string) bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for id, a := range s.accounts {
-		if a.reading != nil && !known(id) {
-			a.reading = nil
+		if (a.reading != nil || a.noQuota != nil) && !known(id) {
+			a.forgetQuota()
 		}
 	}
 }

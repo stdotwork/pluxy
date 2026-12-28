@@ -263,19 +263,33 @@ func (s *Store) load(pkg string, h *held) error {
 
 func size(key string, value json.RawMessage) int64 { return int64(len(key) + len(value)) }
 
+const maxLegacyRecord = 6*(protocol.MaxStateKey+protocol.MaxStateValue) + len(`{"key":"","value":}`)
+
+var legacyEscapes = strings.NewReplacer(
+	`\\`, `\\`,
+	`\u0026`, "&", `\u003c`, "<", `\u003e`, ">",
+	`\u2028`, "\u2028", `\u2029`, "\u2029",
+)
+
 func readRecord(root *os.Root, name string) (record, error) {
 	f, err := openFile(root, name)
 	if err != nil {
 		return record{}, err
 	}
 	defer f.Close()
-	b, err := bounded.ReadAll(f, 2*protocol.MaxStateValue+protocol.MaxStateKey)
+	b, err := bounded.ReadAll(f, int64(maxLegacyRecord))
 	if err != nil {
 		return record{}, err
 	}
 	var r record
 	if err := json.Unmarshal(b, &r); err != nil {
 		return record{}, err
+	}
+	if len(r.Value) > protocol.MaxStateValue {
+		r.Value = json.RawMessage(legacyEscapes.Replace(string(r.Value)))
+		if len(r.Value) > protocol.MaxStateValue {
+			return record{}, ErrTooLarge
+		}
 	}
 	return r, nil
 }
@@ -323,8 +337,10 @@ func (s *Store) Put(pkg, key string, value json.RawMessage) error {
 	if total := h.total - old + n; total > s.maxBytes {
 		return fmt.Errorf("%w: %s would hold %d bytes of state, more than the %d a package may", ErrTooLarge, pkg, total, s.maxBytes)
 	}
-	b, err := json.Marshal(record{Key: key, Value: value})
-	if err != nil {
+	var b bytes.Buffer
+	enc := json.NewEncoder(&b)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(record{Key: key, Value: value}); err != nil {
 		return err
 	}
 	root, err := s.root(pkg, true)
@@ -332,7 +348,8 @@ func (s *Store) Put(pkg, key string, value json.RawMessage) error {
 		return err
 	}
 	defer root.Close()
-	if err := private.Write(root, s.folder(pkg), tempPrefix, fileName(key), b, private.WriteOptions{}); err != nil {
+	data := bytes.TrimSuffix(b.Bytes(), []byte{'\n'})
+	if err := private.Write(root, s.folder(pkg), tempPrefix, fileName(key), data, private.WriteOptions{}); err != nil {
 		return err
 	}
 	h.sizes[key] = n

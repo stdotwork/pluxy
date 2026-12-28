@@ -38,11 +38,13 @@ export function startedRequest(event: CoreEvent): ActiveRequest | undefined {
 }
 
 function inWindow(e: UsageEvent, f: UsageFilters): boolean {
-  const at = new Date(e.timestamp);
+  const time = Date.parse(e.timestamp);
+  const at = new Date(time);
+  if (f.hour_basis === "utc_hour") at.setUTCMinutes(0, 0, 0);
   const utc = f.zone === "UTC";
   return (
-    (!f.since || at.getTime() >= Date.parse(f.since)) &&
-    (!f.until || at.getTime() < Date.parse(f.until)) &&
+    (!f.since || time >= Date.parse(f.since)) &&
+    (!f.until || time < Date.parse(f.until)) &&
     (!f.weekday || (utc ? at.getUTCDay() : at.getDay()) === Number(f.weekday)) &&
     (!f.hour || (utc ? at.getUTCHours() : at.getHours()) === Number(f.hour))
   );

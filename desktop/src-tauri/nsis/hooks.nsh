@@ -469,7 +469,6 @@ FunctionEnd
 
 !macro PLUXY_REMOVE_EVERYTHING
   ${If} $UpdateMode <> 1
-  ${AndIf} ${FileExists} "$INSTDIR\${MAINBINARYNAME}.exe"
     StrCpy $R5 "--remove-pluxy"
     ${GetOptions} $CMDLINE "/APPREMOVED" $R0
     ${IfNot} ${Errors}
@@ -480,16 +479,22 @@ FunctionEnd
       ${GetOptions} $CMDLINE "/KEEPDATA" $R0
       ${IfNot} ${Errors}
         StrCpy $R5 "$R5 --keep-sign-ins"
-      ${Else}
-        StrCpy $DeleteAppDataCheckboxState 1
       ${EndIf}
     ${ElseIf} $DeleteAppDataCheckboxState <> 1
       StrCpy $R5 "$R5 --keep-sign-ins"
     ${EndIf}
+    ; The app alone handles data. Never let the template run RmDir /r
+    ; on these folders, even if the executable is missing or cannot start.
+    StrCpy $DeleteAppDataCheckboxState 0
     DetailPrint "Removing ${PRODUCTNAME}'s connections, background service and data"
+    ClearErrors
     ExecWait '"$INSTDIR\${MAINBINARYNAME}.exe" $R5' $R4
-    ${If} $R4 <> 0
-      !insertmacro PLUXY_SAY "Some of ${PRODUCTNAME}'s connections or data could not be removed. What was left is listed in $TEMP\${BUNDLEID}-removal.txt."
+    ${If} ${Errors}
+      SetErrorLevel 1
+      !insertmacro PLUXY_SAY "Could not start ${PRODUCTNAME} to remove its connections and data. Check $APPDATA\${BUNDLEID} and $LOCALAPPDATA\${BUNDLEID}."
+    ${ElseIf} $R4 <> 0
+      SetErrorLevel 1
+      !insertmacro PLUXY_SAY "Some of ${PRODUCTNAME}'s connections or data could not be removed. Check $APPDATA\${BUNDLEID} and $LOCALAPPDATA\${BUNDLEID}. A report may be available at $TEMP\${BUNDLEID}-removal.txt."
     ${EndIf}
   ${EndIf}
 !macroend

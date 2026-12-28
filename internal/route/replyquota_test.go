@@ -228,7 +228,7 @@ func TestARefreshLeavesAReadingNewerThanItsAsk(t *testing.T) {
 	s.NoteQuota("a", check, asked, now.Add(time.Second))
 	reply := now.Add(2 * time.Second)
 	s.NoteReplyQuota("a", &protocol.Quota{Limits: []protocol.QuotaLimit{{ID: "five_hour", UsedPercent: pct(90), ResetsAt: now.Add(time.Hour).Unix()}}}, reply, reply)
-	s.noteReading("a", check, nil, asked, now.Add(3*time.Second))
+	s.noteReading(&Account{ID: "a"}, check, nil, asked, now.Add(3*time.Second))
 	s.mu.Lock()
 	r, routable := s.routable("a")
 	s.mu.Unlock()

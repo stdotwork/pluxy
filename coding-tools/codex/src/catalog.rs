@@ -370,11 +370,10 @@ fn from_entry(slug: &str, entry: &Map<String, Value>) -> Map<String, Value> {
     m
 }
 
-fn fresh(slug: &str, upstream: &str, non_codex: bool, entry: Option<&Value>) -> Map<String, Value> {
-    match entry.and_then(Value::as_object) {
-        Some(e) if prompt(e).is_some() => from_entry(slug, e),
-        _ => from_template(slug, upstream, non_codex),
-    }
+fn account_entry(slug: &str, entry: Option<&Map<String, Value>>) -> Option<Map<String, Value>> {
+    entry
+        .filter(|e| prompt(e).is_some())
+        .map(|e| from_entry(slug, e))
 }
 
 fn prompt(e: &Map<String, Value>) -> Option<&str> {
@@ -465,10 +464,13 @@ pub fn import(served: &Value) -> Result<Value, Error> {
         let slug = text(s, "slug", 240, false)?;
         let upstream = s["upstream"].as_str().unwrap_or(&slug).to_string();
         let non_codex = s["non_codex"].as_bool().unwrap_or(false);
-        let mut e = fresh(&slug, &upstream, non_codex, s.get("entry"));
-        if !s["entry"].is_object() && !templates().contains_key(&upstream) {
-            overlay(&mut e, s);
-        }
+        let mut e = account_entry(&slug, s["entry"].as_object()).unwrap_or_else(|| {
+            let mut e = from_template(&slug, &upstream, non_codex);
+            if !templates().contains_key(&upstream) {
+                overlay(&mut e, s);
+            }
+            e
+        });
         if let Some(d) = s["display_name"].as_str().filter(|d| !d.trim().is_empty()) {
             e.insert("display_name".into(), json!(d.trim()));
         }
@@ -493,7 +495,7 @@ pub fn apply(before: Option<&[u8]>, models: &[Model], approval: &str) -> Result<
     for (i, m) in models.iter().enumerate() {
         let before = old.iter().find(|e| e["slug"] == json!(m.slug));
         let up = m.upstream.as_deref().unwrap_or(&m.slug);
-        let live = m.entry.as_ref().map(|e| from_entry(&m.slug, e));
+        let live = account_entry(&m.slug, m.entry.as_ref());
         let renewed = live.is_some();
         let mut e = live
             .or_else(|| before.cloned())

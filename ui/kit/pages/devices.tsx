@@ -31,7 +31,7 @@ import { EndedNotice, HomePanel, HomeTrouble, LinkToHome, NotToldNotice, Waiting
 import { ComputerPanel, Day, ProviderPanel, Running } from "./devicePanel";
 import { Meta, useRun } from "./deviceParts";
 import { MissingProviders } from "./deviceProviders";
-import { isHome, type LentRow, linkAddress, linkingNow } from "./devices.helpers";
+import { isHome, type LentRow, lentRows, linkAddress, linkingNow } from "./devices.helpers";
 import { ComputerList } from "./devicesList";
 import { count, DevicesMap } from "./devicesMap";
 import { DeviceUpdates, UpdatePermission, UpdateScope } from "./deviceUpdates";
@@ -205,6 +205,11 @@ export function DevicesPage() {
       ? 0
       : groupAccounts(accounts.data.accounts ?? [], runningExtensions(status.data)).counts.serving;
   const accountRows = network ? ownAccounts(network).filter((r) => r.account?.source === "login") : [];
+  const offered = new Map(view?.devices.accounts.map((row) => [row.id, row]));
+  for (const { id, source } of accounts.data?.accounts ?? []) {
+    if (source === "login" && !offered.has(id)) offered.set(id, { id, lent: false });
+  }
+  const accessRows = lentRows([...offered.values()], accounts.data?.accounts);
   const fromHome = network ? ownAccounts(network, false) : [];
   const waiting = view?.link.state === "waiting";
   const alone = network?.computers.length === 1;
@@ -408,12 +413,13 @@ export function DevicesPage() {
                     <DeviceGroups
                       revisions={view.devices.group_revisions}
                       computers={network.computers}
-                      rows={accountRows.filter((r) => r.lent)}
+                      rows={accessRows}
                       reload={state.reload}
                     />
                   )}
                 </div>
                 <Picked
+                  rows={accessRows}
                   back={t(showList ? "backList" : "backMap")}
                   key={`${address.pick}:${session}`}
                   ready={ready}
@@ -566,6 +572,7 @@ const ownAccounts = (network: Network, own = true): LentRow[] =>
   network.providers.flatMap((n) => n.accounts).filter((row) => isOwnRow(row) === own);
 
 function Picked(props: {
+  rows: LentRow[];
   back: string;
   pick?: string;
   network: Network;
@@ -620,7 +627,7 @@ function Picked(props: {
       back={props.back}
       computer={computer}
       network={network}
-      rows={ownAccounts(network).filter((r) => r.lent)}
+      rows={props.rows}
       homeVersion={view.link.state === "linked" ? view.link.home?.version : props.version}
       hereFilter={view.link.core_id}
       pick={props.onPick}

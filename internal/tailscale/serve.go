@@ -116,6 +116,16 @@ func (s rawServe) routes(foreground bool, into []management.TailscaleRoute) []ma
 	return into
 }
 
+func compareBool(a, b bool) int {
+	if a == b {
+		return 0
+	}
+	if a {
+		return 1
+	}
+	return -1
+}
+
 func parseServe(b []byte) ([]management.TailscaleRoute, bool) {
 	var raw *rawServe
 	if err := json.Unmarshal(b, &raw); err != nil {
@@ -126,15 +136,16 @@ func parseServe(b []byte) ([]management.TailscaleRoute, bool) {
 		out = raw.routes(false, out)
 	}
 	slices.SortFunc(out, func(a, b management.TailscaleRoute) int {
-		if a.Foreground != b.Foreground {
-			if a.Foreground {
-				return 1
-			}
-			return -1
-		}
-		return cmp.Or(cmp.Compare(a.Port, b.Port), strings.Compare(a.Host, b.Host), strings.Compare(a.Path, b.Path), strings.Compare(a.Target, b.Target))
+		return cmp.Or(
+			compareBool(a.Foreground, b.Foreground),
+			cmp.Compare(a.Port, b.Port),
+			strings.Compare(a.Host, b.Host),
+			strings.Compare(a.Path, b.Path),
+			strings.Compare(a.Target, b.Target),
+			strings.Compare(a.Scheme, b.Scheme),
+			compareBool(a.Funnel, b.Funnel))
 	})
-	return slices.CompactFunc(out, func(a, b management.TailscaleRoute) bool { return a == b }), true
+	return slices.Compact(out), true
 }
 
 func (c CLI) serveRoutes(ctx context.Context, limitSeconds int) ([]management.TailscaleRoute, *Problem) {

@@ -1119,6 +1119,262 @@ describe("the page", () => {
     expect(claudeRow()).toContain("Claude2 ready");
   });
 
+  const reported = (used: number) => ({
+    fetched_at: new Date(Date.now() - 10_000).toISOString(),
+    quota: { limits: [{ id: "five_hour", window_seconds: 18_000, used_percent: used }] },
+  });
+
+  for (const previous of ["known", "unsupported", "pending"]) {
+    test(`Overview reads a re-added account after its previous quota was ${previous}`, async () => {
+      jest.useFakeTimers();
+      const pending = Promise.withResolvers<Reply<unknown>>();
+      const work = account("work", { extension: claude, kind: "oauth" });
+      const old = {
+        ...work,
+        quota: previous === "known" ? reported(10) : undefined,
+        no_quota: previous === "unsupported" ? "No limits" : undefined,
+      };
+      const other = account("other", { extension: claude, kind: "oauth" });
+      let replaced = false;
+      const page = await mount(
+        [
+          { ...good, accounts: list(old, { ...other, quota: reported(40) }) },
+          { ...good, accounts: list(other) },
+          { ...good, accounts: list(work, other) },
+        ],
+        {
+          get quota() {
+            return replaced ? ok(reported(70)) : pending.promise;
+          },
+        },
+      );
+      const calls = () => page.calls.filter((c) => c.includes("/quota?"));
+      expect(calls()).toHaveLength(previous === "pending" ? 1 : 0);
+      await page.refresh();
+      expect(page.text()).not.toContain("90% left");
+      expect(page.text()).toContain("60% left");
+      page.calls.length = 0;
+      replaced = true;
+      await page.refresh();
+      await settle();
+      expect(page.text()).toContain("30% left");
+      pending.resolve(ok(reported(10)));
+      await settle();
+      await page.refresh();
+      expect(page.text()).toContain("30% left");
+      expect(page.text()).toContain("60% left");
+      expect(calls()).toEqual(["GET /accounts/work/quota?max_age=120s"]);
+    });
+  }
+
+  test("a refresh skips a queued quota read when the account disappears", async () => {
+    jest.useFakeTimers();
+    const pending = Promise.withResolvers<Reply<unknown>>();
+    const make = (id: string) => account(id, { extension: claude, kind: "oauth", quota: reported(10) });
+    const others = ["a", "b", "c"].map(make);
+    const all = list(...others, make("work"));
+    const page = await mount(
+      [
+        { ...good, accounts: all },
+        { ...good, accounts: all },
+        { ...good, accounts: list(...others) },
+      ],
+      { quota: pending.promise, settings: () => ok({}), packages: [], keys: [], traffic: { computers: [] } },
+    );
+    const reads = () => page.calls.filter((c) => c.includes("/quota?"));
+    await act(async () => void page.hub.refresh());
+    await settle();
+    expect(reads()).toHaveLength(3);
+    expect(reads().some((c) => c.includes("/work/"))).toBe(false);
+    await page.refresh();
+    expect(page.text()).not.toContain("work");
+    pending.resolve(ok(reported(70)));
+    await settle();
+    expect(reads()).toHaveLength(3);
+    expect(page.hub.state()).toMatchObject({ phase: "done" });
+  });
+
+  test("a hidden account, an unavailable list and a page change keep a current reading", async () => {
+    jest.useFakeTimers();
+    const work = account("work", { extension: claude, kind: "oauth" });
+    const page = await mount([
+      { ...good, accounts: list({ ...work, quota: reported(10) }) },
+      { ...good, accounts: list({ ...work, disabled: true }) },
+      { ...good, accounts: hiccup },
+      { ...good, accounts: ok({}) },
+      { ...good, accounts: list(work) },
+    ]);
+    await page.refresh();
+    expect(page.text()).not.toContain("90% left");
+    await page.refresh();
+    await page.refresh();
+    await page.refresh();
+    expect(page.text()).toContain("90% left");
+    expect(page.calls.some((c) => c.includes("/quota?"))).toBe(false);
+    await page.unmount();
+    const again = await mount([{ ...good, accounts: list(work) }]);
+    expect(again.text()).toContain("90% left");
+    expect(again.calls.some((c) => c.includes("/quota?"))).toBe(false);
+  });
+
+  for (const previous of ["known", "unsupported", "pending"]) {
+    test(`Overview reads the new provider's quota once when the old reading was ${previous}`, async () => {
+      jest.useFakeTimers();
+      const delayed = Promise.withResolvers<Reply<unknown>>();
+      const original = account("work", {
+        extension: claude,
+        kind: "oauth",
+        no_quota: previous === "unsupported" ? "No limits" : undefined,
+        quota: previous === "known" ? reported(10) : undefined,
+      });
+      const replacement = account("work", { extension: codex, kind: "oauth" });
+      let serving = false;
+      const page = await mount(
+        [
+          { ...good, accounts: list(original) },
+          { ...good, accounts: list(replacement) },
+        ],
+        {
+          get quota() {
+            return serving ? ok(reported(70)) : delayed.promise;
+          },
+        },
+      );
+      const reads = () => page.calls.filter((c) => c.includes("/quota?"));
+      expect(reads()).toHaveLength(previous === "pending" ? 1 : 0);
+      if (previous === "known") expect(page.text()).toContain("90% left");
+      serving = true;
+      page.calls.length = 0;
+      await page.refresh();
+      await settle();
+      expect(page.text()).toContain("ChatGPT (Codex)");
+      expect(page.text()).not.toContain("90% left");
+      expect(page.text()).toContain("30% left");
+      delayed.resolve(ok(reported(10)));
+      await settle();
+      await page.refresh();
+      expect(page.text()).toContain("30% left");
+      expect(reads()).toEqual(["GET /accounts/work/quota?max_age=120s"]);
+      await act(async () => void page.hub.refresh());
+      await settle();
+      expect(reads()).toHaveLength(2);
+    });
+  }
+
+  test("Refresh waits for a replacement provider's first quota even when the old provider had none", async () => {
+    jest.useFakeTimers();
+    const pending = Promise.withResolvers<Reply<unknown>>();
+    const old = account("work", { extension: claude, kind: "oauth", no_quota: "No limits" });
+    const next = account("work", { extension: codex, kind: "oauth" });
+    const page = await mount(
+      [
+        { ...good, accounts: list(old) },
+        { ...good, accounts: list(next) },
+      ],
+      { quota: pending.promise, settings: () => ok({}), packages: [], keys: [], traffic: { computers: [] } },
+    );
+    await act(async () => void page.hub.refresh());
+    await settle();
+    expect(page.hub.state()).toMatchObject({ phase: "running" });
+    pending.resolve(ok(reported(70)));
+    await settle();
+    expect(page.text()).toContain("30% left");
+    expect(page.hub.state()).toMatchObject({ phase: "done" });
+    expect(page.calls.filter((c) => c.includes("/quota?"))).toEqual([
+      "GET /accounts/work/quota?max_age=120s",
+    ]);
+  });
+
+  test("Refresh waits for the new provider even when the old quota read was pending", async () => {
+    const old = Promise.withResolvers<Reply<unknown>>();
+    const next = Promise.withResolvers<Reply<unknown>>();
+    let changed = false;
+    const page = await mount(
+      [
+        {
+          ...good,
+          status: ok({ ...statusBody, extensions: [{ id: claude }] }),
+          accounts: list(account("work", { extension: claude, kind: "oauth" })),
+        },
+        {
+          ...good,
+          status: ok({ ...statusBody, extensions: [{ id: codex }] }),
+          accounts: list(account("work", { extension: codex, kind: "oauth" })),
+        },
+      ],
+      {
+        get quota() {
+          return changed ? next.promise : old.promise;
+        },
+        settings: () => ok({}),
+        packages: [],
+        keys: [],
+        traffic: { computers: [] },
+      },
+    );
+    const reads = () => page.calls.filter((c) => c.includes("/quota?"));
+    expect(reads()).toHaveLength(1);
+    changed = true;
+    await act(async () => void page.hub.refresh());
+    await settle();
+    old.resolve(down);
+    await settle();
+    expect(page.hub.state()).toMatchObject({ phase: "running" });
+    next.resolve(hiccup);
+    await settle();
+    expect(reads()).toHaveLength(2);
+    expect(page.hub.state()).toMatchObject({
+      phase: "failed",
+      unread: [{ what: "quota", account: { id: "work" } }],
+    });
+  });
+
+  for (const disabled of [true, false]) {
+    test(`Refresh skips quota after the account is ${disabled ? "replaced by a disabled account" : "removed"}`, async () => {
+      const old = account("work", { extension: claude, kind: "oauth", quota: reported(10) });
+      const replacement = disabled
+        ? list(account("work", { extension: codex, kind: "oauth", disabled: true }))
+        : list();
+      const page = await mount(
+        [
+          { ...good, accounts: list(old) },
+          { ...good, accounts: replacement },
+        ],
+        { quota: hiccup, settings: () => ok({}), packages: [], keys: [], traffic: { computers: [] } },
+      );
+      await act(async () => void page.hub.refresh());
+      await settle();
+      expect(page.calls.some((c) => c.includes("/quota?"))).toBe(false);
+      expect(page.hub.state()).toMatchObject({ phase: "done" });
+    });
+  }
+
+  test("a delayed Check now cannot overwrite another provider's limits", async () => {
+    jest.useFakeTimers();
+    const check = Promise.withResolvers<Reply<unknown>>();
+    const old = account("work", {
+      extension: claude,
+      kind: "oauth",
+      health: { state: "exhausted", until: new Date(Date.now() + HOUR).toISOString() },
+      quota: reported(100),
+    });
+    place.hash = "#/accounts?pick=work";
+    const first = await mount([{ ...good, accounts: list(old) }], { quota: check.promise }, AccountsPage);
+    await first.click(button(first.root, "Check now"));
+    expect(first.calls).toContain("GET /accounts/work/quota");
+    await first.unmount();
+
+    place.hash = "#/home";
+    const replacement = account("work", { extension: codex, kind: "oauth", quota: reported(70) });
+    const page = await mount([{ ...good, accounts: list(replacement) }]);
+    expect(page.text()).toContain("30% left");
+    check.resolve(ok(reported(10)));
+    await settle();
+    await page.refresh();
+    expect(page.text()).toContain("30% left");
+    expect(page.text()).not.toContain("90% left");
+  });
+
   test("Refresh keeps a Check now failure that arrives before the account list, then retries it", async () => {
     jest.useFakeTimers();
     const check = Promise.withResolvers<Reply<unknown>>();

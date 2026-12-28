@@ -113,6 +113,33 @@ func TestStreamErrorsAreCallErrors(t *testing.T) {
 	}
 }
 
+func TestStreamRefusalsKeepTheHTTPTimeout(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusBadGateway)
+		w.(http.Flusher).Flush()
+		<-r.Context().Done()
+	}))
+	t.Cleanup(srv.Close)
+	c := &Client{URL: srv.URL, HTTP: &http.Client{Timeout: 200 * time.Millisecond}}
+	for name, call := range map[string]func(context.Context) error{
+		"Stream": func(ctx context.Context) error { return c.Stream(ctx, http.MethodGet, "/log", nil, io.Discard) },
+		"Events": func(ctx context.Context) error { return c.Events(ctx, nil, func(Event) error { return nil }) },
+		"RunCommand": func(ctx context.Context) error {
+			return c.RunCommand(ctx, CommandRunRequest{Command: "count"}, func(CommandOutput) error { return nil })
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+			defer cancel()
+			err := call(ctx)
+			if ctx.Err() != nil || err == nil || IsUnreachable(err) || !strings.Contains(err.Error(), "was cut off") {
+				t.Errorf("stalled 502 returned %v with caller context %v, want a cut-off reply before the caller deadline", err, ctx.Err())
+			}
+		})
+	}
+}
+
 func TestStreamBrokenMidway(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Length", "100")
@@ -170,7 +197,7 @@ func TestStreamKeepsGoingWhileCoreSendsWithinTheIdleLimit(t *testing.T) {
 		}
 	}))
 	defer srv.Close()
-	c := &Client{URL: srv.URL, IdleTimeout: 500 * time.Millisecond}
+	c := &Client{URL: srv.URL, HTTP: &http.Client{Timeout: 200 * time.Millisecond}, IdleTimeout: 500 * time.Millisecond}
 	var out bytes.Buffer
 	if err := c.Stream(context.Background(), http.MethodGet, "/x", nil, &out); err != nil || out.String() != strings.Repeat("x", 12) {
 		t.Errorf("Stream of a slow steady reply = %v, wrote %q; want all 12 bytes", err, out.String())

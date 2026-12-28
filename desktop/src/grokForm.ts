@@ -28,6 +28,7 @@ export interface Row {
   model: string;
   name: string;
   window: number;
+  windowEdited?: true;
   efforts: string[];
   on: boolean;
 }
@@ -63,7 +64,9 @@ export function withServed(rows: Row[], served: Served[]): Row[] {
   return [
     ...rows.map((r) => {
       const m = served.find((s) => s.id === r.model);
-      return m ? { ...r, window: r.window === WINDOW ? windowOf(m) : r.window, efforts: effortsOf(m) } : r;
+      if (!m) return r;
+      const window = !r.windowEdited && r.window === WINDOW ? windowOf(m) : r.window;
+      return { ...r, window, efforts: effortsOf(m) };
     }),
     ...served
       .filter((m) => !rows.some((r) => r.model === m.id))

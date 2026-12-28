@@ -327,6 +327,29 @@ func TestToolsAnswerFromCore(t *testing.T) {
 	}
 }
 
+func TestRequestDetailCutsAtWholeCharacters(t *testing.T) {
+	const start = `{"id":"t9","log":"`
+	for _, char := range []string{"€", "🦊"} {
+		t.Run(char, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				json.NewEncoder(w).Encode(map[string]string{"content": "abc" + strings.Repeat(char, maxText) + "end"})
+			}))
+			defer srv.Close()
+			got := exchange(t, "k", srv, callLine(1, "request_detail", `{"id":"t9"}`), callLine(2, "request_detail", `{"id":"t9","include_bodies":true}`))
+			short, full := resultOf(t, got[0]), resultOf(t, got[1])
+			log := logOf(t, short.Content[0].Text)
+			if log != "abc"+strings.Repeat(char, (maxLogBody*4-3)/len(char))+"\n[cut]\n" || len(short.Structured) == 0 {
+				t.Errorf("short log ends with %q, structured length %d", log[max(0, len(log)-20):], len(short.Structured))
+			}
+			text := full.Content[0].Text
+			want := start + "abc" + strings.Repeat(char, (maxText-len(start)-3)/len(char))
+			if !strings.HasPrefix(text, want+" [cut:") || len(full.Structured) != 0 {
+				t.Errorf("full log ends with %q, structured length %d", text[max(0, len(text)-80):], len(full.Structured))
+			}
+		})
+	}
+}
+
 func TestToolsThatAskForMore(t *testing.T) {
 	srv := fakeCore(t)
 	got := exchange(t, "k", srv,

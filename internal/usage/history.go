@@ -152,6 +152,9 @@ func (s *Store) mayHold(day string, f Filter) bool {
 }
 
 func (w *WeekHour) overlaps(start, end time.Time) bool {
+	if w != nil && w.UTCHourStart {
+		return w.holds(start)
+	}
 	if w.holds(start) || w.holds(end.Add(-time.Nanosecond)) {
 		return true
 	}

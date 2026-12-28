@@ -285,3 +285,47 @@ func TestNothingFollowsTheStateFolderItselfBeingASymlink(t *testing.T) {
 		t.Errorf("the folder outside holds %v, want only what was there", entries)
 	}
 }
+
+func TestStateWithHTMLCharactersFitsAndKeepsItsSizeAfterRestart(t *testing.T) {
+	s := New(t.TempDir(), nil)
+	value := `"` + strings.Repeat("&", 400000) + "\u2028\u2029" + `"`
+	put(t, s, "a", value)
+	b, err := os.ReadFile(filepath.Join(s.folder(pkg), fileName("a")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(b), value) {
+		t.Errorf("the compact value expanded from %d bytes to a %d-byte record", len(value), len(b))
+	}
+	for _, store := range []*Store{s, New(s.dir, nil)} {
+		if got, found, err := store.Get(pkg, "a"); err != nil || !found || string(got) != value {
+			t.Errorf("Get returned %d bytes, found %v, err %v", len(got), found, err)
+		}
+	}
+	again := New(s.dir, nil)
+	again.maxBytes = int64(1 + len(value) + 2)
+	put(t, again, "b", "1")
+	if err := again.Put(pkg, "b", json.RawMessage("10")); !errors.Is(err, ErrTooLarge) {
+		t.Fatalf("one byte over quota = %v", err)
+	}
+}
+
+func TestReadLegacyHTMLEscapedState(t *testing.T) {
+	s := New(t.TempDir(), nil)
+	put(t, s, "a", "null")
+	value := `{"literal":"\\u0026","text":"` + strings.Repeat("<&>", 140000) + "\u2028\u2029" + `"}`
+	b, err := json.Marshal(record{Key: "a", Value: json.RawMessage(value)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(s.folder(pkg), fileName("a")), b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	again := New(s.dir, nil)
+	got, found := get(t, again, "a")
+	if !found || got != value {
+		t.Fatalf("legacy state read back as %d bytes, found %v", len(got), found)
+	}
+	again.maxBytes = int64(1 + len(value) + 2)
+	put(t, again, "b", "1")
+}

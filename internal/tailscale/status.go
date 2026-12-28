@@ -29,6 +29,7 @@ type rawTailnet struct {
 }
 
 type rawPeer struct {
+	ID             string   `json:"ID"`
 	HostName       string   `json:"HostName"`
 	DNSName        string   `json:"DNSName"`
 	OS             string   `json:"OS"`
@@ -71,6 +72,7 @@ func backendState(s string) string {
 }
 
 type reading struct {
+	selfID       string
 	state        string
 	problem      *Problem
 	notes        []Problem
@@ -117,6 +119,7 @@ func parseStatus(b []byte, into *reading) bool {
 		d.LoginURL = raw.AuthURL
 	}
 	if raw.Self != nil {
+		into.selfID = strings.TrimSpace(raw.Self.ID)
 		n := raw.Self.node()
 		d.Self = &n
 	}

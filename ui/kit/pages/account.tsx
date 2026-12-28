@@ -32,6 +32,7 @@ import {
   tryAgainWord,
   useFix,
   useNaming,
+  useQuotaMembership,
   useQuotaRead,
   useShownAfter,
   useWindows,
@@ -206,6 +207,7 @@ function AccountView(props: { id: string; part: string }) {
   const { reads, run, again } = useAccountRound(props.id);
   const accounts = reads.accounts;
   const list = accounts.data?.accounts;
+  useQuotaMembership(accounts.phase === "ready" ? list : undefined);
   const a = list?.find((x) => x.id === props.id);
   const naming = useNaming(list);
   const [moved, setMoved] = useState(false);
@@ -288,7 +290,6 @@ function Loaded(props: {
   const a = props.account;
   const ids = [...accountIdentities(a), a.id];
   const now = Date.now();
-  const cached = windowsGeneration();
   const { accounts, status, week, latest, chains, packages } = props.reads;
   const running = useMemo(() => runningExtensions(status.data), [status.data]);
   const statusFailed = status.phase === "failed" && status.data === undefined;
@@ -297,6 +298,7 @@ function Loaded(props: {
   const [refreshed, setRefreshed] = useState(0);
   const one = useMemo(() => [a], [a]);
   const w = useWindows(one, running, refreshed).get(a.id);
+  const cached = windowsGeneration(a.id);
   const readQuota = useQuotaRead();
   const s = accountStatus(
     a,
@@ -441,6 +443,7 @@ function Loaded(props: {
         {act.error && <Notice tone="danger">{p.text(act.error, ids)}</Notice>}
         {notice && <Notice tone="ok">{notice}</Notice>}
         <Callout
+          key={a.extension}
           account={a}
           status={s}
           name={props.name}
@@ -471,6 +474,7 @@ function Loaded(props: {
                   )}
                 </div>
                 <LimitList
+                  key={a.extension}
                   w={w}
                   name={props.name}
                   account={a}
@@ -478,7 +482,7 @@ function Loaded(props: {
                   ids={ids}
                   now={now}
                   resetDone={(quota) => {
-                    if (cached !== windowsGeneration()) return;
+                    if (cached !== windowsGeneration(a.id)) return;
                     if (quota) keepWindow(a.id, { status: 200, body: quota });
                     else forgetWindow(a.id);
                     setRefreshed((n) => n + 1);

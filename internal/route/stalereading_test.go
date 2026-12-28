@@ -81,3 +81,32 @@ func TestACheckAskedBeforeAReplyStillAddsWhatTheReplyDidNotSay(t *testing.T) {
 		t.Errorf("used = %v and %v, want the reply's 90 and the check's newer 60", first, second)
 	}
 }
+
+func TestChangingProviderDropsQuotaEvenIfACheckFinishesLate(t *testing.T) {
+	s := NewState()
+	router := func(provider string) *Router {
+		r, err := New(Config{}, []Account{{ID: "one", Extension: provider}}, nil, s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	prev, next := router("test/previous"), router("test/next")
+	now := time.Now()
+	s.NoteQuota("one", &protocol.Quota{Plan: "previous"}, now.Add(-time.Hour), now.Add(-time.Hour))
+	s.NoteNoQuota("one", llm.Error{Code: llm.CodeUnsupported}, now.Add(time.Hour))
+	prev.UseReadings(slowReading{quota: &protocol.Quota{Plan: "late"}, during: func() {
+		s.Retain(prev, next, func(a, b *Account) bool { return a.Extension == b.Extension })
+		if _, ok := s.LastQuota("one"); ok {
+			t.Error("kept the previous provider's reading")
+		}
+		if _, ok := s.NoQuota("one", now); ok {
+			t.Error("kept the previous provider's unsupported result")
+		}
+		s.NoteQuota("one", &protocol.Quota{Plan: "next"}, now, now)
+	}})
+	prev.Refresh(t.Context())
+	if got, ok := s.FreshQuota("one", time.Now(), 2*time.Minute); !ok || got.Quota.Plan != "next" {
+		t.Errorf("after a late check, quota = %v, want the new provider's", got.Quota)
+	}
+}

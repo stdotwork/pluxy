@@ -107,6 +107,35 @@
     flex: none;
   }
 
+  @media (max-height: 480px) {
+    .refresh-notice {
+      gap: calc(var(--b-s) * 2);
+      margin-block-end: 0;
+      padding-block: var(--b-s);
+      line-height: 24px;
+    }
+
+    .refresh-notice-text {
+      max-height: calc(3lh + var(--b-s) * 2);
+      scroll-padding-block: var(--b-s);
+      overscroll-behavior-y: contain;
+    }
+
+    .refresh-notice-text a {
+      padding-block: 4px;
+    }
+
+    .refresh-notice > .b-button {
+      min-height: 44px;
+    }
+  }
+
+  @media (max-height: 359.98px) {
+    .refresh-notice-text {
+      max-height: calc(2lh + var(--b-s) * 2);
+    }
+  }
+
   @media (max-width: 639.98px) {
     .refresh-notice-kept {
       display: none;

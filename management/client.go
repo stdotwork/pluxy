@@ -275,8 +275,16 @@ func (c *Client) openWith(ctx context.Context, method, path string, query url.Va
 		timer = time.AfterFunc(wait, cancel)
 	}
 	resp, err := whole.Do(req)
+	done := cancel
 	if timer != nil {
-		timer.Stop()
+		if err != nil || resp.StatusCode/100 == 2 {
+			timer.Stop()
+		} else {
+			done = func() {
+				timer.Stop()
+				cancel()
+			}
+		}
 	}
 	if err != nil {
 		cancel()
@@ -286,7 +294,7 @@ func (c *Client) openWith(ctx context.Context, method, path string, query url.Va
 		return nil, nil, &UnreachableError{URL: c.URL, Err: err}
 	}
 	c.saw(resp)
-	return resp, cancel, nil
+	return resp, done, nil
 }
 
 func IsUnreachable(err error) bool {

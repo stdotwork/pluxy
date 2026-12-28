@@ -20,6 +20,7 @@ import {
   ProviderMark,
   providerColour,
   providerName,
+  type QuotaList,
   type RunFix,
   StatePane,
   StateWord,
@@ -28,6 +29,7 @@ import {
   tryAgainWord,
   useFix,
   useNaming,
+  useQuotaMembership,
   useQuotaRead,
   useShownAfter,
   useWindows,
@@ -63,7 +65,7 @@ import { offerUndo, readNow, turnedBy, UNDO_ABOUT, UNDO_TURN_MS } from "./accoun
 import { TagDialog } from "./accountTags";
 import { canTest, type TestState, useTests } from "./accountTest";
 import { ConfigDialog } from "./configDialog";
-import { staleOf, usageQuery } from "./home.helpers";
+import { READ_MS, staleOf, usageQuery } from "./home.helpers";
 import { NotSignedIn, notSignedIn, SignInLinks } from "./notSignedIn";
 import { RenameDialog } from "./renameDialog";
 import { RoundNotice, unreachable, useRound } from "./round";
@@ -425,6 +427,16 @@ function Facts(props: {
 const NONE_IN_USE: ReadonlySet<string> = new Set();
 
 const SNAPSHOT_MS = 60_000;
+const LIST_SETTLE_MS = 250;
+
+function membershipChanged(data: unknown) {
+  return (
+    !!data &&
+    typeof data === "object" &&
+    (("old_state" in data && data.old_state === "none") || ("state" in data && data.state === "none"))
+  );
+}
+
 const LIST_EVENTS = [
   "account.changed",
   "quota.updated",
@@ -438,8 +450,18 @@ const LIST_EVENTS = [
 
 function useAccountList(active: boolean) {
   const { api } = useKit();
+  const quotaList = useRef<QuotaList>(undefined);
   const loads = {
-    accounts: api.accounts,
+    accounts: () => {
+      pending.current.delete("accounts");
+      const started = Date.now();
+      const reply = api.accounts(AbortSignal.timeout(READ_MS));
+      quotaList.current = { started, reply };
+      queueMicrotask(() => {
+        quotaList.current = undefined;
+      });
+      return reply;
+    },
     status: api.status,
     week: () => api.usage(usageQuery()),
     chains: api.chains,
@@ -454,6 +476,14 @@ function useAccountList(active: boolean) {
     return () => document.removeEventListener("visibilitychange", changed);
   }, []);
   const watching = active && visible;
+  const settling = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(
+    () => () => {
+      clearTimeout(settling.current);
+      settling.current = undefined;
+    },
+    [watching],
+  );
   const followed = useCoreEvents(LIST_EVENTS, (signal) => {
     if (!watching) return;
     if (signal.kind === "resync") {
@@ -461,8 +491,16 @@ function useAccountList(active: boolean) {
       void again();
       return;
     }
-    const { type } = signal.event;
+    const { type, data } = signal.event;
     pending.current.add("accounts");
+    if (type === "link.changed" || (type === "account.changed" && membershipChanged(data))) {
+      settling.current ??= setTimeout(() => {
+        settling.current = undefined;
+        if (!pending.current.has("accounts")) return;
+        pending.current.clear();
+        void again();
+      }, LIST_SETTLE_MS);
+    }
     if (type === "request.finished" || type === "devices.changed") {
       pending.current.add("week");
       return;
@@ -487,7 +525,7 @@ function useAccountList(active: boolean) {
     }
     paused.current = !watching;
   }, [watching, again]);
-  return { reads, run, again };
+  return { reads, run, again, quotaList };
 }
 
 interface Landing {
@@ -505,10 +543,11 @@ function useAccountPool() {
   const round = useAccountList(!selecting && acting === undefined);
   const { accounts, status, week, chains, packages } = round.reads;
   const list = accounts.data?.accounts;
+  useQuotaMembership(accounts.phase === "ready" ? list : undefined);
   const naming = useNaming(list);
   const running = useMemo(() => runningExtensions(status.data), [status.data]);
   const statusFailed = status.phase === "failed" && status.data === undefined;
-  const windows = useWindows(list, running);
+  const windows = useWindows(list, running, undefined, () => round.quotaList.current);
   const turns = useTurns(week.data?.models, list);
   const [inUse, setInUse] = useState<ReadonlySet<string>>(NONE_IN_USE);
   usePageRefresh({ paused: selecting ? t("pausedSelecting") : undefined });
@@ -1118,7 +1157,7 @@ function AccountList({ data }: { data: ReturnType<typeof useAccountPool> }) {
           </div>
           {opened && (
             <AccountPanel
-              key={opened.account.id}
+              key={JSON.stringify([opened.account.id, opened.account.extension])}
               line={opened}
               model={sections.find((x) => x.extension === opened.account.extension)?.model}
               quota={windows.get(opened.account.id)}

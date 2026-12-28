@@ -14,7 +14,7 @@ const PEER = "Marions-Printer";
 const RAW = /marion|homeserver|(?<!data-kind=)laptop|pine|studio|attic|kitchen|printer/i;
 const HOME_AT = "http://marions-homeserver.tail.lab:7589";
 const LENT = [
-  { id: "marions-lent-key", name: "Marions-Work-Key", why: "Marions-Work-Key is an API key" },
+  { id: "marions-lent-api", name: "Marions-Work-Key", why: "Marions-Work-Key is an API key" },
   { id: "marions-old-key" },
 ];
 const REFUSED = `routing is managed on your home ${HOME} while this pluxy is linked to it: change it there`;
@@ -43,6 +43,7 @@ const linked: LinkStatus = {
 };
 
 const devices: Partial<DevicesReply> = {
+  accounts: LENT.map(({ id }) => ({ id, lent: true })),
   devices: TWINS.map((name, i) => ({
     id: id(`${i + 1}abcde`),
     name,
@@ -85,7 +86,11 @@ test.afterEach(({ page }) => page.unrouteAll({ behavior: "wait" }));
 const asDevice = (page: Page, link: LinkStatus) => answer(page, "/link", () => link);
 const asHome = async (page: Page) => {
   await answer(page, "/link", () => none);
-  await answer(page, "/devices", (body) => ({ ...body, ...devices }));
+  const home = structuredClone(devices);
+  await answer(page, "/devices", (body) => ({ ...body, ...home }));
+  const first = home.devices?.[0];
+  if (!first) throw new Error("Missing linked computer");
+  return first;
 };
 
 const shown = (page: Page) =>
@@ -318,7 +323,7 @@ test("the form that links to a home names no computer while names are hidden", a
 });
 
 test("a home's pages name no computer while names are hidden, and tell two alike apart", async ({ page }) => {
-  await asHome(page);
+  const first = await asHome(page);
   const group = (name: string, label: string) => ({ name, label, total_requests: 3, failure_count: 0 });
   await page.route("**/v0/management/usage?*", async (route) => {
     const response = await route.fetch();
@@ -367,13 +372,34 @@ test("a home's pages name no computer while names are hidden, and tell two alike
   await details.getByRole("button", { name: /^Rename/ }).click();
   await expect(details.getByLabel("Name", { exact: true })).toHaveValue(TWINS[0] ?? "");
   await page.keyboard.press("Escape");
-  await page.route(`**/v0/management/devices/${id("1abcde")}`, (route) =>
-    route.fulfill({
-      json: { device: devices.devices?.[0], keys: LENT },
-    }),
-  );
-  await details.getByRole("radio", { name: "All accounts" }).click();
+  const changes: unknown[] = [];
+  await page.route(`**/v0/management/devices/${first.id}`, (route) => {
+    const request = route.request();
+    if (request.method() === "PATCH") {
+      const chosen: unknown = request.postDataJSON().limited_to;
+      if (chosen !== null && !Array.isArray(chosen)) return route.abort();
+      changes.push(chosen);
+      first.limited_to = chosen ?? undefined;
+    }
+    return route.fulfill({ json: { device: first, keys: first.limited_to ? LENT : [] } });
+  });
+  const access = details.getByRole("region", { name: "Accounts from home" });
+  const save = access.getByRole("button", { name: "Save access" });
+  await access.getByRole("radio", { name: "All accounts" }).click();
+  await expect(access).toContainText("New accounts will be included automatically.");
+  await expect(access).toContainText("2 of 2 selected");
+  await expectHidden(page);
+  expect(changes).toEqual([]);
+  await save.click();
+  await expect(access).toContainText("Saved at home");
+  await access.getByRole("button", { name: "Review previous selection" }).click();
+  await expect(access).toContainText("This computer will get no accounts from home.");
+  await expect(access).toContainText("0 of 2 selected");
+  await expectHidden(page);
+  expect(changes).toEqual([null]);
+  await save.click();
   await expect(details.getByText("Ma***ne · 1abcde had keys", { exact: false })).toBeVisible();
+  expect(changes).toEqual([null, []]);
   await expect(details.locator(".devices-keys a")).toHaveText(["Ma***ey", "ma***ey"]);
   await expectHidden(page);
   await details.getByRole("button", { name: "Yes, unlink" }).click();

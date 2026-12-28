@@ -18,8 +18,9 @@ pluxy usage --by key --model claude-sonnet-4-6
 In the panel, **Usage** answers who used what, when and what it cost:
 
 - Pick a day, 7, 30 or 90 days, and what to count: requests, tokens, **Paid per use**
-  (API keys), **Covered by plans** (what your subscriptions would have cost at API prices, not billed), or
-  failures. The chart breaks it down by tool, account, model, provider or computer.
+  (including API keys and paid extra usage), **Covered by plans** (what your subscriptions
+  would have cost at API prices, not billed), or failures. The chart breaks it down by tool,
+  account, model, provider or computer.
 - The dashed line is the time before, on the same weekdays: the week before for 7 days, 5 weeks
   earlier for 30 and 13 weeks earlier for 90. **What changed most** ranks the largest moves against it.
   Both appear once pluxy has kept usage for that long; `usage.keep_days` below sets how long it keeps.
@@ -33,11 +34,13 @@ In the panel, **Usage** answers who used what, when and what it cost:
 Usage groups requests into whole UTC hours. Where those hours start partway through a local hour,
 the panel shows when daily totals start. For example, in Kolkata a day runs from 00:30 to 00:30
 the next day. A request at 00:15 counts toward the previous day. In **When you work**, selecting
-Saturday 00:30–01:30 opens that same interval each Saturday. If the clocks change during the period
-and UTC hours start partway through a local hour, the chart marks the times as approximate.
-For example, selecting a cell marked “About 00:00–01:00” opens 00:00–01:00 local time.
-Counts can differ for requests still being saved. Requests only shows individual requests
-that pluxy recorded and still keeps.
+Saturday 00:30–01:30 opens that same interval each Saturday.
+
+When the clocks change, a cell can include hours with different local start times. On Lord Howe
+Island, for example, the first Friday cell covers 00:30–01:30 in winter and 00:00–01:00 in summer.
+Select it to see the requests counted in both periods. With an older core, a cell marked “About”
+opens the local hour shown, so the requests can differ. Requests only shows individual records
+that pluxy still keeps. Imported history and requests still being saved can also affect the count.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../assets/screens/usage-dark.webp">
@@ -45,6 +48,15 @@ that pluxy recorded and still keeps.
 </picture>
 
 Amounts marked `≈` are worked out from token prices, not read from a bill.
+
+## Check which accounts cost the most
+
+In **Usage**, clear any account filter and choose **Paid per use**. **Estimated charges by account**
+ranks accounts by cost and shows each one’s share of the total. Choose **Show all** to see more
+than the first three. Only known prices count. Usage covered by plans stays separate.
+
+Select an account to open **Requests** for the same period and filters. You’ll see only requests
+pluxy still keeps. Imported totals can appear even when there are no individual requests to show.
 
 ## Check usage by computer
 

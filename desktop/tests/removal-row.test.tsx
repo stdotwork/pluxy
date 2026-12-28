@@ -55,10 +55,19 @@ test("asking lists what goes, names the system's store and can be cancelled", as
 });
 
 test("an installed app says its uninstaller removes it", async () => {
-  const m = await open({ removal_plan: { program: "uninstaller", store: "Credential Manager" } });
+  const started: RemovalReport = {
+    steps: [{ what: "program", outcome: "done", detail: "Started the uninstaller." }],
+  };
+  const m = await open({
+    removal_plan: { program: "uninstaller", store: "Credential Manager" },
+    removal_finish: started,
+  });
   await m.click("Remove…");
   expect(m.text()).toContain("Then removes the app itself.");
   expect(m.text()).not.toContain("delete it yourself");
+  await m.click("Remove pluxy");
+  expect(m.text()).toContain("The uninstaller will continue");
+  expect(m.text()).not.toContain("pluxy is removed");
 });
 
 test("confirming checks the tools and services first, then removes the data and says the window closes", async () => {
@@ -79,6 +88,17 @@ test("keeping sign-ins is passed on", async () => {
   await m.fire(keepBox(m), "change");
   await m.click("Remove pluxy");
   expect(m.commands("removal_finish")).toEqual([{ keepSignIns: true }]);
+});
+
+test("a failed data inspection shows what to retry as the window closes", async () => {
+  const detail = "Could not list /example/cache (permission denied).";
+  const failed: RemovalReport = { steps: [{ what: "data", outcome: "failed", detail }] };
+  const m = await open({ removal_finish: failed });
+  await m.click("Remove…");
+  await m.click("Remove pluxy");
+  expect(m.text()).toContain(detail);
+  expect(m.text()).not.toContain("pluxy is removed");
+  expect(m.text()).toContain("Removal was incomplete. This window closes in a few seconds.");
 });
 
 test("a step that fails stops before anything is deleted, and offers to try again or go on", async () => {

@@ -1,6 +1,7 @@
 package usage
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"slices"
@@ -193,5 +194,85 @@ func TestDeviceRequestsWithoutDiskUseExactTimesAcrossMidnight(t *testing.T) {
 	}
 	if got := s.DeviceRequests(now, []string{laptopID})[laptopID]; got.LastHour != 2 || got.Today != 1 {
 		t.Fatalf("got %+v, want 2 in last hour and 1 today", got)
+	}
+}
+
+func TestDeviceRequestsFollowTheClockAndChangesToTodaysFile(t *testing.T) {
+	now := time.Date(2026, 11, 19, 12, 0, 0, 0, time.UTC)
+	dir := t.TempDir()
+	path := filepath.Join(dir, "2026-11-19.jsonl")
+	appendEvents(t, path, Event{Seq: 1, Timestamp: now.Add(-time.Hour), Device: "desk"}, Event{Seq: 2, Timestamp: now, Device: "work"})
+	s, err := openStore(Options{Dir: dir, MaxEvents: 1}, func() time.Time { return now }, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	check := func(id string, lastHour, today int64) {
+		t.Helper()
+		got := s.DeviceRequests(now, []string{id})[id]
+		if got != (DeviceRequests{LastHour: lastHour, Today: today}) {
+			t.Fatalf("%s at %v: got %+v, want %d last hour and %d today", id, now, got, lastHour, today)
+		}
+	}
+	check("desk", 1, 1)
+	now = now.Add(time.Nanosecond)
+	check("desk", 0, 1)
+	check("work", 1, 1)
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write := func(data []byte) {
+		t.Helper()
+		if err := os.WriteFile(path, data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	b = bytes.Replace(b, []byte("desk"), []byte("work"), 1)
+	write(b)
+	appendEvents(t, path, Event{Seq: 3, Timestamp: now, Device: "desk"})
+	check("work", 1, 2)
+	check("desk", 1, 1)
+	write(b[:len(b)-1])
+	check("work", 1, 2)
+	write(append(b[:len(b)-1:len(b)-1], 'x', '\n'))
+	check("work", 0, 1)
+	write(b)
+	check("work", 1, 2)
+}
+
+func TestDeviceRequestsKeepOnlyLinkedTimesForTheCurrentUTCDay(t *testing.T) {
+	c := &clock{t: time.Date(2026, 11, 19, 23, 45, 0, 0, time.UTC)}
+	s, err := openStore(Options{Dir: t.TempDir(), MaxEvents: 1}, c.now, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	s.Add(Event{Timestamp: c.now()})
+	if got := s.DeviceRequests(c.now(), []string{""})[""]; got != (DeviceRequests{1, 1}) {
+		t.Errorf("local request in memory: got %+v, want 1 in both windows", got)
+	}
+
+	s.Add(Event{Timestamp: c.now(), Device: laptopID})
+	s.Flush()
+	if got := s.DeviceRequests(c.now(), []string{laptopID})[laptopID]; got != (DeviceRequests{1, 1}) {
+		t.Fatalf("linked request: got %+v, want 1 in both windows", got)
+	}
+	if len(s.deviceLog.times[laptopID]) != 1 || len(s.deviceLog.times[""]) != 0 {
+		t.Errorf("cached times %v, want only the laptop", s.deviceLog.times)
+	}
+	for range 2 {
+		got := s.DeviceRequests(c.now(), []string{laptopID, ""})
+		if got[laptopID] != (DeviceRequests{1, 1}) || got[""] != (DeviceRequests{1, 1}) {
+			t.Errorf("local and linked requests on disk: got %+v, want 1 each in both windows", got)
+		}
+	}
+	s.DeviceRequests(c.now(), []string{laptopID})
+	c.add(30 * time.Minute)
+	if got := s.DeviceRequests(c.now(), []string{laptopID})[laptopID]; got != (DeviceRequests{1, 0}) {
+		t.Errorf("after midnight: got %+v, want 1 last hour and none today", got)
+	}
+	if len(s.deviceLog.times) != 0 {
+		t.Errorf("still caching %v after midnight", s.deviceLog.times)
 	}
 }

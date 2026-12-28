@@ -116,14 +116,17 @@ func spentFirst(l, than *protocol.QuotaLimit) bool {
 	return l.ResetsAt > than.ResetsAt
 }
 
-func (s *State) noteReading(id string, q *protocol.Quota, e *llm.Error, asked, now time.Time) *protocol.Quota {
+func (s *State) noteReading(a *Account, q *protocol.Quota, e *llm.Error, asked, now time.Time) *protocol.Quota {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.stale(scopeCredential, a) {
+		return nil
+	}
 	switch {
 	case e != nil && e.Code == llm.CodeUnsupported:
-		s.mu.Lock()
-		defer s.mu.Unlock()
-		s.peek(id).distrust()
+		s.peek(a.ID).distrust()
 	case e == nil && q != nil:
-		return s.NoteQuota(id, q, asked, now).Quota
+		return s.noteQuota(a.ID, q, asked, now).Quota
 	}
 	return nil
 }

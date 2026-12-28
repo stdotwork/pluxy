@@ -64,7 +64,12 @@ func NewMethod(o Options) *Method {
 	}
 	m.current = management.NetworkShare{State: management.ShareOff}
 	if r, ok := m.load(); ok && !r.Off {
-		m.current = shareOf(r, management.ShareOn, nil)
+		if r.Next != nil {
+			m.current = shareOf(r, management.ShareTrouble, &Problem{Code: management.TailscaleProblemFailed,
+				Message: "pluxy has not finished moving the share.", Fix: "wait for pluxy to check both routes or run pluxy network share tailscale again"})
+		} else {
+			m.current = shareOf(r, management.ShareOn, nil)
+		}
 	}
 	return m
 }

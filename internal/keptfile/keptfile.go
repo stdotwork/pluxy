@@ -92,12 +92,14 @@ func (f *File) load() ([]byte, error) {
 		f.tell(fmt.Sprintf("%s (%s) was damaged and had no good copy, so %s. The damaged file is kept as %s", f.path, f.what, f.without, Aside(f.path)), why)
 		return nil, damage
 	}
+	recovery := "pluxy put its last good copy back"
 	if err := private.WritePath(f.path, kept, private.WriteOptions{}); err != nil {
 		log.Printf("error: %s: putting back the copy: %v", f.what, err)
+		recovery = "pluxy loaded its last good copy into memory but could not restore the file on disk"
 	} else {
 		f.saved = kept
 	}
-	f.tell(fmt.Sprintf("%s (%s) was damaged, so pluxy put its last good copy back. The damaged file is kept as %s", f.path, f.what, Aside(f.path)), why)
+	f.tell(fmt.Sprintf("%s (%s) was damaged, so %s. The damaged file is kept as %s", f.path, f.what, recovery, Aside(f.path)), why)
 	return kept, nil
 }
 

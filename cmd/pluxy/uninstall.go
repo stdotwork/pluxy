@@ -438,18 +438,19 @@ func (u *uninstaller) unshareOne(sh core.Share) error {
 }
 
 func (u *uninstaller) unshare() error {
-	var failed, byHand []string
+	var failed []string
 	for _, sh := range u.shares {
 		if err := u.unshareOne(sh); err != nil {
 			var nr networkRefusal
 			if errors.As(err, &nr) {
 				err = errors.New(nr.humanText())
 			}
-			u.failed("the share through "+sh.Label, err)
-			failed = append(failed, sh.Label)
-			if !sh.Adopted {
-				byHand = append(byHand, sh.Label+" still serves core at "+sh.URL+"; "+sh.OffCommand+" removes it by hand")
+			what := "the share through " + sh.Label
+			if sh.URL != "" {
+				what += " (saved address " + sh.URL + ")"
 			}
+			u.failed(what, err)
+			failed = append(failed, sh.Label)
 			continue
 		}
 		if sh.Adopted {
@@ -459,11 +460,14 @@ func (u *uninstaller) unshare() error {
 		}
 	}
 	if len(failed) > 0 {
-		msg := "pluxy could not stop sharing core through " + strings.Join(failed, " and ") + ", so it removed nothing more. Fix what is named above, then run pluxy uninstall again"
-		if len(byHand) > 0 {
-			msg += ". " + strings.Join(byHand, ". ")
+		retry := "pluxy uninstall"
+		if u.config != "" {
+			retry += " --config " + quoteArg(u.config)
 		}
-		return errors.New(msg)
+		if u.keepData {
+			retry += " --keep-data"
+		}
+		return fmt.Errorf("pluxy could not stop sharing core through %s, so it removed nothing more. Fix the problem above, then run %s", strings.Join(failed, " and "), retry)
 	}
 	return nil
 }

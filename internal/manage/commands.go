@@ -116,8 +116,14 @@ type capped struct {
 }
 
 func (c *capped) add(s string) {
+	if c.truncated {
+		return
+	}
 	room := management.MaxCommandOutput - len(c.text)
 	if len(s) > room {
+		for room > 0 && !utf8.RuneStart(s[room]) {
+			room--
+		}
 		s, c.truncated = s[:room], true
 	}
 	c.text = append(c.text, s...)

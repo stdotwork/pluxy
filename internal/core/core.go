@@ -198,7 +198,9 @@ type Core struct {
 	bgMu     sync.Mutex
 	bgClosed bool
 
-	accounts sync.Mutex
+	accounts       sync.Mutex
+	quotaProviders map[string]string
+	quotaSince     map[string]time.Time
 
 	reloading sync.Mutex
 	stopped   bool
@@ -331,7 +333,7 @@ func Start(opts Options) (*Core, error) {
 	c.requests.OnUploadLinkFull(c.uploadLinkFull)
 	c.opts.Host.Host = c.calls
 	c.opts.Host.ReplyQuota = c.replyQuota
-	c.openQuotaReadings()
+	c.quotas = quotastore.Open(quotastore.Options{Dir: StateDir(c.opts.ConfigPath)})
 	if c.initial, err = c.loadPackages(); err != nil {
 		_ = c.usage.Close()
 		bgCancel()
@@ -1159,9 +1161,8 @@ func (c *Core) publish(next, prev *snapshot, hash, why string) {
 		c.state.RetainBans(known)
 	}
 	known := func(id string) bool { _, ok := c.account(next, id); return ok }
-	c.state.RetainQuotas(known)
+	c.retainQuotaProviders(next)
 	c.state.RetainPins(known)
-	c.quotas.Retain(known)
 	for id, g := range next.exts {
 		g.SetPolicy(runningPolicy(c.extensionConfig(next, id), g.Manifest(), g.Info()))
 	}
@@ -1397,6 +1398,7 @@ func (c *Core) accountsChanged() {
 	if err := s.Router.SetAccounts(accounts, sameAccount); err != nil {
 		log.Printf("updating accounts: %v", err)
 	}
+	c.retainQuotaProviders(s)
 	c.state.RetainPins(func(id string) bool { _, ok := c.account(s, id); return ok })
 	c.wakeForLeases(now)
 	c.checkAccounts(s, inService(accounts))

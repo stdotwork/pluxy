@@ -154,14 +154,18 @@ func (e *Event) wait() time.Duration {
 }
 
 type WeekHour struct {
-	Weekday time.Weekday
-	Hour    int
-	Zone    *time.Location
+	Weekday      time.Weekday
+	Hour         int
+	Zone         *time.Location
+	UTCHourStart bool
 }
 
 func (w *WeekHour) holds(t time.Time) bool {
 	if w == nil {
 		return true
+	}
+	if w.UTCHourStart {
+		t = t.Truncate(time.Hour)
 	}
 	t = t.In(w.Zone)
 	return t.Weekday() == w.Weekday && t.Hour() == w.Hour
@@ -223,6 +227,9 @@ type Store struct {
 
 	todayMu sync.Mutex
 	today   *todayRows
+
+	deviceMu  sync.Mutex
+	deviceLog deviceLog
 
 	sumMu     sync.Mutex
 	summaries map[string]*daySummaryFile
@@ -580,6 +587,8 @@ type Flow struct {
 	Tokens   int64  `json:"total_tokens"`
 }
 
+const ClockBasis = "utc_hour"
+
 type ClockHour struct {
 	Weekday             int     `json:"weekday"`
 	Hour                int     `json:"hour"`
@@ -609,6 +618,7 @@ type Summary struct {
 	Split         []SplitSeries `json:"split,omitzero"`
 	Flows         []Flow        `json:"flows,omitzero"`
 	Clock         []ClockHour   `json:"clock,omitzero"`
+	ClockBasis    string        `json:"clock_basis,omitempty"`
 	Oldest        *time.Time    `json:"oldest,omitempty"`
 	Evicted       uint64        `json:"evicted"`
 	Dropped       uint64        `json:"dropped"`
@@ -772,6 +782,9 @@ func (s *Store) summarize(f Filter, bucket time.Duration, buckets int, detail De
 	}
 	sum.Models, sum.Providers, sum.Accounts, sum.Keys, sum.Devices = out[0], out[1], out[2], out[3], out[4]
 	sum.Split, sum.Flows, sum.Clock = state.detail.split(out, sum.Series), state.detail.flowList(), state.detail.clockList()
+	if detail.Clock {
+		sum.ClockBasis = ClockBasis
+	}
 	return Snapshot{Summary: sum, Through: through}, true
 }
 

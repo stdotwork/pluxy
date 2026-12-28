@@ -53,12 +53,18 @@ func (c *Core) approveDevice(w http.ResponseWriter, r *http.Request) {
 
 type deviceChange struct {
 	deviceLimit
-	Name *string `json:"name"`
+	Name           *string         `json:"name"`
+	AccessRevision json.RawMessage `json:"access_revision"`
 }
 
 func (c *Core) changeDevice(w http.ResponseWriter, r *http.Request) {
 	var req deviceChange
 	if !respond.ReadStrict(w, r, &req) {
+		return
+	}
+	var revision string
+	if len(req.AccessRevision) != 0 && (len(req.LimitedTo) == 0 || json.Unmarshal(req.AccessRevision, &revision) != nil || revision == "") {
+		respond.Error(w, http.StatusBadRequest, "invalid_request", "send an access_revision from /devices with limited_to")
 		return
 	}
 	if req.Name != nil {
@@ -78,7 +84,7 @@ func (c *Core) changeDevice(w http.ResponseWriter, r *http.Request) {
 		respond.Error(w, http.StatusBadRequest, "invalid_request", err.Error())
 		return
 	}
-	d, err := c.home.Limit(r.PathValue("id"), accounts)
+	d, err := c.home.LimitAt(r.PathValue("id"), accounts, revision)
 	if writeLinkError(w, err, "device") {
 		return
 	}
