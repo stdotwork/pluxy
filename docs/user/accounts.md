@@ -218,6 +218,16 @@ On a device, select the home named on the account to check the connection.
 
 Choose **Turn off** on the row or open **⋯** for more actions, including **Test it**, **Use first**,
 **Rename** and **Remove**. You can undo turning off, putting first and renaming an account.
+
+The “no other account from home” warning tells you how many linked computers would lose their
+last shared account if you turned off or removed the selected accounts. They can still use any
+local accounts. [A computer that can’t reach home](devices.md#while-your-home-is-offline) may keep
+using a saved sign-in until it reconnects, the sign-in expires or the provider refuses it.
+
+If a pause has changed since you saw it, newer cores can refuse **Turn on** or skip that account
+during **Undo** in the **Accounts** list. Check the current pause and choose **Turn on** only if
+you still want to end it. Older cores may let you end a newer pause by mistake.
+
 **Test all** tests every available account and shows each result on its row. When a search or
 filter hides accounts, **Test shown** tests only the ones you see. Providers may charge for test
 requests. The order accounts are used in, and what
