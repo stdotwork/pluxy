@@ -300,3 +300,49 @@ func TestRemoveKeepsAUnitFolderThatHoldsOtherFiles(t *testing.T) {
 		t.Errorf("remove took a file that is not pluxy's: %v", err)
 	}
 }
+
+func TestRemoveKeepsLinkedUnitFolders(t *testing.T) {
+	for _, level := range []string{"user", "systemd", "moved"} {
+		t.Run(level, func(t *testing.T) {
+			f := servicetest.New(t.TempDir())
+			link, dir := f.UnitDir, t.TempDir()
+			if level == "systemd" {
+				link = filepath.Dir(link)
+			}
+			if err := os.MkdirAll(filepath.Dir(link), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(dir, link); err != nil {
+				t.Fatal(err)
+			}
+			sd := f.Systemd()
+			if _, err := sd.Install(t.Context(), service.Unit{Program: "/p", Config: "/c.json"}); err != nil {
+				t.Fatal(err)
+			}
+			other := "other.service"
+			if level == "moved" {
+				other, dir = service.Name, t.TempDir()
+				sd.Run = func(ctx context.Context, name string, args ...string) ([]byte, error) {
+					if name == "systemctl" && args[1] == "disable" {
+						if err := os.Remove(link); err != nil {
+							t.Fatal(err)
+						}
+						if err := os.Symlink(dir, link); err != nil {
+							t.Fatal(err)
+						}
+					}
+					return f.Run(ctx, name, args...)
+				}
+			}
+			if err := os.WriteFile(filepath.Join(dir, other), []byte("other"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := sd.Remove(t.Context(), "/c.json"); err != nil {
+				t.Fatal(err)
+			}
+			if b, err := os.ReadFile(filepath.Join(link, other)); err != nil || string(b) != "other" {
+				t.Fatalf("other unit via link: %q, %v", b, err)
+			}
+		})
+	}
+}

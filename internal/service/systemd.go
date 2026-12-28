@@ -13,6 +13,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/stdotwork/pluxy/internal/private"
@@ -353,6 +354,14 @@ func (s *Systemd) disable(ctx context.Context, config string, stop bool) (Remove
 	if found && config != "" && have.Config != config {
 		return Removed{}, &OtherConfigError{Config: have.Config}
 	}
+	var dir *os.Root
+	if found {
+		dir, err = os.OpenRoot(s.UnitDir)
+		if err != nil {
+			return Removed{}, err
+		}
+		defer dir.Close()
+	}
 	st, err := s.State(ctx)
 	if err != nil {
 		return Removed{}, err
@@ -364,7 +373,7 @@ func (s *Systemd) disable(ctx context.Context, config string, stop bool) (Remove
 		}
 		return res, nil
 	}
-	if st.Loaded() {
+	if st.Loaded() || st.Running() {
 		if err := s.checkFragment(st); err != nil {
 			return res, err
 		}
@@ -376,7 +385,7 @@ func (s *Systemd) disable(ctx context.Context, config string, stop bool) (Remove
 			return res, err
 		}
 	}
-	if err := os.Remove(s.UnitPath()); err != nil && !errors.Is(err, fs.ErrNotExist) {
+	if err := dir.Remove(Name); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return res, err
 	}
 	s.removeEmptyUnitDirs()
@@ -395,11 +404,11 @@ func (s *Systemd) disable(ctx context.Context, config string, stop bool) (Remove
 }
 
 func (s *Systemd) removeEmptyUnitDirs() {
-	if os.Remove(s.UnitDir) != nil {
+	if syscall.Rmdir(s.UnitDir) != nil {
 		return
 	}
 	if parent := filepath.Dir(s.UnitDir); filepath.Base(parent) == "systemd" {
-		_ = os.Remove(parent)
+		_ = syscall.Rmdir(parent)
 	}
 }
 
