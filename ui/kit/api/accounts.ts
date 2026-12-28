@@ -24,6 +24,7 @@ export interface Account {
   label?: string;
   tags?: string[];
   version?: number;
+  sign_in?: string;
   expires_at?: number;
   serves_until?: string;
   moving?: { home: string; since: string };
@@ -49,6 +50,7 @@ export interface Account {
   model_alias?: AccountModelAlias[];
   endpoint?: string;
   settings?: Record<string, unknown>;
+  settings_revision?: string;
   settings_inexact?: boolean;
   edit_in_file?: string;
   check?: { state: string; detail?: string; error?: AccountError; at?: string };
@@ -116,6 +118,7 @@ export interface AccountModelAlias {
 }
 
 export interface AccountChange {
+  settings_revision?: string;
   add_tag?: string;
   remove_tag?: string;
   disabled?: boolean;
@@ -182,6 +185,7 @@ export interface AuthImport {
 export const accountsApi = (host: Host) => ({
   accounts: (signal?: AbortSignal) =>
     host.call<{ accounts: Account[] }>("GET", "/accounts", undefined, signal && { signal }),
+  account: (id: string) => host.call<{ account: Account }>("GET", `/accounts/${one(id)}`),
   changeAccountRouting: (id: string, change: { priority?: number; weight?: number | null }) =>
     host.call<{ account: Account }>("PATCH", `/accounts/${one(id)}`, change),
   setDisabled: (id: string, disabled: boolean, until?: Date | string) =>

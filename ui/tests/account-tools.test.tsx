@@ -661,6 +661,41 @@ for (const latest of [account({ priority: 7 }), account({ extension: "pluxy/code
   });
 }
 
+test("a new settings revision on a poll needs review before carrying an edit forward", async () => {
+  const page = await editAcrossPoll(
+    account({ settings_revision: "first", spend_paid_usage: true }),
+    account({ settings_revision: "second", prefix: "work" }),
+    editPriority,
+  );
+  await submitSettings(page.root);
+  expect(page.changes()).toHaveLength(0);
+  await click(button(page.root, "Review draft"));
+  expect(editField(page.root, "Prefix").value).toBe("work");
+  expect(editField(page.root, "Priority").value).toBe("5");
+  expect(editField(page.root, "Use paid extra usage").checked).toBe(false);
+  expect(page.changes()).toHaveLength(0);
+  await submitSettings(page.root);
+  expect(page.changes()).toEqual([
+    { method: "PATCH", path: "/accounts/acc-1", body: { priority: 5, settings_revision: "second" } },
+  ]);
+});
+
+test("a draft cannot follow an account to a different sign-in, provider or home", async () => {
+  const start = account({ settings_revision: "first", sign_in: "original" });
+  for (const replacement of [
+    { sign_in: "different" },
+    { extension: "pluxy/codex" },
+    { moving: { home: "other", since: "2026-12-26T00:00:00Z" } },
+  ]) {
+    const latest = { ...start, settings_revision: "second", ...replacement };
+    const page = await editAcrossPoll(start, latest, editPriority);
+    await submitSettings(page.root);
+    expect(page.changes()).toHaveLength(0);
+    expect(editField(page.root, "Priority").value).toBe("5");
+    expect(page.text()).toContain("Close and reopen");
+  }
+});
+
 test("resetLabel formats weekday and clock with relative countdown, date beyond a week, and passed resets", () => {
   const now = new Date(2026, 10, 27, 12, 0, 0).getTime();
   const soon = resetLabel(

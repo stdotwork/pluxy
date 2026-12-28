@@ -287,6 +287,8 @@ export function exactNumbers(text: string): boolean {
   return true;
 }
 
+const differs = (x: unknown, y: unknown) => JSON.stringify(x ?? null) !== JSON.stringify(y ?? null);
+
 export function accountChange(
   a: Account,
   d: SettingsDraft,
@@ -295,7 +297,6 @@ export function accountChange(
   | { change: AccountChange; invalid?: undefined }
   | { invalid: InvalidField; about?: Record<string, string> } {
   const change: AccountChange = {};
-  const differs = (x: unknown, y: unknown) => JSON.stringify(x ?? null) !== JSON.stringify(y ?? null);
 
   const prefix = d.prefix.trim() || null;
   if (differs(prefix, a.prefix)) change.prefix = prefix;
@@ -359,21 +360,28 @@ export function accountChange(
     if (key === "") return { invalid: "apiKey" };
     change.api_key = key;
   }
-  if (latest !== a && conflicts(a, latest, change)) return { invalid: "conflict" };
+  if (!sameEditableAccount(a, latest) || (latest !== a && conflicts(a, latest, change)))
+    return { invalid: "conflict" };
+  if (a.settings_revision && Object.keys(change).length) change.settings_revision = a.settings_revision;
   return { change };
 }
 
+export function sameEditableAccount(opened: Account, latest: Account): boolean {
+  return (
+    opened.id === latest.id &&
+    opened.public_id === latest.public_id &&
+    opened.sign_in === latest.sign_in &&
+    opened.created_at === latest.created_at &&
+    opened.source === latest.source &&
+    opened.extension === latest.extension &&
+    opened.kind === latest.kind &&
+    !latest.edit_in_file &&
+    !latest.moving &&
+    latest.source !== "home"
+  );
+}
+
 function conflicts(opened: Account, latest: Account, change: AccountChange): boolean {
-  if (
-    opened.id !== latest.id ||
-    opened.public_id !== latest.public_id ||
-    opened.created_at !== latest.created_at ||
-    opened.source !== latest.source ||
-    opened.extension !== latest.extension ||
-    opened.kind !== latest.kind ||
-    latest.edit_in_file
-  )
-    return true;
   if (change.settings !== undefined && latest.settings_inexact) return true;
   if (
     change.api_key !== undefined &&
@@ -383,4 +391,47 @@ function conflicts(opened: Account, latest: Account, change: AccountChange): boo
   const before = new Map<string, unknown>(Object.entries(opened));
   const now = new Map<string, unknown>(Object.entries(latest));
   return Object.keys(change).some((key) => JSON.stringify(before.get(key)) !== JSON.stringify(now.get(key)));
+}
+
+export type ReviewField = Exclude<keyof SettingsDraft, "apiKey" | "retryCount" | "spendPaidUsage">;
+export type Decisions = Partial<Record<ReviewField, "saved" | "mine">>;
+
+export function reviewDraft(
+  opened: Account,
+  latest: Account,
+  draft: SettingsDraft,
+  change: AccountChange,
+  decisions: Decisions,
+) {
+  const next = draftOf(latest);
+  const changed: ReviewField[] = [];
+  const both: ReviewField[] = [];
+  const merge = <K extends ReviewField>(key: K, field: keyof Account & keyof AccountChange) => {
+    const edited = change[field] !== undefined;
+    if (differs(opened[field], latest[field])) {
+      if (!edited || !differs(change[field], latest[field])) {
+        changed.push(key);
+        return;
+      }
+      both.push(key);
+      if (decisions[key] !== "mine") return;
+    }
+    if (edited) {
+      next[key] = draft[key];
+      if (key === "retry") next.retryCount = draft.retryCount;
+    }
+  };
+  merge("prefix", "prefix");
+  merge("proxyUrl", "proxy_url");
+  merge("priority", "priority");
+  merge("weight", "weight");
+  merge("disableCooling", "disable_cooling");
+  merge("maxConcurrency", "max_concurrency");
+  merge("retry", "request_retry");
+  merge("models", "models");
+  merge("excluded", "excluded_models");
+  merge("headers", "headers");
+  merge("aliases", "model_alias");
+  merge("settings", "settings");
+  return { next, changed, both };
 }
