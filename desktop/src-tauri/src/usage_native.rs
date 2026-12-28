@@ -697,216 +697,122 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         session_source(app, main, &expect, &expect["pi"], &hub, &program),
     )?;
 
-    let opencode = expect["opencode"]["id"]
-        .as_str()
-        .unwrap_or_default()
-        .to_string();
-    let canaries: Vec<String> = expect["opencode"]["canaries"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|c| c.as_str().map(String::from))
-        .collect();
-    let files = &expect["opencode"]["files"];
-    let path = |k: &str| PathBuf::from(files[k].as_str().unwrap_or_default());
-    let untouched = |want: &str, what: &str| -> Result<(), String> {
-        let db = std::fs::read(path("db")).map_err(|e| e.to_string())?;
-        let copy = std::fs::read(path(want)).map_err(|e| e.to_string())?;
-        require(db == copy, format!("{what}: the OpenCode database changed"))?;
-        let mut names: Vec<String> = std::fs::read_dir(path("folder"))
-            .map_err(|e| e.to_string())?
-            .filter_map(|e| e.ok().and_then(|e| e.file_name().into_string().ok()))
+    for (source, name, model) in [
+        ("opencode", "OpenCode", "gpt-5.5-mini"),
+        ("hermes", "Hermes", "gemini-3-flash"),
+    ] {
+        let (parser_name, folder) = if source == "opencode" {
+            (name, "the OpenCode database's folder")
+        } else {
+            ("Hermes Agent", "Hermes's home")
+        };
+        let spec = &expect[source];
+        let id = spec["id"].as_str().unwrap_or_default();
+        let canaries: Vec<String> = spec["canaries"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|c| c.as_str().map(String::from))
             .collect();
-        names.sort();
-        require(
-            json!(names) == files["entries"],
-            format!("{what}: the OpenCode database's folder holds {names:?}"),
-        )
-    };
-    let mut page = Page::open(app, main, &hub)?;
-    step(
-        "opencode",
-        (|| {
-            install(
-                main,
-                "curated",
-                &opencode,
-                expect["versions"][&opencode].as_str().unwrap_or_default(),
-            )?;
+        let files = &spec["files"];
+        let path = |k: &str| PathBuf::from(files[k].as_str().unwrap_or_default());
+        let untouched = |want: &str, what: &str| -> Result<(), String> {
+            let db = std::fs::read(path("db")).map_err(|e| e.to_string())?;
+            let copy = std::fs::read(path(want)).map_err(|e| e.to_string())?;
+            require(db == copy, format!("{what}: the {name} database changed"))?;
+            let mut names: Vec<String> = std::fs::read_dir(path("folder"))
+                .map_err(|e| e.to_string())?
+                .filter_map(|e| e.ok().and_then(|e| e.file_name().into_string().ok()))
+                .collect();
+            names.sort();
             require(
-                program(&opencode).is_file(),
-                format!("{} is not installed", program(&opencode).display()),
-            )?;
-            enable(app, main, &opencode)?;
-            let mut seen = String::new();
-            let mut check = |page: &mut Page, sync: &str, cases: &str| -> Result<(), String> {
-                let s = synced(page, &hub, true)?;
-                require(
-                    counts(&s, &opencode) == expect["opencode"]["syncs"][sync],
-                    format!("the {sync} sync of the OpenCode source: {s}"),
+                json!(names) == files["entries"],
+                format!("{what}: {folder} holds {names:?}"),
+            )
+        };
+        let mut page = Page::open(app, main, &hub)?;
+        step(
+            source,
+            (|| {
+                install(
+                    main,
+                    "curated",
+                    id,
+                    expect["versions"][id].as_str().unwrap_or_default(),
                 )?;
-                for other in [&codex, &claude] {
-                    let name = if *other == codex { "codex" } else { "claude" };
+                require(
+                    program(id).is_file(),
+                    format!("{} is not installed", program(id).display()),
+                )?;
+                enable(app, main, id)?;
+                let mut seen = String::new();
+                let mut check = |page: &mut Page, sync: &str, cases: &str| -> Result<(), String> {
+                    let s = synced(page, &hub, true)?;
                     require(
-                        counts(&s, other) == expect["opencode"]["syncs"][name],
-                        format!("the {sync} sync of the {name} source beside OpenCode: {s}"),
+                        counts(&s, id) == spec["syncs"][sync],
+                        format!("the {sync} sync of the {parser_name} source: {s}"),
                     )?;
-                }
-                for case in expect["opencode"]["reports"][cases]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                {
-                    let got = unasked(page, &hub, "report", case["input"].clone())?;
-                    seen.push_str(&got.to_string());
-                    let what = format!("opencode {sync} ({})", case["name"]);
-                    matches(&got, &case["output"], &what)?;
-                }
-                Ok(())
-            };
-            check(&mut page, "first", "first")?;
-            untouched("before", "after the first sync")?;
-            check(&mut page, "repeat", "first")?;
-            untouched("before", "after the repeated sync")?;
-            std::fs::copy(path("after"), path("db")).map_err(|e| e.to_string())?;
-            check(&mut page, "after", "after")?;
-            untouched("after", "after the third sync")?;
-            no_canary(&canaries, &seen, "a report")?;
-            let data = app
-                .path()
-                .app_data_dir()
-                .map_err(|e| e.to_string())?
-                .join("tools")
-                .join(&hub);
-            let stored = folder_text(&data)?;
-            require(
-                stored.contains("gpt-5.5-mini") && seen.contains("gpt-5.5-mini"),
-                "the store and the reports should hold the OpenCode models: the canary search reads nothing",
-            )?;
-            no_canary(&canaries, &stored, "the hub's store")?;
-            wait_for("the OpenCode parser to stop when idle", || {
-                processes(&program(&opencode)).is_empty().then_some(())
-            })?;
-            ok(
-                main,
-                "device_enable",
-                json!({"id": opencode, "enabled": false}),
-            )?;
-            let s = synced(&mut page, &hub, true)?;
-            require(
-                counts(&s, &opencode).is_null(),
-                format!("a sync with the OpenCode parser disabled schedules it: {s}"),
-            )?;
-            require(
-                processes(&program(&opencode)).is_empty(),
-                "a disabled OpenCode parser was started",
-            )?;
-            untouched("after", "after the sync with the parser disabled")
-        })(),
-    )?;
-    page.close(main)?;
-
-    let hermes = expect["hermes"]["id"]
-        .as_str()
-        .unwrap_or_default()
-        .to_string();
-    let canaries: Vec<String> = expect["hermes"]["canaries"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|c| c.as_str().map(String::from))
-        .collect();
-    let files = &expect["hermes"]["files"];
-    let path = |k: &str| PathBuf::from(files[k].as_str().unwrap_or_default());
-    let untouched = |want: &str, what: &str| -> Result<(), String> {
-        let db = std::fs::read(path("db")).map_err(|e| e.to_string())?;
-        let copy = std::fs::read(path(want)).map_err(|e| e.to_string())?;
-        require(db == copy, format!("{what}: the Hermes database changed"))?;
-        let mut names: Vec<String> = std::fs::read_dir(path("folder"))
-            .map_err(|e| e.to_string())?
-            .filter_map(|e| e.ok().and_then(|e| e.file_name().into_string().ok()))
-            .collect();
-        names.sort();
-        require(
-            json!(names) == files["entries"],
-            format!("{what}: Hermes's home holds {names:?}"),
-        )
-    };
-    let mut page = Page::open(app, main, &hub)?;
-    step(
-        "hermes",
-        (|| {
-            install(
-                main,
-                "curated",
-                &hermes,
-                expect["versions"][&hermes].as_str().unwrap_or_default(),
-            )?;
-            require(
-                program(&hermes).is_file(),
-                format!("{} is not installed", program(&hermes).display()),
-            )?;
-            enable(app, main, &hermes)?;
-            let mut seen = String::new();
-            let mut check = |page: &mut Page, sync: &str, cases: &str| -> Result<(), String> {
-                let s = synced(page, &hub, true)?;
+                    if source == "opencode" {
+                        for other in [&codex, &claude] {
+                            let peer_name = if *other == codex { "codex" } else { "claude" };
+                            require(
+                                counts(&s, other) == spec["syncs"][peer_name],
+                                format!(
+                                    "the {sync} sync of the {peer_name} source beside OpenCode: {s}"
+                                ),
+                            )?;
+                        }
+                    }
+                    for case in spec["reports"][cases].as_array().into_iter().flatten() {
+                        let got = unasked(page, &hub, "report", case["input"].clone())?;
+                        seen.push_str(&got.to_string());
+                        let what = format!("{source} {sync} ({})", case["name"]);
+                        matches(&got, &case["output"], &what)?;
+                    }
+                    Ok(())
+                };
+                check(&mut page, "first", "first")?;
+                untouched("before", "after the first sync")?;
+                check(&mut page, "repeat", "first")?;
+                untouched("before", "after the repeated sync")?;
+                std::fs::copy(path("after"), path("db")).map_err(|e| e.to_string())?;
+                check(&mut page, "after", "after")?;
+                untouched("after", "after the third sync")?;
+                no_canary(&canaries, &seen, "a report")?;
+                let data = app
+                    .path()
+                    .app_data_dir()
+                    .map_err(|e| e.to_string())?
+                    .join("tools")
+                    .join(&hub);
+                let stored = folder_text(&data)?;
                 require(
-                    counts(&s, &hermes) == expect["hermes"]["syncs"][sync],
-                    format!("the {sync} sync of the Hermes Agent source: {s}"),
+                    stored.contains(model) && seen.contains(model),
+                    format!(
+                        "the store and the reports should hold the {name} models: \
+                         the canary search reads nothing"
+                    ),
                 )?;
-                for case in expect["hermes"]["reports"][cases]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                {
-                    let got = unasked(page, &hub, "report", case["input"].clone())?;
-                    seen.push_str(&got.to_string());
-                    let what = format!("hermes {sync} ({})", case["name"]);
-                    matches(&got, &case["output"], &what)?;
-                }
-                Ok(())
-            };
-            check(&mut page, "first", "first")?;
-            untouched("before", "after the first sync")?;
-            check(&mut page, "repeat", "first")?;
-            untouched("before", "after the repeated sync")?;
-            std::fs::copy(path("after"), path("db")).map_err(|e| e.to_string())?;
-            check(&mut page, "after", "after")?;
-            untouched("after", "after the third sync")?;
-            no_canary(&canaries, &seen, "a report")?;
-            let data = app
-                .path()
-                .app_data_dir()
-                .map_err(|e| e.to_string())?
-                .join("tools")
-                .join(&hub);
-            let stored = folder_text(&data)?;
-            require(
-                stored.contains("gemini-3-flash") && seen.contains("gemini-3-flash"),
-                "the store and the reports should hold the Hermes models: the canary search reads nothing",
-            )?;
-            no_canary(&canaries, &stored, "the hub's store")?;
-            wait_for("the Hermes Agent parser to stop when idle", || {
-                processes(&program(&hermes)).is_empty().then_some(())
-            })?;
-            ok(
-                main,
-                "device_enable",
-                json!({"id": hermes, "enabled": false}),
-            )?;
-            let s = synced(&mut page, &hub, true)?;
-            require(
-                counts(&s, &hermes).is_null(),
-                format!("a sync with the Hermes Agent parser disabled schedules it: {s}"),
-            )?;
-            require(
-                processes(&program(&hermes)).is_empty(),
-                "a disabled Hermes Agent parser was started",
-            )?;
-            untouched("after", "after the sync with the parser disabled")
-        })(),
-    )?;
-    page.close(main)?;
+                no_canary(&canaries, &stored, "the hub's store")?;
+                wait_for(
+                    &format!("the {parser_name} parser to stop when idle"),
+                    || processes(&program(id)).is_empty().then_some(()),
+                )?;
+                ok(main, "device_enable", json!({"id": id, "enabled": false}))?;
+                let s = synced(&mut page, &hub, true)?;
+                require(
+                    counts(&s, id).is_null(),
+                    format!("a sync with the {parser_name} parser disabled schedules it: {s}"),
+                )?;
+                require(
+                    processes(&program(id)).is_empty(),
+                    format!("a disabled {parser_name} parser was started"),
+                )?;
+                untouched("after", "after the sync with the parser disabled")
+            })(),
+        )?;
+        page.close(main)?;
+    }
 
     step(
         "page",
