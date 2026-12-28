@@ -201,6 +201,9 @@ test("weight shows only under Spread by weight, saves on Enter once, and Escape 
   await arrow(page, "route-edit", "down").click();
   await expect.poll(async () => (await account("route-edit"))?.weight).toBe(4);
   await expect.poll(async () => (await account("route-edit"))?.priority).toBeLessThan(600);
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect.poll(() => priority("route-edit")).toBe(600);
+  expect((await account("route-edit"))?.weight).toBe(4);
   await weightButton(page, "route-edit").click();
   await weightInput(page, "route-edit").fill("");
   await weightInput(page, "route-edit").press("Enter");
@@ -852,4 +855,56 @@ test.describe("in a pool with accounts out", () => {
     await expect(answer(page)).toHaveText("Old laptop can't take this request right now.");
     await expect(row(page, "codex-old")).toContainText("Needs you to sign in again");
   });
+});
+
+test("a conflicting weight edit cannot overwrite another page's saved weight", async ({ page }) => {
+  const id = "route-weight";
+  const path = `/accounts/${id}`;
+  await core.mgmt("PATCH", "/settings", { routing: { strategy: "weighted" } });
+  await openOrder(page);
+  await weightButton(page, id).click();
+  const input = weightInput(page, id);
+  await input.fill("7");
+  expect((await core.mgmt("PATCH", path, { weight: 13 })).status).toBe(200);
+  const sent = page.waitForResponse((r) => r.url().endsWith(path) && r.request().method() === "PATCH");
+  await input.press("Enter");
+  expect((await sent).status()).toBe(409);
+  await expect(weightButton(page, id)).toHaveText("Weight 13");
+  expect((await account(id))?.weight).toBe(13);
+  await core.mgmt("PATCH", path, { weight: null });
+});
+
+test("a partial move can undo its saved priorities without touching the conflicting account", async ({
+  page,
+}) => {
+  const group = ["route-edit", "route-weight", "route-focus"];
+  const previous = await Promise.all(group.map(priority));
+  const set = async (id: string, value: number) =>
+    expect((await core.mgmt("PATCH", `/accounts/${id}`, { priority: value })).status).toBe(200);
+  for (const id of group) await set(id, 950);
+  await core.mgmt("PATCH", "/settings", { routing: { strategy: "fill-first" } });
+  await openOrder(page);
+  const rows = await picture(page)
+    .locator('[data-part="route-step"]')
+    .evaluateAll((items) => items.map((row) => row.getAttribute("data-account")));
+  const [first, , third] = rows.filter((id): id is string => !!id && group.includes(id));
+  if (!first || !third) throw new Error("missing group");
+  const path = `/accounts/${third}`;
+  await page.route(
+    `**/v0/management${path}`,
+    async (route) => {
+      if (route.request().method() === "PATCH") await set(third, 990);
+      await route.continue();
+    },
+    { times: 1 },
+  );
+  const reply = page.waitForResponse((r) => r.url().endsWith(path) && r.request().method() === "PATCH");
+  await arrow(page, third, "up").click();
+  expect((await reply).status()).toBe(409);
+  expect(await priority(first)).toBe(952);
+  const partial = page.getByRole("status").filter({ hasText: "Only part of the order changed" });
+  await partial.getByRole("button", { name: "Undo" }).click();
+  await expect.poll(() => priority(first)).toBe(950);
+  expect(await priority(third)).toBe(990);
+  for (const [i, id] of group.entries()) await set(id, previous[i] ?? 0);
 });

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { type Account, problem, runningExtensions } from "../api";
+import { type Account, type AccountChange, problem, runningExtensions } from "../api";
 import type { Reply } from "../host";
 import { splitHash } from "../nav";
 import {
@@ -47,6 +47,7 @@ const t = strings("routing", {
   moved: "Moved {name}",
   undone: "The order is back as it was",
   notMoved: "Could not change the order",
+  partial: "Only part of the order changed",
   notRuled: "Could not change who may use it",
   ruled: "{name}: {who}",
   everyTool: "every tool may use it",
@@ -192,8 +193,9 @@ export function RoutingPage() {
   const plan = result?.plan;
 
   const identities = list.flatMap(accountIdentities);
-  const failed = (title: string, why: string) =>
+  const failed = (title: string, why: string) => {
     toasts?.show({ kind: "note", tone: "bad", title, body: p.text(why, identities) });
+  };
   const queue = useRef<Promise<unknown>>(Promise.resolve());
   const saved = <T,>(work: () => Promise<T>): Promise<T> => {
     setSaving((n) => n + 1);
@@ -204,64 +206,71 @@ export function RoutingPage() {
     queue.current = done.catch(() => {});
     return done;
   };
-  const setPriorities = (changes: readonly Placing[]) =>
+  type Move = { account: Account; priority: number };
+  const afterMove = useRef(new WeakMap<Account, Move>());
+  const update = async (account: Account, change: AccountChange, fail: (why: string) => void) => {
+    const reply = await api.setAccount(account.id, {
+      ...change,
+      settings_revision: account.settings_revision,
+    });
+    if (reply.status === 401) {
+      unauthorized();
+      return;
+    }
+    const why = problem(reply);
+    if (why !== undefined) {
+      fail(why);
+      return;
+    }
+    return reply.body?.account ?? account;
+  };
+  const setPriorities = (changes: Move[], moved?: string): Promise<void> =>
     saved(async () => {
-      for (const { id, priority } of changes) {
-        const reply = await api.changeAccountRouting(id, { priority });
-        if (reply.status === 401) {
-          unauthorized();
-          return false;
+      const restore: Move[] = [];
+      let reason: string | undefined;
+      for (const { account, priority } of changes) {
+        const updated = await update(account, { priority }, (why) => {
+          reason = why;
+        });
+        if (!updated) {
+          if (!reason) return;
+          if (!restore.length || !moved) return failed(t(restore.length ? "partial" : "notMoved"), reason);
+          break;
         }
-        const why = problem(reply);
-        if (why !== undefined) {
-          failed(t("notMoved"), why);
-          return false;
-        }
+        const back = { account: updated, priority: account.priority ?? 0 };
+        afterMove.current.set(account, back);
+        restore.push(back);
       }
-      return true;
+      if (!moved) {
+        toasts?.show({ kind: "note", tone: "good", title: t("undone") });
+        return;
+      }
+      toasts?.show({
+        kind: "undo",
+        about: "order",
+        stays: UNDO_TURN_MS,
+        title: reason ? t("partial") : t("moved", { name: naming.byId(moved) }),
+        body: p.text(reason, identities),
+        undo: () => void setPriorities(restore),
+      });
     });
   const place = async (changes: Placing[], moved: string) => {
-    const before = changes.map(({ id }) => ({
-      id,
-      priority: list.find((a) => a.id === id)?.priority ?? 0,
-    }));
-    if (!(await setPriorities(changes))) return;
-    toasts?.show({
-      kind: "undo",
-      about: "order",
-      stays: UNDO_TURN_MS,
-      title: t("moved", { name: naming.byId(moved) }),
-      undo: () =>
-        void setPriorities(before).then(
-          (done) => done && toasts.show({ kind: "note", tone: "good", title: t("undone") }),
-        ),
-    });
+    const writes: Move[] = [];
+    for (const { id, priority } of changes) {
+      const account = lines.get(id)?.account;
+      if (!account) return;
+      writes.push({ account, priority });
+    }
+    await setPriorities(writes, moved);
   };
-  const setWeight = (id: string, weight: number | null) =>
+  const setWeight = (account: Account, weight: number | null) =>
     saved(async () => {
-      const reply = await api.changeAccountRouting(id, { weight });
-      if (reply.status === 401) {
-        unauthorized();
-        return false;
-      }
-      const why = problem(reply);
-      if (why !== undefined) failed(t("notMoved"), why);
-      return why === undefined;
+      const move = afterMove.current.get(account);
+      const updated = await update(move?.account ?? account, { weight }, (why) => failed(t("notMoved"), why));
+      if (move && updated) move.account = updated;
     });
   const setRule = (account: Account, rule: UseRule) =>
-    saved(async () => {
-      const reply = await api.setAccount(account.id, {
-        ...changeOf(rule),
-        settings_revision: account.settings_revision,
-      });
-      if (reply.status === 401) {
-        unauthorized();
-        return undefined;
-      }
-      const why = problem(reply);
-      if (why !== undefined) failed(t("notRuled"), why);
-      return why === undefined ? (reply.body?.account ?? account) : undefined;
-    });
+    saved(() => update(account, changeOf(rule), (why) => failed(t("notRuled"), why)));
   const rule = async (id: string, next: UseRule) => {
     const account = list.find((a) => a.id === id);
     if (!account) return;

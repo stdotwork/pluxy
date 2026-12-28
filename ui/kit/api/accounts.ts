@@ -187,8 +187,6 @@ export const accountsApi = (host: Host) => ({
   accounts: (signal?: AbortSignal) =>
     host.call<{ accounts: Account[] }>("GET", "/accounts", undefined, signal && { signal }),
   account: (id: string) => host.call<{ account: Account }>("GET", `/accounts/${one(id)}`),
-  changeAccountRouting: (id: string, change: { priority?: number; weight?: number | null }) =>
-    host.call<{ account: Account }>("PATCH", `/accounts/${one(id)}`, change),
   setDisabled: (id: string, disabled: boolean, until?: Date | string) =>
     host.call<{ account: Account }>("PATCH", `/accounts/${one(id)}`, {
       disabled,

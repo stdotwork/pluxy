@@ -731,26 +731,29 @@ function AccountList({ data }: { data: ReturnType<typeof useAccountPool> }) {
 
   const failedToast = (title: string, why: string, a: Account) =>
     toasts?.show({ kind: "note", tone: "bad", title, body: p.text(why, [...accountIdentities(a), a.id]) });
-  const change = async (a: Account, to: AccountChange): Promise<boolean> => {
-    const r = await api.setAccount(a.id, to).catch(unreachable);
+  const change = async (a: Account, to: AccountChange) => {
+    const r = await api
+      .setAccount(a.id, { ...to, settings_revision: a.settings_revision })
+      .catch(unreachable);
     if (r.status === 401) {
       unauthorized();
-      return false;
+      return undefined;
     }
     const why = problem(r);
     if (why !== undefined) failedToast(t("notDone", { name: naming.of(a) }), why, a);
     await again();
-    return why === undefined;
+    return why === undefined ? (r.body?.account ?? a) : undefined;
   };
   const useFirst = async (a: Account, priority: number) => {
-    if (!(await change(a, { priority }))) return;
+    const updated = await change(a, { priority });
+    if (!updated) return;
     toasts?.show({
       kind: "undo",
       about: `order:${a.id}`,
       stays: UNDO_TURN_MS,
       title: t("usedFirst", { name: naming.of(a), provider: providerName(a.extension) }),
       undo: () =>
-        void change(a, { priority: a.priority ?? null }).then(
+        void change(updated, { priority: a.priority ?? null }).then(
           (done) => done && toasts.show({ kind: "note", tone: "good", title: t("orderBack") }),
         ),
     });
@@ -1209,11 +1212,7 @@ function AccountList({ data }: { data: ReturnType<typeof useAccountPool> }) {
               kind: "undo",
               about: `name:${renaming.id}`,
               title: t("renamed", { name: p.id(label) }),
-              undo: () =>
-                void change(saved, {
-                  label: before.label ?? null,
-                  settings_revision: saved.settings_revision,
-                }),
+              undo: () => void change(saved, { label: before.label ?? null }),
             });
           }}
         />
