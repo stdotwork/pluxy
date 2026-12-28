@@ -75,6 +75,8 @@ const t = strings("deviceGroups", {
   refresh: "Reload group",
   accessChanged: "Access changed for {names}. Review the new choices before saving.",
   review: "Review changes",
+  previewFailed: "Couldn’t refresh the access preview. Your edits are still here.",
+  retry: "Retry preview",
   saved: "Saved {name}.",
   savedHome: "Saved {name} at home.",
   dissolved: "The group is gone. Each computer kept its account and key choices.",
@@ -83,6 +85,7 @@ const t = strings("deviceGroups", {
 interface Props {
   revisions?: Record<string, string>;
   checkAccess?: boolean;
+  retryPreview?: () => void;
   computers: Computer[];
   rows: LentRow[];
   reload: () => void;
@@ -94,7 +97,14 @@ const memberName = (c: Computer) =>
 const memberRevisions = (computers: Computer[]) =>
   new Map(computers.map((c) => [c.id, c.device?.access_revision ?? ""]));
 
-export function DeviceGroups({ computers, rows: offered, revisions, checkAccess, reload }: Props) {
+export function DeviceGroups({
+  computers,
+  rows: offered,
+  revisions,
+  checkAccess,
+  retryPreview,
+  reload,
+}: Props) {
   const { api } = useKit();
   const p = usePrivacy();
   const devices = computers.filter((c) => c.device);
@@ -114,7 +124,7 @@ export function DeviceGroups({ computers, rows: offered, revisions, checkAccess,
   const { run, error, clearError } = useRun(reload);
   const gone = !!edit && !groups.includes(edit);
   const stale = !busy && !!edit && (gone || revisions?.[edit] !== draft?.revision);
-  const locked = busy || stale;
+  const locked = busy || stale || !!retryPreview;
   if (!devices.length && !warnings.length) return null;
   const open = (group: string) => {
     const selected = devices.filter((c) => c.device?.group === group);
@@ -162,7 +172,7 @@ export function DeviceGroups({ computers, rows: offered, revisions, checkAccess,
     choices,
     accounts,
     toolKeys,
-    stale: stale || unavailable || needsReview,
+    stale: stale || unavailable || needsReview || !!retryPreview,
   };
   async function save() {
     if (accessLocked || unavailable) return;
@@ -271,7 +281,8 @@ export function DeviceGroups({ computers, rows: offered, revisions, checkAccess,
                 about={{ all: t("all"), chosen: t("chosen") }}
                 onChange={setAccounts}
               />
-              {accounts === null &&
+              {!retryPreview &&
+                accounts === null &&
                 groupLine(
                   t("available"),
                   rows.flatMap(({ id, lent }) => (lent ? (choices.labels.get(id) ?? []) : [])),
@@ -309,7 +320,9 @@ export function DeviceGroups({ computers, rows: offered, revisions, checkAccess,
           ) : (
             <GroupChanges {...review} keys={[]} />
           )}
-          {stale ? (
+          {retryPreview ? (
+            <Notice tone="warn">{t("previewFailed")}</Notice>
+          ) : stale ? (
             <Notice tone="warn">{t(gone ? "gone" : "changed")}</Notice>
           ) : unavailable ? (
             <Notice tone="warn">{t("unavailable")}</Notice>
@@ -331,8 +344,12 @@ export function DeviceGroups({ computers, rows: offered, revisions, checkAccess,
             >
               {t(members.length ? "save" : "remove")}
             </Button>
-            {stale && edit && !gone && <Button onClick={() => open(edit)}>{t("refresh")}</Button>}
-            {!stale && !unavailable && needsReview && (
+            {retryPreview ? (
+              <Button onClick={retryPreview}>{t("retry")}</Button>
+            ) : (
+              stale && edit && !gone && <Button onClick={() => open(edit)}>{t("refresh")}</Button>
+            )}
+            {!locked && !unavailable && needsReview && (
               <Button
                 onClick={() => {
                   clearError();

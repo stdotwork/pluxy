@@ -425,6 +425,14 @@ export function DevicesPage() {
                     <DeviceGroups
                       revisions={view.devices.group_revisions}
                       checkAccess={view.devices.group_access_revisions}
+                      retryPreview={
+                        state.phase === "failed" || accounts.phase === "failed"
+                          ? () => {
+                              state.reload();
+                              accounts.reload();
+                            }
+                          : undefined
+                      }
                       computers={network.computers}
                       rows={accessRows}
                       reload={state.reload}

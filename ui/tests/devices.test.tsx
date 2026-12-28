@@ -3227,6 +3227,45 @@ test("a pending approval updates the active tool keys of a returning computer", 
   expect(m.text()).not.toContain("Only Build");
 });
 
+test("a failed group preview keeps the draft and requires a fresh account list before saving", async () => {
+  const member = deviceN(1, { group: "North" });
+  const guest = deviceN(2, { limited_to: ["acc-1"] });
+  const accounts = [codexAccount];
+  let status = 200;
+  const w = world({
+    devices: home(member, guest),
+    devicesRead: async () => status,
+    accounts,
+  });
+  const m = await w.mount();
+  await w.click(button(m.root, "North · 1"));
+  await change(ticks(m.root)[1]);
+  const save = () => button(m.root, "Save group");
+  const review = () => parts(m.root, "group-changes")[0]?.textContent;
+  expect(review()).toContain("Joining · box-02");
+  expect(save().disabled).toBeFalsy();
+  accounts.push({ ...codexAccount, id: "key", kind: "api_key", label: "Studio" });
+  w.state.devices = {
+    ...w.state.devices,
+    accounts: [...w.state.devices.accounts, { id: "key", lent: true }],
+  };
+  status = 503;
+  await w.emit("account.changed");
+  await w.emit("devices.changed");
+  expect(save().disabled).toBeTruthy();
+  expect(m.text()).not.toContain("Available now");
+  expect(review()).toBeUndefined();
+  expect(m.text()).toContain("Couldn’t refresh the access preview");
+  await w.click(button(m.root, "Retry preview"));
+  expect(save().disabled).toBeTruthy();
+  status = 200;
+  await w.click(button(m.root, "Retry preview"));
+  expect(m.text()).toContain("Available nowWork Codex, Studio · API key");
+  expect(review()).toContain("Joining · box-02Accounts addedStudio · API key");
+  expect(save().disabled).toBeFalsy();
+  expect(w.calls.filter((c) => c.method === "PUT")).toHaveLength(0);
+});
+
 test("a group with all accounts shows what the home lends without changing future access", async () => {
   const api: Account = { ...codexAccount, id: "key", label: "Studio", kind: "api_key" };
   const group = home({ ...laptop, group: "Work" });
