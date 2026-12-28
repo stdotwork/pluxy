@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -282,6 +283,11 @@ func (m *Method) Share(ctx context.Context, options json.RawMessage) error {
 	if chosen == 0 {
 		return refuse(portTaken(ports))
 	}
+	if had && !old.Adopted && (old.Port != chosen || old.Scheme != scheme) && slices.ContainsFunc(routes, old.ours) {
+		if p := c.change(ctx, offArgs(old.Scheme, old.Port)...); p != nil {
+			return m.pending(old, p)
+		}
+	}
 	if already && had && old.Port == chosen && !old.Off {
 		want.Since = old.Since
 	}
@@ -325,15 +331,6 @@ func (m *Method) Share(ctx context.Context, options json.RawMessage) error {
 	}
 	if !served {
 		return maybeChanged(failed("it took the change, but does not list pluxy among what it serves"))
-	}
-	if had && !old.Adopted && (old.Port != chosen || old.Scheme != scheme) {
-		for _, rt := range onPort(routes, old.Port) {
-			if old.ours(rt) {
-				if p := c.change(ctx, offArgs(old.Scheme, old.Port)...); p != nil {
-					m.logf("tailscale: removing pluxy's earlier route on port %d: %s", old.Port, p.Code)
-				}
-			}
-		}
 	}
 	if err := m.save(want); err != nil {
 		return err
