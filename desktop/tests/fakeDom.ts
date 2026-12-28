@@ -16,7 +16,6 @@ export class DomNode<Doc> {
   value = "";
   private listeners = new Map<string, ((event: Event) => void)[]>();
   private ownText = "";
-  // Preact edits text nodes through .data. Elements must not expose that property.
   declare private data: string;
 
   constructor(document: Doc, tag: string, namespaceURI = "http://www.w3.org/1999/xhtml") {
