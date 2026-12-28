@@ -94,10 +94,11 @@ export function connectionStatus(c: Connection, p: Privacy = privacyMasks(false)
     return { state: "unknown", word: "Waiting for the keyring", where: at, address, href: OPEN };
   if (c.starting) return { state: "unknown", word: "Starting", where: at, address, href: OPEN };
   if (c.other_core) return { state: "down", word: "Different pluxy", where: at, address, href: OPEN };
+  if (c.unreachable) return { state: "down", word: "Not answering", where: at, address, href: OPEN };
   if (c.target && c.signed_in)
     return c.mode === "managed"
       ? { state: "running", word: "Running", where: at, address, href: OPEN }
-      : { state: "unknown", word: "Connected", where: at, address, href: OPEN };
+      : { state: "unknown", word: "Signed in", where: at, address, href: OPEN };
   if (c.target)
     return noAnswer(c.error)
       ? { state: "down", word: "Not answering", where: at, address, href: OPEN }

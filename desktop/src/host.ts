@@ -12,6 +12,8 @@ export interface Connection {
   connection?: string;
   other_core?: boolean;
   signed_in: boolean;
+  // Display only. Signing in survives a temporary loss of contact with core.
+  unreachable?: boolean;
   local_key?: boolean;
   remembered: boolean;
   keyring_pending?: boolean;
@@ -208,7 +210,22 @@ export function appHost(
   changed: (c: Connection) => void,
   refreshed: (c: Connection) => void = () => {},
   current: () => boolean = () => true,
+  unavailable: (down: boolean) => void = () => {},
 ): Host {
+  // A single read can fail while core still answers, as can the event stream.
+  let missedRead = false;
+  let missedStream = false;
+  const contact = (result: "answered" | "read-failed" | "stream-failed") => {
+    if (conn.mode === "managed" || !current()) return;
+    const wasDown = missedRead && missedStream;
+    if (result === "answered") {
+      missedRead = false;
+      missedStream = false;
+    } else if (result === "read-failed") missedRead = true;
+    else missedStream = true;
+    if (wasDown !== (missedRead && missedStream)) unavailable(!wasDown);
+  };
+
   let signed = conn.signed_in;
   const core = conn.connection ?? null;
   const features = new Set<Feature>(["rotateManagementKey", "confirmsKeyReplacement"]);
@@ -232,15 +249,22 @@ export function appHost(
           connectionGet().then(refreshed, () => {});
           return reply;
         }
-        return withLogin(
-          await invoke<Reply<T>>("core_call", {
-            method,
-            path,
-            body: body ?? null,
-            core,
-            ...(options?.ifMatch === undefined ? {} : { ifMatch: options.ifMatch }),
-          }),
-        );
+        const answer = await invoke<Reply<T>>("core_call", {
+          method,
+          path,
+          body: body ?? null,
+          core,
+          ...(options?.ifMatch === undefined ? {} : { ifMatch: options.ifMatch }),
+        });
+        if (answer.status >= 200 && answer.status < 300) contact("answered");
+        else if (
+          method === "GET" &&
+          answer.status === 0 &&
+          !options?.signal?.aborted &&
+          ["io", "dns", "timeout", "tls", "tailscale"].includes(answer.error?.code ?? "")
+        )
+          contact("read-failed");
+        return withLogin(answer);
       } catch (e) {
         return { status: 0, error: { code: "unavailable", message: String(e) } };
       }
@@ -289,7 +313,19 @@ export function appHost(
           }
         : undefined,
     saveFile: (name, text) => invoke<string>("file_save", { name, text }),
-    events: (types, on, ended) => coreEvents(core, types, on, ended),
+    events: (types, on, ended) =>
+      coreEvents(
+        core,
+        types,
+        (event) => {
+          if (event.type === "ready") contact("answered");
+          on(event);
+        },
+        (why) => {
+          if (why === "unreachable") contact("stream-failed");
+          ended(why);
+        },
+      ),
   };
 }
 

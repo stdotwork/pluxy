@@ -147,7 +147,7 @@ test("a refusal keeps the running sign-in's ID that core sent beside its code", 
   Reflect.deleteProperty(globalThis, "window");
 });
 
-function streamWorld(open: () => Promise<unknown> = async () => 7) {
+function streamWorld(open: () => Promise<unknown> = async () => 7, read?: () => unknown) {
   const callbacks = new Map<number, (m: unknown) => void>();
   const calls: { cmd: string; args?: Record<string, unknown> }[] = [];
   let next = 1;
@@ -155,7 +155,7 @@ function streamWorld(open: () => Promise<unknown> = async () => 7) {
     __TAURI_INTERNALS__: {
       invoke: async (cmd: string, args?: Record<string, unknown>) => {
         calls.push({ cmd, args });
-        return cmd === "core_events_open" ? open() : undefined;
+        return cmd === "core_events_open" ? open() : cmd === "core_call" ? read?.() : undefined;
       },
       transformCallback: (callback: (m: unknown) => void) => {
         callbacks.set(next, callback);
@@ -483,4 +483,48 @@ test("a call passes its If-Match to the app and hands back the ETag the app read
     ifMatch: '"old"',
   });
   Reflect.deleteProperty(globalThis, "window");
+});
+
+test("connection loss needs both a failed read and a failed event stream, and an ordinary read clears it", async () => {
+  const io = { status: 0, error: { code: "io", message: "The connection to pluxy failed (I/O)." } };
+  let next: unknown = io;
+  const w = streamWorld(undefined, () => next);
+  const heard: boolean[] = [];
+  let current = true;
+  const host = appHost(
+    connection({ mode: "remote", target: "https://computer.example" }),
+    () => {},
+    () => {},
+    () => current,
+    (down) => heard.push(down),
+  );
+  try {
+    host.events?.(
+      PAGE_EVENTS,
+      () => {},
+      () => {},
+    );
+    await w.settle();
+    await host.call("GET", "/accounts");
+    expect(heard).toEqual([]);
+    next = { status: 200, body: { accounts: [] } };
+    await host.call("GET", "/accounts");
+    w.send({ kind: "ended", why: "unreachable" });
+    next = { status: 503, error: { code: "unreachable", message: "provider did not answer" } };
+    await host.call("GET", "/packages");
+    expect(heard).toEqual([]);
+    next = io;
+    await host.call("GET", "/devices");
+    expect(heard).toEqual([true]);
+    next = { status: 200, body: { accounts: [] } };
+    await host.call("GET", "/accounts");
+    expect(heard).toEqual([true, false]);
+    expect(w.calls.map((c) => c.cmd)).toEqual(["core_events_open", ...Array(5).fill("core_call")]);
+    current = false;
+    next = io;
+    await host.call("GET", "/devices");
+    expect(heard).toEqual([true, false]);
+  } finally {
+    Reflect.deleteProperty(globalThis, "window");
+  }
 });

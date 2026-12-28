@@ -1837,3 +1837,18 @@ test("a start stopped by a damaged settings file or a taken address says so plai
     }
   }
 });
+
+test("a home that stopped answering offers to show the device without signing out", async () => {
+  const home = { ...remote, home: "server", unreachable: true };
+  const back = view({ mode: "local", target: "http://127.0.0.1:8317", signed_in: true });
+  const changed: Connection[] = [];
+  const m = await mount(
+    <ConnectionPage connection={home} onChange={(c) => changed.push(c)} />,
+    settings({ view_device: back }),
+  );
+  expect(m.text()).toContain("Your home is not answering");
+  expect(m.text()).not.toContain("Connected to");
+  await m.click("Show this computer");
+  expect(changed).toEqual([back]);
+  expect(m.commands("sign_out")).toEqual([]);
+});
