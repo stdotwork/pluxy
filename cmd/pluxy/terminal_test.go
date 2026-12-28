@@ -52,6 +52,7 @@ type peopleCore struct {
 	srv      *httptest.Server
 	mu       sync.Mutex
 	accounts []management.Account
+	safeMode bool
 	patched  []string
 }
 
@@ -73,7 +74,7 @@ func (f *peopleCore) serve(w http.ResponseWriter, r *http.Request) {
 	case path == "/accounts":
 		reply(management.AccountsReply{Accounts: f.accounts})
 	case path == "/status":
-		reply(management.Status{Version: "v9"})
+		reply(management.Status{Version: "v9", SafeMode: f.safeMode})
 	case one:
 		at := slices.IndexFunc(f.accounts, func(a management.Account) bool { return a.ID == id })
 		if at < 0 {
@@ -227,6 +228,28 @@ func TestStatusIsForPeopleOnlyOnATerminal(t *testing.T) {
 	}
 	if detailed, _, _ := f.run("status", "--details"); detailed != piped {
 		t.Errorf("status --details differs from status in a pipe:\n%s\n%s", detailed, piped)
+	}
+}
+
+func TestSafeModeNeedsANewLaunch(t *testing.T) {
+	f := newPeopleCore(t, person("work", "Work", "claude"))
+	f.mu.Lock()
+	f.safeMode = true
+	f.mu.Unlock()
+	out, errOut, code := f.run("doctor", "--json")
+	var report struct{ Findings []finding }
+	if err := json.Unmarshal([]byte(out), &report); err != nil || code != exitFailed {
+		t.Fatalf("doctor: exit %d, %v, %s%s", code, err, out, errOut)
+	}
+	if !slices.ContainsFunc(report.Findings, func(f finding) bool {
+		return f.State == findingProblem && strings.Contains(f.Why, "-safe-mode") && f.Fix == ""
+	}) || strings.Contains(out, "can take a request now") {
+		t.Errorf("doctor in safe mode: %s", out)
+	}
+	onTerminal(t, 80)
+	out, errOut, code = f.run("status")
+	if code != exitOK || !strings.Contains(out, "-safe-mode") || strings.Contains(out, "pluxy restart") || !strings.Contains(out, "paused in safe mode") {
+		t.Errorf("status in safe mode: exit %d, %s%s", code, out, errOut)
 	}
 }
 

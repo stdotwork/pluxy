@@ -197,7 +197,7 @@ func (x *invocation) examine() []finding {
 	}
 	ready, on := 0, 0
 	for _, a := range o.accounts {
-		if a.Disabled {
+		if o.status.SafeMode || a.Disabled {
 			continue
 		}
 		on++

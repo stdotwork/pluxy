@@ -116,6 +116,14 @@ func clock(t, now time.Time) string {
 	return t.Format("2 Jan 2006")
 }
 
+func (o *overview) accountState(a management.Account) (tone, string) {
+	t, state := accountState(a, o.at)
+	if o.status.SafeMode && t == good {
+		return warn, "paused in safe mode"
+	}
+	return t, state
+}
+
 func accountState(a management.Account, now time.Time) (tone, string) {
 	back := func(word string) string {
 		if t := a.Health.Until; t != nil && t.After(now) {
@@ -286,7 +294,7 @@ func (o *overview) accountLines(width int, chosen string) []line {
 			provider = a.Extension
 			rows = append(rows, []line{{swatch(slotOf("provider", provider), "● "), {text: providerTitle(provider), tone: strong}}})
 		}
-		t, state := accountState(a, now)
+		t, state := o.accountState(a)
 		mark, name := "  ", span{text: shownName(a)}
 		if a.ID == chosen {
 			mark, name.tone = chosenMark+" ", picked

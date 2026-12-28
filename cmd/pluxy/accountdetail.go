@@ -12,7 +12,7 @@ import (
 
 func (o *overview) accountDetail(a management.Account, width int) []line {
 	now := o.at
-	t, state := accountState(a, now)
+	t, state := o.accountState(a)
 	name := handle(o.handles, a.ID)
 	head := line{swatch(slotOf("provider", a.Extension), "● "), {text: shownName(a), tone: strong}, {text: "  " + providerTitle(a.Extension), tone: quiet}, {text: "  " + state, tone: t}}
 	out := []line{head.cut(width), nil}
