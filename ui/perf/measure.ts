@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
 import { type CDPSession, chromium, type Page } from "@playwright/test";
+import { API, KEY } from "../panel/places";
 
 export interface Target {
   base: string;
@@ -38,10 +39,10 @@ const SLOW_4G = { offline: false, latency: 150, downloadThroughput: 204_800, upl
 const PHONE = { width: 390, height: 844 };
 const PREINSTALLED = "/opt/pw-browsers/chromium";
 
-const LOADING =
-  '[aria-busy="true"], .home-skeleton, .skeleton-card, [data-part="skeleton"], [data-kind="loading"]';
+const UNREADY =
+  '[aria-busy="true"], .home-skeleton, .skeleton-card, [data-part="skeleton"], [data-kind="loading"], [data-kind="failed"]';
 
-const USABLE = '[data-part="home-map"]';
+const USABLE = 'main .home:not([data-stale]) [data-part="home-now"], main .home[data-empty]';
 
 declare global {
   interface Window {
@@ -62,9 +63,9 @@ export async function open(target: Target, slow: boolean, computers = 0) {
   });
   const context = await browser.newContext({ viewport: slow ? PHONE : { width: 1440, height: 900 } });
   await context.addInitScript(
-    ([key, loading, usable]) => {
+    ({ key, value, loading, usable }) => {
       if (window !== window.top) return;
-      localStorage.setItem("pluxy.key", key as string);
+      sessionStorage.setItem(key, value);
       window.perf = { tasks: [], frames: [], watch: false, shell: 0, usable: 0 };
       new PerformanceObserver((list) => {
         for (const e of list.getEntries()) window.perf.tasks.push({ start: e.startTime, ms: e.duration });
@@ -77,7 +78,7 @@ export async function open(target: Target, slow: boolean, computers = 0) {
           window.perf.shell = performance.now();
         if (
           !window.perf.usable &&
-          document.querySelector(usable as string) &&
+          document.querySelector(usable) &&
           !document.querySelector(`main :is(${loading})`)
         )
           window.perf.usable = performance.now();
@@ -85,7 +86,7 @@ export async function open(target: Target, slow: boolean, computers = 0) {
       };
       requestAnimationFrame(frame);
     },
-    [target.key, LOADING, USABLE],
+    { key: KEY, value: target.key, loading: UNREADY, usable: USABLE },
   );
   if (computers > 0)
     await context.route("**/v0/management/devices", (route) => manyComputers(route, computers));
@@ -121,15 +122,16 @@ async function manyComputers(route: Parameters<Parameters<Page["route"]>[1]>[0],
 export const settled = (page: Page, timeout = 60_000) =>
   page.waitForFunction(
     (loading) => {
-      const main = document.querySelector("main") ?? document.querySelector('[data-part="main"]');
+      const main = document.querySelector('main [data-part="content"]');
       return !!main && main.textContent !== "" && !main.querySelector(loading);
     },
-    LOADING,
+    UNREADY,
     { polling: "raf", timeout },
   );
 
 export async function firstLoad(target: Target, computers: number): Promise<Loaded> {
   const { browser, page, cdp } = await open(target, true, computers);
+  await using _browser = browser;
   let bytes = 0;
   let requests = 0;
   cdp.on("Network.loadingFinished", (e) => {
@@ -145,7 +147,6 @@ export async function firstLoad(target: Target, computers: number): Promise<Load
       window.perf.tasks.filter((t) => t.start < until).reduce((sum, t) => sum + Math.max(0, t.ms - 50), 0),
     usable,
   );
-  await browser.close();
   return {
     shell_ms: Math.round(shell),
     usable_ms: Math.round(usable),
@@ -157,6 +158,7 @@ export async function firstLoad(target: Target, computers: number): Promise<Load
 
 export async function switches(target: Target, computers: number, rounds = 2): Promise<Switch[]> {
   const { browser, page } = await open(target, true, computers);
+  await using _browser = browser;
   await page.goto(`${target.base}/panel/`);
   await settled(page);
   await page.waitForTimeout(3000);
@@ -168,7 +170,6 @@ export async function switches(target: Target, computers: number, rounds = 2): P
       await page.waitForTimeout(600);
     }
   }
-  await browser.close();
   return last;
 }
 
@@ -219,29 +220,36 @@ export async function streaming(
   options: { model: string; perSecond: number; seconds: number; slow: boolean; computers: number },
 ): Promise<Streaming> {
   const { browser, page, cdp } = await open(target, options.slow, options.computers);
+  await using _browser = browser;
+  const active = new Set<string>();
+  let calls = 0;
+  let bytes = 0;
+  cdp.on("Network.requestWillBeSent", ({ requestId, request }) => {
+    if (request.url.startsWith(`${target.base}${API}/`)) {
+      active.add(requestId);
+      calls++;
+    } else active.delete(requestId);
+  });
+  cdp.on("Network.dataReceived", ({ requestId, dataLength }) => {
+    if (active.has(requestId)) bytes += dataLength;
+  });
+  cdp.on("Network.loadingFinished", ({ requestId }) => active.delete(requestId));
+  cdp.on("Network.loadingFailed", ({ requestId }) => active.delete(requestId));
   await page.goto(`${target.base}/panel/#/${at}`);
   await settled(page);
   await page.waitForTimeout(3000);
-  let calls = 0;
-  let bytes = 0;
-  page.on("request", (r) => {
-    if (r.url().includes("/v0/management/")) calls++;
-  });
-  cdp.on("Network.loadingFinished", (e) => {
-    bytes += e.encodedDataLength;
-  });
   const total = options.perSecond * options.seconds;
   const idle = await metric(cdp, "TaskDuration");
   await page.waitForTimeout(3000);
   const quiet = ((await metric(cdp, "TaskDuration")) - idle) / 3;
-  calls = 0;
-  bytes = 0;
   await page.evaluate(() => {
     window.perf.tasks = [];
     window.perf.frames = [];
     window.perf.watch = true;
   });
   const before = await metric(cdp, "TaskDuration");
+  calls = 0;
+  bytes = 0;
   const began = Date.now();
   const sent: Promise<number>[] = [];
   for (let i = 0; i < total; i++) {
@@ -249,10 +257,12 @@ export async function streaming(
     if (due > Date.now()) await new Promise((done) => setTimeout(done, due - Date.now()));
     sent.push(send(target, options.model));
   }
-  await Promise.all(sent);
+  const failed = (await Promise.all(sent)).find((status) => status < 200 || status >= 300);
+  if (failed !== undefined) throw new Error(`Chat request failed with HTTP ${failed}`);
   await page.waitForTimeout(1500);
   const seconds = (Date.now() - began) / 1000;
   const spent = (await metric(cdp, "TaskDuration")) - before - quiet * seconds;
+  const traffic = { api_calls: calls, api_kilobytes: Math.round(bytes / 1024) };
   const seen = await page.evaluate(() => {
     window.perf.watch = false;
     return {
@@ -260,15 +270,13 @@ export async function streaming(
       late: window.perf.frames.filter((ms) => ms > 34).length,
     };
   });
-  await browser.close();
   return {
     events: total,
     seconds: Math.round(seconds),
     main_thread_ms_per_event: Math.round((spent * 1000 * 10) / total) / 10,
     longest_task_ms: Math.round(seen.longest),
     late_frames: seen.late,
-    api_calls: calls,
-    api_kilobytes: Math.round(bytes / 1024),
+    ...traffic,
   };
 }
 

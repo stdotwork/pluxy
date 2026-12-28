@@ -58,7 +58,10 @@ follows are in [DESIGN.md](DESIGN.md).
 - A long list draws only what is read: `kit/pages/logWindow.ts` draws the log's last 200 lines, and older ones
   as they are scrolled to.
 - `bun run budget` checks the sizes, in CI too.
-- `perf/measure.ts` holds the measurements: first load and page switches on a slow phone, and work per request.
+- `perf/measure.ts` measures first load and page switches on a slow phone, plus the work per successful
+  chat request. A failed chat stops the measurement. During streaming, `api_calls` counts management
+  requests that start in the interval. `api_kilobytes` counts decoded management response bodies in KiB,
+  including data received on streams that were already open. It excludes headers and static assets.
 
 ## Build and test
 
