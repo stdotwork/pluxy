@@ -92,8 +92,8 @@ function parseOklchAngle(token: string): number | null {
   if (lower === "none") return 0;
   for (const [unit, scale] of [
     ["deg", 1],
-    ["rad", 180 / Math.PI],
     ["grad", 0.9],
+    ["rad", 180 / Math.PI],
     ["turn", 360],
   ] as const) {
     if (lower.endsWith(unit)) {

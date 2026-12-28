@@ -77,6 +77,7 @@ describe("a command from an extension in the palette", () => {
 
 describe("the lines of a streamed run", () => {
   test("each kind is read as the API sends it, and anything else is refused", () => {
+    expect(isCommandOutput({ type: "start" })).toBe(true);
     expect(isCommandOutput({ type: "start", package: "p", command: "c" })).toBe(true);
     expect(isCommandOutput({ type: "out", text: "1\n" })).toBe(true);
     expect(isCommandOutput({ type: "err" })).toBe(true);
@@ -90,6 +91,10 @@ describe("the lines of a streamed run", () => {
       "out",
       {},
       { type: "other" },
+      { type: "start", package: 3 },
+      { type: "start", command: null },
+      { type: "error", error: { message: "unknown" } },
+      { type: "error", error: { code: 3, message: "unknown" } },
       { type: "out", text: 3 },
       { type: "exit", code: "3" },
       { type: "error" },
