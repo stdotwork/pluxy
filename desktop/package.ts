@@ -155,8 +155,14 @@ function hostTriple(): string {
   return triple;
 }
 
-function bundledConfig(core: BundledCore, work: string, triple: string, appToolsDir?: string) {
-  const windows = process.platform === "win32";
+function bundledConfig(
+  core: BundledCore,
+  work: string,
+  triple: string,
+  appToolsDir?: string,
+  platform = process.platform,
+) {
+  const windows = platform === "win32";
   const bin = join(work, `sidecar-${core.version}`);
   mkdirSync(bin, { recursive: true });
   copyFileSync(join(core.dir, coreProgram), join(bin, `pluxy-${triple}${windows ? ".exe" : ""}`));
@@ -652,7 +658,7 @@ function macLayout(dir: string) {
   return {
     bundle: join(dir, MAC_BUNDLE),
     program: join(contents, "MacOS", APP_IDENTITY.mainBinaryName),
-    core: join(contents, "MacOS", coreProgram),
+    core: join(contents, "MacOS", "pluxy"),
     bundled: join(contents, "Resources", "core", "bundled"),
     appTools: join(contents, "Resources", "app-tools"),
   };
@@ -1192,6 +1198,7 @@ export async function buildStage(
   hooks: {
     prepareNsis?: (work: string) => Promise<void>;
     triple?: () => string;
+    symlink?: (target: string, path: string) => void;
     target?: LocalTarget;
   } = {},
 ): Promise<BuiltStage> {
@@ -1229,7 +1236,7 @@ export async function buildStage(
         bundle: {
           active: true,
           targets: ["app"],
-          ...bundledConfig(core, work, triple, toolsDir),
+          ...bundledConfig(core, work, triple, toolsDir, "darwin"),
         },
       }),
     );
@@ -1245,7 +1252,7 @@ export async function buildStage(
         PLUXY_BUNDLED_APP_TOOLS: join(toolsDir, "index.json"),
       },
     );
-    rmSync(join(appTarget, "release", coreProgram), { force: true });
+    rmSync(join(appTarget, "release", "pluxy"), { force: true });
     rmSync(join(appTarget, "release", "core", "bundled"), { recursive: true, force: true });
     rmSync(join(appTarget, "release", "app-tools"), { recursive: true, force: true });
     await stop.run(
@@ -1277,7 +1284,7 @@ export async function buildStage(
       ["--norsrc", "--noextattr", "--noqtn", join(stage, MAC_BUNDLE), join(dmgSource, MAC_BUNDLE)],
       app,
     );
-    symlinkSync("/Applications", join(dmgSource, "Applications"));
+    (hooks.symlink ?? symlinkSync)("/Applications", join(dmgSource, "Applications"));
     await stop.run(
       "hdiutil",
       [
