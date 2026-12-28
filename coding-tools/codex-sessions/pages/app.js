@@ -55,6 +55,7 @@ const t = {
   lineNumber: "#Line {line}",
   truncated: "Cut here: the message is longer than 8 KiB.",
   loadMore: "Show more messages",
+  loadingMore: "Loading messages…",
   detailFailed: "Failed to load session context: {error}",
   emptyMessages: "No conversational messages found in this session.",
   exportJsonl: "Export JSONL",
@@ -236,6 +237,7 @@ async function showDetail(id, title) {
   try {
     d = await call("detail", { id });
   } catch (e) {
+    if (!back.isConnected) return;
     show(
       el("div", { class: "row" }, back),
       el("h1", {}, title),
@@ -243,6 +245,7 @@ async function showDetail(id, title) {
     );
     return;
   }
+  if (!back.isConnected) return;
   const row = (label, value, cls) => [el("dt", {}, label), el("dd", { class: cls }, value ?? "")];
   const filter = el(
     "select",
@@ -256,52 +259,56 @@ async function showDetail(id, title) {
     ].map(([v, label]) => el("option", { value: v }, label)),
   );
   const list = el("div");
-  const more = el("div");
-  let messages = d.messages;
-  const render = () => {
+  const empty = el("p", { class: "muted" }, t.emptyMessages);
+  const messages = d.messages;
+  const appendMessages = (batch) => {
     const role = filter.value;
-    const shown = messages.filter((m) => !role || m.role === role);
-    list.replaceChildren(
-      ...(shown.length
-        ? shown.map((m) =>
-            el(
-              "div",
-              { class: `message ${m.role}` },
-              el(
-                "span",
-                { class: "muted" },
-                `${m.role} · ${fill(t.lineNumber, { line: m.line })}${m.timestamp ? ` · ${m.timestamp}` : ""}`,
-              ),
-              el("pre", {}, m.content),
-              m.truncated ? el("p", { class: "muted" }, t.truncated) : null,
-            ),
-          )
-        : [el("p", { class: "muted" }, t.emptyMessages)]),
-    );
-  };
-  const loadMore = (next) => {
-    more.replaceChildren(
-      next === null
-        ? ""
-        : el(
-            "button",
-            {
-              type: "button",
-              onclick: async () => {
-                try {
-                  const page = await call("detail", { id: d.id, offset: next });
-                  messages = messages.concat(page.messages);
-                  render();
-                  loadMore(page.next_offset);
-                } catch (e) {
-                  more.append(el("p", { class: "error" }, fill(t.detailFailed, { error: errorText(e) })));
-                }
-              },
-            },
-            t.loadMore,
+    for (const m of batch) {
+      if (role && m.role !== role) continue;
+      list.append(
+        el(
+          "div",
+          { class: `message ${m.role}` },
+          el(
+            "span",
+            { class: "muted" },
+            `${m.role} · ${fill(t.lineNumber, { line: m.line })}${m.timestamp ? ` · ${m.timestamp}` : ""}`,
           ),
-    );
+          el("pre", {}, m.content),
+          m.truncated ? el("p", { class: "muted" }, t.truncated) : null,
+        ),
+      );
+    }
+    empty.hidden = list.childElementCount > 0;
   };
+  let next = d.next_offset;
+  const progress = el("span", { role: "status" });
+  const more = el(
+    "button",
+    {
+      type: "button",
+      hidden: next === null,
+      onclick: async () => {
+        more.disabled = true;
+        progress.className = "muted";
+        progress.textContent = t.loadingMore;
+        try {
+          const page = await call("detail", { id: d.id, offset: next });
+          messages.push(...page.messages);
+          appendMessages(page.messages);
+          next = page.next_offset;
+          more.hidden = next === null;
+          progress.textContent = "";
+        } catch (e) {
+          progress.className = "error";
+          progress.textContent = fill(t.detailFailed, { error: errorText(e) });
+        } finally {
+          more.disabled = false;
+        }
+      },
+    },
+    t.loadMore,
+  );
   const status = el("p", { class: "muted", role: "status" });
   const exportButton = el(
     "button",
@@ -346,9 +353,11 @@ async function showDetail(id, title) {
     },
     t.openLocal,
   );
-  filter.addEventListener("change", render);
-  render();
-  loadMore(d.next_offset);
+  filter.addEventListener("change", () => {
+    list.replaceChildren();
+    appendMessages(messages);
+  });
+  appendMessages(messages);
   show(
     el("div", { class: "row" }, back, exportButton, openButton),
     status,
@@ -384,7 +393,8 @@ async function showDetail(id, title) {
     ),
     el("div", { class: "row" }, filter),
     list,
-    more,
+    empty,
+    el("div", { class: "row" }, more, progress),
   );
 }
 

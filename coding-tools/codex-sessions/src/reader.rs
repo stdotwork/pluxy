@@ -521,11 +521,23 @@ fn rfc3339_ms(s: &str) -> Option<i64> {
 fn database_sessions(path: &Path, limit: usize) -> Result<Vec<Summary>, String> {
     let connection = open_read_only(path)?;
     let mut sessions = Vec::new();
-    if table_exists(&connection, "threads")? {
-        sessions.extend(thread_rows(&connection, path, limit)?);
-    }
-    if table_exists(&connection, "automation_runs")? {
-        sessions.extend(automation_rows(&connection, path, limit)?);
+    for read in [thread_rows, automation_rows] {
+        let mut fetch = limit;
+        loop {
+            let rows = read(&connection, path, fetch)?;
+            if rows.len() < fetch
+                || rows
+                    .iter()
+                    .map(|s| identity_key(&s.id))
+                    .collect::<HashSet<_>>()
+                    .len()
+                    >= limit
+            {
+                sessions.extend(rows);
+                break;
+            }
+            fetch = fetch.saturating_mul(2);
+        }
     }
     Ok(sessions)
 }
