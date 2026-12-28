@@ -1192,20 +1192,61 @@ describe("the page", () => {
     ]);
   });
 
-  test("Refresh skips quota for an account the new list no longer contains", async () => {
-    const old = account("work", { extension: claude, kind: "oauth", quota: reported(10) });
+  test("Refresh waits for the new provider even when the old quota read was pending", async () => {
+    const old = Promise.withResolvers<Reply<unknown>>();
+    const next = Promise.withResolvers<Reply<unknown>>();
+    let changed = false;
     const page = await mount(
       [
-        { ...good, accounts: list(old) },
-        { ...good, accounts: list() },
+        { ...good, accounts: list(account("work", { extension: claude, kind: "oauth" })) },
+        { ...good, accounts: list(account("work", { extension: codex, kind: "oauth" })) },
       ],
-      { quota: hiccup, settings: () => ok({}), packages: [], keys: [], traffic: { computers: [] } },
+      {
+        get quota() {
+          return changed ? next.promise : old.promise;
+        },
+        settings: () => ok({}),
+        packages: [],
+        keys: [],
+        traffic: { computers: [] },
+      },
     );
+    const reads = () => page.calls.filter((c) => c.includes("/quota?"));
+    expect(reads()).toHaveLength(1);
+    changed = true;
     await act(async () => void page.hub.refresh());
     await settle();
-    expect(page.calls.some((c) => c.includes("/quota?"))).toBe(false);
-    expect(page.hub.state()).toMatchObject({ phase: "done" });
+    old.resolve(down);
+    await settle();
+    expect(page.hub.state()).toMatchObject({ phase: "running" });
+    next.resolve(hiccup);
+    await settle();
+    expect(reads()).toHaveLength(2);
+    expect(page.hub.state()).toMatchObject({
+      phase: "failed",
+      unread: [{ what: "quota", account: { id: "work" } }],
+    });
   });
+
+  for (const disabled of [true, false]) {
+    test(`Refresh skips quota after the account is ${disabled ? "replaced by a disabled account" : "removed"}`, async () => {
+      const old = account("work", { extension: claude, kind: "oauth", quota: reported(10) });
+      const replacement = disabled
+        ? list(account("work", { extension: codex, kind: "oauth", disabled: true }))
+        : list();
+      const page = await mount(
+        [
+          { ...good, accounts: list(old) },
+          { ...good, accounts: replacement },
+        ],
+        { quota: hiccup, settings: () => ok({}), packages: [], keys: [], traffic: { computers: [] } },
+      );
+      await act(async () => void page.hub.refresh());
+      await settle();
+      expect(page.calls.some((c) => c.includes("/quota?"))).toBe(false);
+      expect(page.hub.state()).toMatchObject({ phase: "done" });
+    });
+  }
 
   test("a delayed Check now cannot overwrite another provider's limits", async () => {
     jest.useFakeTimers();

@@ -473,9 +473,9 @@ export function useWindows(
       let due = ids;
       const list = refreshingList?.();
       const failed: string[] = [];
-      if (list && due.length && !due.some((id) => reading.has(id))) {
+      if (list && due.length) {
         const from = generation;
-        const previous = new Map(due.map((id) => [id, kept.get(id)]));
+        const previous = new Map(due.map((id) => [id, { quota: kept.get(id), pending: reading.has(id) }]));
         const extensions = providers.current;
         const reply = await within(
           list.reply.catch(() => undefined),
@@ -491,12 +491,17 @@ export function useWindows(
           if (listed && !account) return false;
           if (account && account.extension !== extensions.get(id)) {
             observeProvider(account);
-            return !account.no_quota;
+            const group = accountCondition(account, running, now).group;
+            return !account.no_quota && (group === "serving" || group === "waiting");
           }
           const current = kept.get(id);
-          if (current !== previous.get(id) && quotaMiss(current)) {
-            failed.push(id);
-            return false;
+          const before = previous.get(id);
+          if (current !== before?.quota) {
+            if (quotaMiss(current)) {
+              failed.push(id);
+              return false;
+            }
+            if (before?.pending && !reading.has(id)) return false;
           }
           return !account || !takeListedQuota(account, list.started, now);
         });
