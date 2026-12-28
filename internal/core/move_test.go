@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/http"
 	"net/netip"
 	"os"
 	"strings"
@@ -79,6 +80,26 @@ func TestBackupRecordChecksEachRecordAsAMovedAccount(t *testing.T) {
 	} {
 		if _, err := backupRecord(1, backupJSON(t, change)); !errors.Is(err, cred.ErrInvalid) {
 			t.Errorf("%s: %v, want invalid", name, err)
+		}
+	}
+}
+
+func TestRejectedBackupPointsToTheRecordAndKeepsTheLink(t *testing.T) {
+	setTestHome(t)
+	home, device := startLinkCore(t), startLinkCore(t)
+	askToLink(t, home, device)()
+	valid := string(backupJSON(t, func(map[string]any) {}))
+	for i, pair := range []string{`{},` + valid, valid + `,{"id":"bad id"}`} {
+		rec := manageCall(t, device.Management(), http.MethodPost, "/home/take-over", `{"accounts":[`+pair+`]}`)
+		var body struct {
+			BackupIndex *int `json:"backup_index"`
+		}
+		if rec.Code != http.StatusBadRequest || errorCodeOf(t, rec) != "invalid_request" ||
+			json.Unmarshal(rec.Body.Bytes(), &body) != nil || body.BackupIndex == nil || *body.BackupIndex != i {
+			t.Fatalf("POST /home/take-over = %d %s, want invalid request at index %d", rec.Code, rec.Body, i)
+		}
+		if s := linkOf(t, device); s.Home == nil || s.Home.CoreID != home.CoreID() {
+			t.Fatal("rejecting the backup changed the current home")
 		}
 	}
 }

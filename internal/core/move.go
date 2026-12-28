@@ -333,6 +333,13 @@ func checkSignIn(r cred.Record) error {
 	return nil
 }
 
+type backupRecordError struct {
+	error
+	index int
+}
+
+func (e *backupRecordError) Unwrap() error { return e.error }
+
 func backupRecord(n int, raw json.RawMessage) (cred.Record, error) {
 	var r cred.Record
 	if err := json.Unmarshal(raw, &r); err != nil {
@@ -358,7 +365,7 @@ func (c *Core) takeOver(ctx context.Context, raws []json.RawMessage) (management
 	for i, raw := range raws {
 		r, err := backupRecord(i+1, raw)
 		if err != nil {
-			return reply, err
+			return reply, &backupRecordError{err, i}
 		}
 		recs = append(recs, r)
 	}
@@ -508,9 +515,15 @@ func (c *Core) handleMoves(m *server.Management) {
 
 func writeMoveError(w http.ResponseWriter, err error) bool {
 	var nf *cred.NotFoundError
+	var bad *backupRecordError
 	switch {
 	case err == nil:
 		return false
+	case errors.As(err, &bad):
+		respond.JSON(w, http.StatusBadRequest, map[string]any{
+			"error":        management.ErrorDetail{Code: "invalid_request", Message: err.Error()},
+			"backup_index": bad.index,
+		})
 	case errors.As(err, &nf):
 		respond.Error(w, http.StatusNotFound, "not_found", err.Error())
 	case errors.As(err, new(*moveRefusedError)):

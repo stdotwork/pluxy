@@ -192,6 +192,7 @@ function world(opts: {
   siblings?: HomeComputers;
   unsafeMove?: boolean;
   takeover?: Promise<void>;
+  takeoverError?: Reply<never>;
   unlink?: Promise<void>;
 }) {
   Object.defineProperty(globalThis, "location", { configurable: true, value: { hash: opts.hash ?? "" } });
@@ -244,6 +245,7 @@ function world(opts: {
       }
       if (method === "POST" && path === "/home/take-over") {
         await opts.takeover;
+        if (opts.takeoverError) return opts.takeoverError;
         return reply<T>(200, { accounts: ["new"], unlinked: false, home_told: false });
       }
       if (method === "POST" && path === "/home/move") {
@@ -3704,11 +3706,67 @@ test("a slow folder read cannot replace a newer restore preview or the sign-ins 
   const old = Promise.withResolvers<string>();
   await selectBackup(m.root, "old", old.promise);
   await selectBackup(m.root, "latest", Promise.resolve('{"id":"new"}'));
-  expect(inDialog(m.root)).toContain("latest: 1 sign-in");
+  expect(inDialog(m.root)).toContain("latest: 1 JSON file");
   await w.settle(async () => old.resolve('{"id":"old"}'));
-  expect(inDialog(m.root)).toContain("latest: 1 sign-in");
+  expect(inDialog(m.root)).toContain("latest: 1 JSON file");
   await w.click(button(dialog(m.root), "Make this pluxy your home"));
   expect(posts(w, "/home/take-over")).toEqual([{ accounts: [{ id: "new" }] }]);
+});
+
+test("restoring names a file it cannot read separately from broken JSON, without sending either", async () => {
+  const w = world({ devices: standalone() });
+  const m = await w.mount();
+  await w.click(button(m.root, "Restore the sign-ins"));
+  const gone = Promise.withResolvers<string>();
+  await selectBackup(m.root, "copy", gone.promise);
+  await w.settle(async () => gone.reject(new Error("private path")));
+  expect(inDialog(m.root)).toContain("could not read one.json");
+  expect(inDialog(m.root)).not.toContain("private path");
+  await selectBackup(m.root, "copy", Promise.resolve('{"id":'));
+  expect(inDialog(m.root)).toContain("one.json contains invalid JSON");
+  expect(button(dialog(m.root), "Make this pluxy your home").disabled).toBe(true);
+  expect(posts(w, "/home/take-over")).toEqual([]);
+});
+
+test("Hide names covers the backup folder, the rejected file and the server's account name", async () => {
+  const w = world({
+    devices: standalone(),
+    takeoverError: {
+      status: 400,
+      error: { code: "invalid_request", message: "backup account private-account is invalid" },
+      details: { backup_index: 0 },
+    },
+  });
+  const m = await w.mountTree(
+    <PrivacyContext.Provider value={privacyMasks(true)}>
+      <DevicesPage />
+    </PrivacyContext.Provider>,
+  );
+  await w.click(button(m.root, "Restore the sign-ins"));
+  await selectBackup(m.root, "my-private-copy", Promise.resolve("{}"));
+  expect(inDialog(m.root)).not.toContain("my-private-copy");
+  await w.click(button(dialog(m.root), "Make this pluxy your home"));
+  expect(inDialog(m.root)).toContain("could not restore a sign-in from");
+  expect(inDialog(m.root)).not.toContain("one.json");
+  expect(inDialog(m.root)).not.toContain("private-account");
+});
+
+test("a rejection without a matching file keeps the reason without blaming a file", async () => {
+  const w = world({
+    devices: standalone(),
+    takeoverError: {
+      status: 400,
+      error: { code: "invalid_request", message: "the backup holds an account twice" },
+      details: { backup_index: -1 },
+    },
+  });
+  const m = await w.mount();
+  await w.click(button(m.root, "Restore the sign-ins"));
+  await selectBackup(m.root, "copy", Promise.resolve("{}"));
+  await w.click(button(dialog(m.root), "Make this pluxy your home"));
+  expect(inDialog(m.root)).toContain("the backup holds an account twice");
+  expect(inDialog(m.root)).not.toContain("one.json");
+  expect(button(dialog(m.root), "Make this pluxy your home").disabled).toBe(true);
 });
 
 test("a restore that finishes after Cancel leaves a reopened dialog alone", async () => {
@@ -3722,7 +3780,7 @@ test("a restore that finishes after Cancel leaves a reopened dialog alone", asyn
   await w.click(button(dialog(m.root), "Cancel"));
   await w.click(button(m.root, "Restore the sign-ins"));
   await w.settle(async () => takeover.resolve());
-  expect(inDialog(m.root)).toContain("Copied folder");
+  expect(inDialog(m.root)).toContain("Choose backup folder");
 });
 
 test("a backup folder over the take-over cap is refused before any file is read", async () => {
@@ -3746,7 +3804,7 @@ test("a backup folder reads only its own .json files, and says when it has none"
   const work = backupFile("work.json", '{"id":"work"}');
   const notes = backupFile("notes.txt", "hello", MAX_BACKUP_BYTES * 2);
   const read = await readBackup([work.file, notes.file]);
-  expect(read).toEqual({ kind: "read", folder: "backup", accounts: [{ id: "work" }] });
+  expect(read).toEqual({ kind: "read", folder: "backup", names: ["work.json"], accounts: [{ id: "work" }] });
   expect(notes.wasRead()).toBe(false);
   expect(await readBackup([notes.file])).toEqual({ kind: "none", folder: "backup" });
 });
