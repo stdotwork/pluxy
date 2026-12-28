@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, jest, test } from "bun:test";
+import { afterEach, beforeEach, expect, jest, setSystemTime, test } from "bun:test";
 import { act } from "preact/test-utils";
 import { type Account, api } from "../kit/api";
 import { type CoreEvent, createEventHub } from "../kit/events";
@@ -1166,6 +1166,33 @@ test("Turn on skips missing and replaced pauses, and still works without revisio
   });
   expect(changed.find((c) => c.path === "/accounts/older")?.body).toEqual({ disabled: false });
 });
+
+for (const open of [false, true]) {
+  test(`a pause menu ${open ? "left open across" : "opened after"} midnight offers the next midnight`, async () => {
+    const midnight = new Date(2026, 10, 12);
+    setSystemTime(midnight.getTime() - 1_000);
+    try {
+      const page = await mount([reply(account("a"), account("b", { pause_revision: "shown" }))]);
+      if (open) {
+        const trigger = all(page.root, "button").find((b) => attr(b, "aria-label") === "Turn off b");
+        if (!trigger) throw new Error("no Turn off b");
+        await click(trigger);
+      }
+      setSystemTime(midnight.getTime() + 1_000);
+      if (open) await click(button(page.root, "Until tomorrow"));
+      else await pickFrom(page.root, "b", "Turn off until tomorrow");
+      const change = page.calls.find((c) => c.method === "PATCH");
+      expect(change?.path).toBe("/accounts/b");
+      expect(change?.body).toEqual({
+        disabled: true,
+        disabled_until: new Date(2026, 10, 13).toISOString(),
+        pause_revision: "shown",
+      });
+    } finally {
+      setSystemTime();
+    }
+  });
+}
 
 test("a row turns its account off, and Remove asks about that account alone", async () => {
   const page = await mount([reply(account("a"), account("b"))]);

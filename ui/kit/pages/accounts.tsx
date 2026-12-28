@@ -789,10 +789,6 @@ function AccountList({ data }: { data: ReturnType<typeof useAccountPool> }) {
       fix?.kind === "run" &&
       fix.run === "checkQuota" &&
       (panel || lineBody(line.status, line.windows) !== "windows");
-    const first =
-      own && (line.status.group === "serving" || line.status.group === "waiting")
-        ? dropOf(list ?? [], a.id, { edge: "first" })
-        : undefined;
     return {
       all: list,
       open: () => {
@@ -801,7 +797,11 @@ function AccountList({ data }: { data: ReturnType<typeof useAccountPool> }) {
       ...(!line.status.shared && !hasCheck && { quota: windows.get(a.id), readQuota }),
       turn: (_, off, until) => runBatch(off ? "turnOff" : "turnOn", [a], until),
       ...(canTest(a, line.status) && { test: () => tests.run([a]) }),
-      ...(first !== undefined && { first: () => useFirst(a, first) }),
+      firstAction() {
+        if (!own || (line.status.group !== "serving" && line.status.group !== "waiting")) return undefined;
+        const priority = dropOf(list ?? [], a.id, { edge: "first" });
+        return priority === undefined ? undefined : () => useFirst(a, priority);
+      },
       ...(!p.on && { tags: () => setTagging([a]) }),
       ...(own && { rename: () => setRenaming(a), remove: () => askRemoval([a]) }),
     };

@@ -16,7 +16,7 @@ type Focus = "first" | "last";
 
 export function MenuButton(props: {
   label: string;
-  items: readonly MenuItem[];
+  items: readonly MenuItem[] | (() => readonly MenuItem[]);
   icon?: IconName;
   text?: string;
   busy?: boolean;
@@ -157,7 +157,7 @@ export function MenuButton(props: {
           onKeyDown={onListKey}
         >
           {props.note}
-          {props.items.map((item) => (
+          {(typeof props.items === "function" ? props.items() : props.items).map((item) => (
             <button
               key={item.label}
               type="button"

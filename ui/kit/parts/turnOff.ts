@@ -30,18 +30,23 @@ export function fullestReset(limits: readonly QuotaLimit[], now: number): number
   return at;
 }
 
-export function offChoices(a: Account, now = Date.now()): OffChoice[] {
-  const day = new Date(now);
-  const tomorrow = new Date(day.getFullYear(), day.getMonth(), day.getDate() + 1);
-  const reset = fullestReset(a.quota?.quota?.limits ?? [], now);
+export function offChoices(a: Account, now?: number): OffChoice[] {
+  const reset = fullestReset(a.quota?.quota?.limits ?? [], now ?? Date.now());
   return [
-    { kind: "tomorrow", label: t("tomorrow"), until: tomorrow },
+    {
+      kind: "tomorrow",
+      label: t("tomorrow"),
+      get until() {
+        const day = new Date(now ?? Date.now());
+        return new Date(day.getFullYear(), day.getMonth(), day.getDate() + 1);
+      },
+    },
     ...(reset === undefined
       ? []
       : [
           {
             kind: "reset" as const,
-            label: t("reset", { when: backWhen(reset, now) }),
+            label: t("reset", { when: backWhen(reset, now ?? Date.now()) }),
             until: new Date(reset),
           },
         ]),
