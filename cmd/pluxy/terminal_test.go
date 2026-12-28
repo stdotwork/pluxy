@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"io"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -196,6 +197,18 @@ func TestUsePutsAnAccountFirst(t *testing.T) {
 	}
 	if _, errOut, code := f.run("use", "off"); code != exitChange || !strings.Contains(errOut, "pluxy on off") {
 		t.Errorf("use of an account that is off = %d, %q", code, errOut)
+	}
+}
+
+func TestUseAtMaximumPriority(t *testing.T) {
+	f := newPeopleCore(t,
+		person("a", "Work", "claude", func(a *management.Account) { a.Priority = math.MaxInt - 1 }),
+		person("b", "Home", "claude"))
+	if _, errOut, code := f.run("use", "home"); code != exitOK || f.accounts[1].Priority != math.MaxInt {
+		t.Errorf("use home = %d, %q, priority %d, want %d", code, errOut, f.accounts[1].Priority, math.MaxInt)
+	}
+	if _, errOut, code := f.run("use", "work"); code != exitChange || !strings.Contains(errOut, "maximum priority") || len(f.patched) != 1 {
+		t.Errorf("use work = %d, %q, patches %q, want refusal without another change", code, errOut, f.patched)
 	}
 }
 

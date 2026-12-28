@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"flag"
 	"fmt"
+	"math"
 	"net/http"
 	"slices"
 	"strconv"
@@ -154,7 +155,10 @@ func runUse(x *invocation) error {
 	}
 	ahead := a.Priority
 	if tied {
-		ahead = top + useAhead
+		if top == math.MaxInt {
+			return changeRefused{"another account already has the maximum priority. Lower its priority first"}
+		}
+		ahead = min(top, math.MaxInt-useAhead) + useAhead
 	}
 	var changed management.AccountReply
 	return x.call(http.MethodPatch, accountPath(a.ID), nil, map[string]int{"priority": ahead}, &changed, func() {

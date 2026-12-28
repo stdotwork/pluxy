@@ -746,7 +746,9 @@ type modelLists struct {
 
 func (r *Router) servedEntry(name string, steps []Step, targets []target, accounts []*Account, l modelLists, catalogue CatalogueFunc, chain bool) (ServedModel, bool) {
 	targets = slices.Clone(targets)
-	slices.SortStableFunc(targets, func(a, b target) int { return cmp.Or(a.step-b.step, b.a.Priority-a.a.Priority) })
+	slices.SortStableFunc(targets, func(a, b target) int {
+		return cmp.Or(cmp.Compare(a.step, b.step), cmp.Compare(b.a.Priority, a.a.Priority))
+	})
 	var e ServedModel
 	found := false
 	for _, t := range targets {

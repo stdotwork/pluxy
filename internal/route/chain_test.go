@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -426,7 +427,8 @@ func TestWeightZeroIsLeftOutEverywhere(t *testing.T) {
 
 func TestModelListAgreesWithRouting(t *testing.T) {
 	m := []ModelEntry{{Name: "m"}}
-	h := newChainHarness(t, Config{}, Account{ID: "p1", Extension: "P", Models: m}, Account{ID: "p2", Extension: "P", Models: m, Priority: 5},
+	h := newChainHarness(t, Config{}, Account{ID: "p1", Extension: "P", Models: m, Priority: math.MinInt},
+		Account{ID: "p2", Extension: "P", Models: m, Priority: 5},
 		Account{ID: "q1", Extension: "Q", Models: m, Priority: 3})
 	a := h.served("m", "")
 	if a.Account != "p2" || a.Extension != "P" {
