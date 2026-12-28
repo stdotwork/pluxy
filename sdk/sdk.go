@@ -639,6 +639,8 @@ func (s *server) session(conn net.Conn, call protocol.Call) {
 		return
 	}
 	grace := interruptGrace
+	sink := &aliveSink{}
+	ctx = withAlive(ctx, sink)
 	open := &openTurn{}
 	turns := make(chan *sessionTurn, 1)
 	go func() {
@@ -669,8 +671,6 @@ func (s *server) session(conn net.Conn, call protocol.Call) {
 		}
 	}()
 
-	sink := &aliveSink{}
-	ctx = withAlive(ctx, sink)
 	sc := SessionCall{ID: call.ID}
 	if call.Account != nil {
 		sc.Account = *call.Account

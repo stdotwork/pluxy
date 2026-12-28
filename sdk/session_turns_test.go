@@ -113,16 +113,48 @@ func openTestSession(t *testing.T, socket string) (net.Conn, protocol.Account) {
 
 func openSessionOn(t *testing.T, conn net.Conn) protocol.Account {
 	t.Helper()
+	a := writeSessionOpen(t, conn)
+	readSessionReady(t, conn)
+	return a
+}
+
+func writeSessionOpen(t *testing.T, conn net.Conn) protocol.Account {
+	t.Helper()
 	a := protocol.Account{ID: "a"}
 	if err := protocol.WriteFrame(conn, protocol.Call{Type: protocol.TypeCall, ID: "s", Op: protocol.OpSession, Account: &a,
 		Session: &protocol.SessionInfo{Format: protocol.SessionOpenAIResponses}}); err != nil {
 		t.Fatal(err)
 	}
+	return a
+}
+
+func readSessionReady(t *testing.T, conn net.Conn) {
+	t.Helper()
 	var r protocol.Reply
 	if err := protocol.ReadFrame(conn, &r); err != nil || r.Type != protocol.TypeSessionReady {
 		t.Fatalf("session reply %+v, %v; want session.ready", r, err)
 	}
-	return a
+}
+
+func TestSessionTurnSentBeforeReady(t *testing.T) {
+	ext := Extension{ID: "test/sdk", Version: "0.0.0",
+		Generate: func(context.Context, Call, *Stream) error { return nil },
+		Session:  func(context.Context, SessionCall) (Session, error) { return &finishingSession{}, nil }}
+	conn, side := net.Pipe()
+	go (&server{ext: ext, conns: map[net.Conn]*callState{}}).handle(side)
+	defer conn.Close()
+	if err := conn.SetDeadline(time.Now().Add(5 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	a := writeSessionOpen(t, conn)
+	if err := protocol.WriteFrame(conn, protocol.Call{Type: protocol.TypeSessionTurn, Account: &a, Request: &llm.Request{Model: "first"}}); err != nil {
+		t.Fatal(err)
+	}
+	readSessionReady(t, conn)
+	got := readTurn(t, conn)
+	if got[len(got)-1].Type != llm.EventFinish || got[0].Response == nil || got[0].Response.ID != "first" {
+		t.Fatalf("turn sent before session.ready: %+v", got)
+	}
 }
 
 func readTurn(t *testing.T, conn net.Conn) []protocol.Reply {
