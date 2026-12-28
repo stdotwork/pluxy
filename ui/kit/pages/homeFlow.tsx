@@ -101,6 +101,8 @@ const t = strings("homeFlow", {
     "The account records in that folder total more than 1 MiB, the most pluxy takes at once. Pick a folder that holds a copy of your old home's account files.",
   folderNone: "No JSON files found. Choose the folder containing your old home's sign-in files.",
   folderRejected: "pluxy could not use this backup. Check the sign-in files and choose the folder again.",
+  restoreAccess:
+    "Your old home's groups and account sharing rules aren't in this backup. New links share all accounts by default. Review access before reconnecting each computer.",
   onlyIfGone:
     "Restore this copy on one computer only. Keep your old home off until it has a version of pluxy that can pause renewals. Two homes renewing the same sign-in can sign each other out.",
   noneHow: "This pluxy lets go of {home} and its accounts. Sign in again here to:",
@@ -720,6 +722,7 @@ function FromCopy(props: { reload: () => void; back: ComponentChildren; done: ()
       {read?.kind === "file" && <Notice tone="danger">{t(read.problem, { file: p.id(read.name) })}</Notice>}
       {read?.kind === "none" && <Notice tone="danger">{t("folderNone")}</Notice>}
       {read?.kind === "refused" && <Notice tone="danger">{read.problem}</Notice>}
+      <p>{t("restoreAccess")}</p>
       <p class="devices-muted">{t("onlyIfGone")}</p>
       {act.error && !(p.on && read?.kind === "refused") && <LinkError error={act.error} />}
       <div class="actions">

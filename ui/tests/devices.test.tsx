@@ -3745,6 +3745,9 @@ test("Hide names covers the backup folder, the rejected file and the server's ac
   await w.click(button(m.root, "Restore the sign-ins"));
   await selectBackup(m.root, "my-private-copy", Promise.resolve("{}"));
   expect(inDialog(m.root)).not.toContain("my-private-copy");
+  expect(inDialog(m.root)).toContain("groups and account sharing rules");
+  expect(inDialog(m.root)).toContain("Review access before reconnecting each computer");
+  expect(inDialog(m.root)).toContain("Restore this copy on one computer only");
   await w.click(button(dialog(m.root), "Make this pluxy your home"));
   expect(inDialog(m.root)).toContain("could not restore a sign-in from");
   expect(inDialog(m.root)).not.toContain("one.json");
