@@ -36,7 +36,8 @@ Read the reason below the row. If no working account serves the model, you have 
   ask whoever runs [your home](devices.md#choose-accounts-for-one-computer) to check which accounts
   they share with this computer in **Devices**.
 - To switch, select **Choose another model**, pick a model and click **Connect again**.
-  In a terminal, use `pluxy model list`, then `pluxy tool connect <tool> --model <model>`.
+  In a terminal, use `pluxy model list` and check a candidate with `pluxy route <model> --for <tool>`.
+  Then run `pluxy tool connect <tool> --model <model>`.
   Restart the tool so it reads the new settings.
 
 Run **Test** again to check the change.

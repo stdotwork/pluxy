@@ -1,6 +1,6 @@
 import { type ComponentChildren, Fragment } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { type ClientTest, problem, type SetupClient } from "../api";
+import { type ClientPaste, type ClientTest, problem, type SetupClient } from "../api";
 import { Button, Select, SkeletonRows, StateChip, type Tone } from "../base";
 import { Icon, type IconName } from "../icons";
 import { requestHref, StaleNotice, StatePane, toolState, tryAgainWord } from "../parts";
@@ -8,7 +8,7 @@ import { usePrivacy } from "../privacy";
 import { usePageRefresh, useRefreshSource } from "../refresh";
 import { shownPath } from "../save";
 import { rich, strings } from "../strings";
-import { Notice, PageHead, useComputer, useKit, useLoad } from "../ui";
+import { Notice, PageHead, useComputer, useCoreEvents, useKit } from "../ui";
 import { AgentToolsSection, choiceFor, useAgentToolsChoice } from "./agentTools";
 import { onThisMachine } from "./setup.helpers";
 import { pageTitle } from "./titles";
@@ -23,6 +23,7 @@ import {
   Steps,
   scannedAt,
   useMadeKeys,
+  useToolPaste,
   useToolsState,
 } from "./tools";
 import { hasPasteText, isUnchecked, settingsLeft } from "./tools.helpers";
@@ -208,15 +209,20 @@ function TestCard(props: {
   );
 }
 
-export function TestLine(props: { outcome: TestOutcome; tool: string; model?: string }) {
+export function TestLine(props: { outcome: TestOutcome; tool: string; model?: string; canSwitch?: boolean }) {
   const p = usePrivacy();
   const computer = useComputer();
   if (props.outcome.kind === "error") {
     return (
       <TestCard outcome={props.outcome} tone="bad" title={t("testFailedTitle")}>
         <p class="tool-test-reason">
-          {refusedTest(props.outcome.code, props.tool, props.model, computer?.linked) ??
-            props.outcome.message}
+          {refusedTest(
+            props.outcome.code,
+            props.tool,
+            props.model,
+            computer?.linked ? computer.where : undefined,
+            props.canSwitch,
+          ) ?? props.outcome.message}
         </p>
       </TestCard>
     );
@@ -301,21 +307,15 @@ function ChangesSection(props: {
   tool: string;
   model?: string;
   onModel: (model: string) => void;
-  onPasteModel: (model?: string) => void;
+  onPaste: (data: ClientPaste) => void;
 }) {
-  const { api } = useKit();
   const p = usePrivacy();
   const byPluxy = props.client.connected_by_pluxy === true;
-  const paste = useLoad("clientPaste", () => api.clientPaste(props.client.id, undefined, props.model));
-  const askedFor = useRef(props.model);
+  const paste = useToolPaste(props.client.id, props.model);
+  useCoreEvents(["config.changed", "account.changed", "link.changed"], paste.reload);
   useEffect(() => {
-    if (askedFor.current === props.model) return;
-    askedFor.current = props.model;
-    paste.reload();
-  }, [props.model, paste.reload]);
-  useEffect(() => {
-    props.onPasteModel(paste.data?.model);
-  }, [paste.data?.model]);
+    if (paste.data) props.onPaste(paste.data);
+  }, [paste.data]);
   const outside = !byPluxy && props.client.state === "configured";
   const heading = outside ? t("currentHeading") : byPluxy ? t("changedHeading") : t("changesHeading");
   const data = paste.data;
@@ -492,7 +492,7 @@ function ToolView(props: { id: string; options?: ToolPageOptions }) {
   const state = useToolsState();
   const made = useMadeKeys();
   const [pickedModel, setPickedModel] = useState<string>();
-  const [pasteModel, setPasteModel] = useState<string>();
+  const [paste, setPaste] = useState<ClientPaste>();
   const [configuredModel, setConfiguredModel] = useState<string>();
   const [note, setNote] = useState<RowNote>();
   const [agentNote, setAgentNote] = useState<RowNote & { state?: "on" | "off" }>();
@@ -579,7 +579,7 @@ function ToolView(props: { id: string; options?: ToolPageOptions }) {
   const showSettings = canConnect || !state.checking;
   const hasSteps = hasPasteText(client);
   const appOnly = !hasSteps && !canCoreConnect;
-  const chosenModel = pickedModel ?? pasteModel;
+  const chosenModel = pickedModel ?? paste?.model;
   const connectInCallout = !repair && (status === "needs-update" || settingsLeft(client)) && canConnect;
   const partialError =
     settingsLeft(client) && note?.tone === "danger" && note.verb === "connect" ? note.reason : undefined;
@@ -643,7 +643,7 @@ function ToolView(props: { id: string; options?: ToolPageOptions }) {
       <PageHead title={name} />
       {noAccount && (
         <Notice tone="warn">
-          {computer?.linked ? noLinkedAccounts() : t("noAccount")}{" "}
+          {computer?.linked ? noLinkedAccounts(computer.where) : t("noAccount")}{" "}
           <a href="#/add-account">{t("addAccount")}</a>
         </Notice>
       )}
@@ -699,7 +699,14 @@ function ToolView(props: { id: string; options?: ToolPageOptions }) {
       {client.update && (
         <ToolUpdateCard key={client.id} client={client} onNote={setNote} onChanged={onConnectChanged} />
       )}
-      {test.outcome && <TestLine outcome={test.outcome} tool={name} model={client.model} />}
+      {test.outcome && (
+        <TestLine
+          outcome={test.outcome}
+          tool={name}
+          model={client.model}
+          canSwitch={byPluxy && paste?.models?.some((m) => m !== client.model)}
+        />
+      )}
       {status === "configured" && client.key_id && <ToolPageActivity key={client.key_id} client={client} />}
       {canCoreConnect && showSettings && (
         <ChangesSection
@@ -707,9 +714,12 @@ function ToolView(props: { id: string; options?: ToolPageOptions }) {
           tool={name}
           model={pickedModel}
           onModel={setPickedModel}
-          onPasteModel={(m) => {
-            setPasteModel(m);
-            if (pickedModel === undefined) setConfiguredModel(m);
+          onPaste={(data) => {
+            setPaste(data);
+            if (!pickedModel || !data.models?.includes(pickedModel)) {
+              setPickedModel(undefined);
+              setConfiguredModel(data.model);
+            }
           }}
         />
       )}

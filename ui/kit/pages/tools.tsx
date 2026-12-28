@@ -64,7 +64,7 @@ import { sendOnVersion } from "./settingsWrite.rules";
 import { onThisMachine } from "./setup.helpers";
 import { pageTitle } from "./titles";
 import { ACTIVITY_QUERY, activityOf, type ToolActivity, useToolRequests } from "./toolActivity";
-import { noLinkedAccounts, refusedTest, testFix } from "./toolFix";
+import { homeAccess, noLinkedAccounts, refusedTest, testFix } from "./toolFix";
 import { ToolMark, toolHref } from "./toolMark";
 import { LastAnswer, startsWithText, ToolActivityChart } from "./toolRowParts";
 import {
@@ -396,6 +396,21 @@ export function modelOptions(
     : [{ value: selected, label: selected, hint: t("unavailable"), disabled: true }, ...listed];
 }
 
+export function useToolPaste(id: string, model?: string) {
+  const { api } = useKit();
+  const paste = useLoad("clientPaste", async () => {
+    const result = await api.clientPaste(id, undefined, model);
+    return model && result.status === 422 && result.error?.code === "refused" ? api.clientPaste(id) : result;
+  });
+  const askedFor = useRef(model);
+  useEffect(() => {
+    if (askedFor.current === model) return;
+    askedFor.current = model;
+    paste.reload();
+  }, [model, paste.reload]);
+  return paste;
+}
+
 export function Steps(props: {
   client: SetupClient;
   made: MadeKeys;
@@ -408,13 +423,7 @@ export function Steps(props: {
   const tool = props.client.name;
   const modelId = useId();
   const model = props.model;
-  const paste = useLoad("clientPaste", () => api.clientPaste(props.client.id, undefined, model));
-  const askedFor = useRef(model);
-  useEffect(() => {
-    if (askedFor.current === model) return;
-    askedFor.current = model;
-    paste.reload();
-  }, [model, paste.reload]);
+  const paste = useToolPaste(props.client.id, model);
   const keys = useLoad("keys", api.clientKeys);
   const ownKeys = (keys.data?.keys ?? []).filter((k) => k.source !== "home");
   const earlier = ownKeys.filter((k) => k.label?.trim() === tool).length;
@@ -796,6 +805,7 @@ export function useRowNote() {
 }
 
 export function NoteLine(props: { note: RowNote; onUndo?: () => void; onReconnect?: () => void }) {
+  const computer = useComputer();
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => ref.current?.focus(), [props.note]);
   useLayoutEffect(() => {
@@ -818,7 +828,7 @@ export function NoteLine(props: { note: RowNote; onUndo?: () => void; onReconnec
         {props.note.failedTest === "unserved" && (
           <>
             {" "}
-            <a href="#/accounts">{t("accounts")}</a>
+            {computer?.linked && homeAccess(computer.where)} <a href="#/accounts">{t("accounts")}</a>
             {props.note.modelHref && (
               <>
                 {" "}
@@ -918,6 +928,7 @@ export function ToolListView(
   const remote = props.remote ?? !onThisMachine(host.address);
   const requests = useToolRequests(setup.data?.found.clients ?? [], () => props.onUsed?.());
   const rows = {
+    noAccount: state.accounts.data?.accounts.length === 0,
     usage: props.usage,
     requests,
     toolAction: props.toolAction,
@@ -936,7 +947,7 @@ export function ToolListView(
   const noAccount = state.accounts.phase === "ready" && state.accounts.data?.accounts.length === 0;
   const account = (
     <Notice tone="warn">
-      {computer?.linked ? noLinkedAccounts() : t("noAccount")}{" "}
+      {computer?.linked ? noLinkedAccounts(computer.where) : t("noAccount")}{" "}
       {props.onAddAccount ? (
         <Button size="small" onClick={props.onAddAccount}>
           {t("addAccount")}
@@ -1023,6 +1034,7 @@ export function ToolListView(
 }
 
 function ToolListRow(props: {
+  noAccount: boolean;
   client: SetupClient;
   custom?: ComponentChildren;
   connect: boolean;
@@ -1040,7 +1052,6 @@ function ToolListRow(props: {
   const { client } = props;
   const { api, unauthorized } = useKit();
   const p = usePrivacy();
-  const computer = useComputer();
   const [testing, setTesting] = useState(false);
   const [changing, setChanging] = useState(false);
   const tool = client.name;
@@ -1066,14 +1077,14 @@ function ToolListRow(props: {
         request: r.request_id,
       });
     }
-    const refused = refusedTest(reply.error?.code, tool, client.model, computer?.linked);
+    const refused = refusedTest(reply.error?.code, tool, client.model);
     if (refused) {
       const unserved = reply.error?.code === "unserved";
       return props.onNote({
         tone: "danger",
         text: refused,
         failedTest: unserved ? "unserved" : "other",
-        modelHref: unserved && props.connect ? toolHref(client.id) : undefined,
+        modelHref: unserved && props.connect && !props.noAccount ? toolHref(client.id) : undefined,
         reconnect: !unserved && props.connect,
       });
     }
@@ -1208,6 +1219,7 @@ function ToolListRow(props: {
 }
 
 function ToolRows(props: {
+  noAccount: boolean;
   groups: ToolGroups;
   toolAction?: ToolsOptions["toolAction"];
   toolConnectable?: ToolsOptions["toolConnectable"];
@@ -1244,6 +1256,7 @@ function ToolRows(props: {
     const own = props.extraTools?.includes(client) === true;
     return (
       <ToolListRow
+        noAccount={props.noAccount}
         key={client.id}
         client={client}
         custom={hasCustom ? custom : undefined}

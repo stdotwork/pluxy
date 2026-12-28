@@ -119,10 +119,11 @@ function world(
       }
       const models = init.models ?? [];
       const target = clients.find((c) => c.id === id);
-      const asked =
-        new URLSearchParams(path.split("?")[1] ?? "").get("model") ||
-        (target?.connected_by_pluxy && target.model) ||
-        models[0];
+      const requested = new URLSearchParams(path.split("?")[1] ?? "").get("model");
+      if (requested && !models.includes(requested)) {
+        return { status: 422, error: { code: "refused", message: `pluxy does not serve ${requested}` } };
+      }
+      const asked = requested || (target?.connected_by_pluxy && target.model) || models[0];
       const baseUrl = init.baseUrl ?? "http://127.0.0.1:8317";
       return {
         status: 200,
@@ -531,7 +532,7 @@ test("an unavailable saved model needs an explicit replacement even when only on
   expect(line?.textContent).toContain("gone");
   expect(line?.textContent).not.toContain("your home");
   expect(buttons(m.root).map((b) => b.textContent.trim())).not.toContain("Connect again");
-  const picker = combobox(m.root, "Model Codex starts with");
+  const picker = combobox(fact(m.root, "Model"), "Model Codex starts with");
   if (!picker) throw new Error("no picker for the one other model");
   await click(picker);
   const saved = options(m.root).find((o) => o.textContent.includes("gone"));
@@ -545,6 +546,43 @@ test("an unavailable saved model needs an explicit replacement even when only on
     { label: "Codex", model: "shared" },
   ]);
   expect(w.calls.filter((c) => c.path.endsWith("/test"))).toHaveLength(1);
+});
+
+test("a model removed after selection cannot be sent by Connect again", async () => {
+  const connected = client("codex", "Codex", {
+    state: "configured",
+    connected_by_pluxy: true,
+    model: "lost",
+  });
+  const models = ["first"];
+  const w = world({ clients: [connected], models });
+  const m = await open("#/tools/codex", w);
+  const choose = (name: string) => pickModel(fact(m.root, "Model"), "Model Codex starts with", name);
+  await choose("first");
+  models.splice(0, 1, "now-served");
+  await w.emit({ type: "config.changed" });
+  expect(buttons(m.root).map((b) => b.textContent.trim())).not.toContain("Connect again");
+  await choose("now-served");
+  await click(button(m.root, "Connect again"));
+  expect(w.calls.filter((c) => c.path.endsWith("/connect")).map((c) => c.body)).toEqual([
+    { label: "Codex", model: "now-served" },
+  ]);
+});
+
+test("a failed test cannot suggest Connect again without a choice of models in pluxy", async () => {
+  for (const managed of [true, false]) {
+    const w = world({
+      clients: [{ ...CLAUDE, state: "configured", connected_by_pluxy: managed, model: "gone" }],
+      models: managed ? [] : ["other"],
+      test: () => ({ status: 422, error: { code: "unserved", message: "no account can serve gone" } }),
+    });
+    const m = await open("#/tools/claude-code", w);
+    await click(button(m.root, "Send a test request"));
+    const line = byPart(m.root, "tool-test-line")[0];
+    expect(line?.textContent).toContain("gone");
+    expect(line?.textContent).not.toContain("Connect again");
+    await m.unmount();
+  }
 });
 
 test("a saved connection that fails its check can be repaired without changing the model", async () => {

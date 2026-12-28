@@ -1933,7 +1933,9 @@ test("a linked computer offers to switch models or check access at home without 
     }),
   });
   const m = await w.mount(
-    <ComputerContext.Provider value={{ label: "Linked computer", where: "this computer", linked: true }}>
+    <ComputerContext.Provider
+      value={{ label: "Linked computer · WorkLaptop", where: "WorkLaptop", linked: true }}
+    >
       <ToolsPage />
     </ComputerContext.Provider>,
   );
@@ -1941,6 +1943,7 @@ test("a linked computer offers to switch models or check access at home without 
   const note = withPart(m.root, "tool-note")[0];
   if (!note) throw new Error("missing test result");
   expect(note.textContent).toContain("opus");
+  expect(note.textContent).toContain("WorkLaptop");
   expect(note.textContent).toContain("Devices");
   expect(note.textContent).toContain("your home");
   expect(note.textContent).not.toContain("pluxy tool connect");
