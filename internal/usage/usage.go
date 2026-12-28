@@ -234,6 +234,7 @@ type Store struct {
 	sumMu      sync.Mutex
 	summaries  map[string]*daySummaryFile
 	boundaries []*boundaryDay
+	calendars  []*boundaryDay
 }
 
 func (s *Store) SetLimits(maxEvents int, maxAge time.Duration) {
@@ -564,10 +565,11 @@ const (
 var dimensions = [5]Dimension{ByModel, ByProvider, ByAccount, ByKey, ByDevice}
 
 type Detail struct {
-	Split Dimension
-	Flows bool
-	Clock bool
-	Zone  *time.Location
+	Calendar bool
+	Split    Dimension
+	Flows    bool
+	Clock    bool
+	Zone     *time.Location
 }
 
 const maxSplit = 24
@@ -619,6 +621,7 @@ type Summary struct {
 	Split         []SplitSeries `json:"split,omitzero"`
 	Flows         []Flow        `json:"flows,omitzero"`
 	Clock         []ClockHour   `json:"clock,omitzero"`
+	DayBasis      string        `json:"day_basis,omitempty"`
 	ClockBasis    string        `json:"clock_basis,omitempty"`
 	Oldest        *time.Time    `json:"oldest,omitempty"`
 	Evicted       uint64        `json:"evicted"`
@@ -679,12 +682,24 @@ func (s *Store) summarize(f Filter, bucket time.Duration, buckets int, detail De
 		}
 	}
 
+	var window seriesWindow
+	var midnights []time.Time
+	var dayBasis string
+	if detail.Calendar {
+		window = calendarWindow(f, nowUTC, detail.Zone)
+		midnights = window.starts[1:]
+		dayBasis = "local"
+	}
+	boundaries := f.boundaries(midnights)
 	var daySummaries []*daySummaryFile
 	var today todayView
 	if dir != "" {
-		daySummaries = s.summaryDays(f, todayDay, incompleteToday)
+		daySummaries = s.summaryDaysWithBoundaries(f, todayDay, incompleteToday, boundaries)
 	}
 	if byHour {
+		if b := boundaries[todayDay]; b != nil {
+			snap.midnights = b.clipped.midnights
+		}
 		s.todayMu.Lock()
 		defer s.todayMu.Unlock()
 		var ok bool
@@ -705,7 +720,9 @@ func (s *Store) summarize(f Filter, bucket time.Duration, buckets int, detail De
 		updateOldest(todayEvents[i].Timestamp)
 	}
 
-	window := resolveWindow(f, nowUTC, oldest, bucket, buckets, detail.Zone)
+	if !detail.Calendar {
+		window = resolveWindow(f, nowUTC, oldest, bucket, buckets, detail.Zone)
+	}
 	state := summaryState{Series: make([]Bucket, len(window.starts)), window: window,
 		groups: [5]map[string]*Group{{}, {}, {}, {}, {}}, detail: newDetailState(detail)}
 	for i, start := range window.starts {
@@ -717,6 +734,7 @@ func (s *Store) summarize(f Filter, bucket time.Duration, buckets int, detail De
 		if err != nil {
 			continue
 		}
+		edge := boundaries[ds.Day]
 		for i := range ds.Rows {
 			r := &ds.Rows[i]
 			hourStart := dayStart.Add(time.Duration(r.Hour) * time.Hour)
@@ -735,7 +753,15 @@ func (s *Store) summarize(f Filter, bucket time.Duration, buckets int, detail De
 			part := r.bucket()
 			state.detail.addFlow(names, part)
 			state.detail.addClock(hourStart, part)
-			b := window.at(hourStart)
+			at := hourStart
+			if detail.Calendar && edge != nil && edge.includes(r.Hour) {
+				if edge.info == nil && ds.Day != todayDay {
+					dayBasis = "approximate"
+				} else if cut := edge.clipped.midnight(r.Hour); r.afterMidnight && !cut.IsZero() {
+					at = cut
+				}
+			}
+			b := window.at(at)
 			if b < 0 && hourEnd.After(window.starts[0]) {
 				b = 0
 			}
@@ -756,6 +782,7 @@ func (s *Store) summarize(f Filter, bucket time.Duration, buckets int, detail De
 	}
 
 	sum := Summary{
+		DayBasis:      dayBasis,
 		BucketSeconds: int64(window.bucket / time.Second),
 		Totals:        state.Totals,
 		Series:        state.Series,

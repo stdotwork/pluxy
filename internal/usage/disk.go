@@ -53,14 +53,15 @@ type diskEvent struct {
 }
 
 type summaryKey struct {
-	Hour       int    `json:"hour"`
-	Model      string `json:"model,omitempty"`
-	Provider   string `json:"provider,omitempty"`
-	Account    string `json:"account,omitempty"`
-	KeyID      string `json:"key_id,omitempty"`
-	Device     string `json:"device,omitempty"`
-	DeviceName string `json:"device_name,omitempty"`
-	Failed     bool   `json:"failed,omitempty"`
+	Hour          int    `json:"hour"`
+	Model         string `json:"model,omitempty"`
+	Provider      string `json:"provider,omitempty"`
+	Account       string `json:"account,omitempty"`
+	KeyID         string `json:"key_id,omitempty"`
+	Device        string `json:"device,omitempty"`
+	DeviceName    string `json:"device_name,omitempty"`
+	Failed        bool   `json:"failed,omitempty"`
+	afterMidnight bool
 }
 
 type summaryRow struct {
@@ -941,6 +942,10 @@ func (s *Store) listClosedDays(f Filter, todayDay string) []string {
 }
 
 func (s *Store) summaryDays(f Filter, todayDay string, incompleteToday bool) []*daySummaryFile {
+	return s.summaryDaysWithBoundaries(f, todayDay, incompleteToday, f.boundaries(nil))
+}
+
+func (s *Store) summaryDaysWithBoundaries(f Filter, todayDay string, incompleteToday bool, boundaries map[string]*boundaryDay) []*daySummaryFile {
 	days := s.listClosedDays(f, todayDay)
 	if (incompleteToday && s.writtenSeq.Load() < s.queuedSeq.Load()) ||
 		s.writtenSeq.Load() < s.closedQueuedSeq.Load() ||
@@ -951,7 +956,7 @@ func (s *Store) summaryDays(f Filter, todayDay string, incompleteToday bool) []*
 	if len(days) == 0 {
 		return nil
 	}
-	return s.loadSummaries(days, f.boundaries())
+	return s.loadSummaries(days, boundaries)
 }
 
 func (s *Store) needsClosedFlush(days []string) bool {
@@ -986,7 +991,7 @@ func (s *Store) loadSummaries(days []string, boundaries map[string]*boundaryDay)
 		b := boundaries[day]
 		var cached *daySummaryFile
 		if ds := s.summaries[day]; ds != nil && summaryFitsDayFile(ds, rawPath) {
-			if b == nil || b.reuse(s.boundaries, rawPath) {
+			if b == nil || !b.populated(ds.Rows) || b.reuse(s, rawPath) {
 				found[i] = ds
 				continue
 			}
@@ -1016,7 +1021,7 @@ func (s *Store) readDaySummary(day, rawPath string, ds *daySummaryFile, b *bound
 	if ds == nil {
 		ds = readSummaryFile(sumPath, day, rawPath)
 	}
-	if ds != nil && b == nil {
+	if ds != nil && (b == nil || !b.populated(ds.Rows)) {
 		return ds
 	}
 	at, err := os.Lstat(rawPath)
@@ -1043,7 +1048,11 @@ func (s *Store) readDaySummary(day, rawPath string, ds *daySummaryFile, b *bound
 	}
 	var hours hourRows
 	snapshot := &io.LimitedReader{R: file, N: rawBytes}
-	if err := readDayRecords(snapshot, nil, func(e Event) {
+	var keep func([]byte) bool
+	if ds != nil && len(b.clipped.midnights) > 0 {
+		keep = b.mayHold
+	}
+	if err := readDayRecords(snapshot, keep, func(e Event) {
 		hour := e.Timestamp.UTC().Hour()
 		if ds == nil {
 			hours.add(&e, hour)

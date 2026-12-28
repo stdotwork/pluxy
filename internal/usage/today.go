@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"time"
 
@@ -19,6 +20,7 @@ const (
 )
 
 type hourRows struct {
+	midnights []time.Time
 	rows      []summaryRow
 	lastEvent []uint64
 	index     map[summaryKey]int
@@ -44,12 +46,24 @@ func (k summaryKey) bytes() int {
 	return hourRowBytes + len(k.Model) + len(k.Provider) + len(k.Account) + len(k.KeyID) + len(k.Device) + len(k.DeviceName)
 }
 
+func (h *hourRows) midnight(hour int) time.Time {
+	for _, at := range h.midnights {
+		if at.Hour() == hour {
+			return at
+		}
+	}
+	return time.Time{}
+}
+
 func (h *hourRows) add(e *Event, hour int) {
 	if !e.Timestamp.IsZero() && (h.oldest == nil || e.Timestamp.Before(*h.oldest)) {
 		oldest := e.Timestamp
 		h.oldest = &oldest
 	}
 	k := e.summaryKey(hour)
+	if at := h.midnight(hour); !at.IsZero() {
+		k.afterMidnight = !e.Timestamp.Before(at)
+	}
 	i, ok := h.index[k]
 	if !ok {
 		if h.index == nil {
@@ -109,6 +123,7 @@ type todayRows struct {
 }
 
 type ringSnapshot struct {
+	midnights         []time.Time
 	day               string
 	start             time.Time
 	incomplete        bool
@@ -174,7 +189,7 @@ func (snap *ringSnapshot) holds(mark todayMark) bool {
 
 func (s *Store) viewTodayLocked(f Filter, snap ringSnapshot) (todayView, bool) {
 	c := s.today
-	if c != nil && (c.day != snap.day || c.fromFile != snap.incomplete) {
+	if c != nil && (c.day != snap.day || c.fromFile != snap.incomplete || len(snap.midnights) > 0 && !slices.Equal(c.midnights, snap.midnights)) {
 		c = nil
 	}
 	if snap.incomplete {
@@ -184,7 +199,7 @@ func (s *Store) viewTodayLocked(f Filter, snap ringSnapshot) (todayView, bool) {
 		if snap.floor != 0 {
 			return todayView{}, false
 		}
-		c = &todayRows{todayMark: todayMark{day: snap.day}}
+		c = &todayRows{todayMark: todayMark{day: snap.day}, hourRows: hourRows{midnights: snap.midnights}}
 	}
 	for i := range snap.events {
 		e := &snap.events[i]
@@ -256,7 +271,7 @@ func (s *Store) readTodayRows(snap ringSnapshot, c *todayRows) (*todayRows, *Eve
 		if s.onReadRaw != nil {
 			s.onReadRaw(snap.day)
 		}
-		c = &todayRows{todayMark: todayMark{day: snap.day, fromFile: true}}
+		c = &todayRows{todayMark: todayMark{day: snap.day, fromFile: true}, hourRows: hourRows{midnights: snap.midnights}}
 	}
 	unfinished, err := c.readFrom(file, info, snap.start)
 	return c, unfinished, err

@@ -274,3 +274,151 @@ func TestTwoPartialHoursInOneClosedDay(t *testing.T) {
 		}
 	}
 }
+
+func TestCalendarDatesAcrossClockChanges(t *testing.T) {
+	for _, tc := range []struct {
+		zone, midnight          string
+		hoursBefore, hoursAfter time.Duration
+	}{
+		{"UTC", "2026-10-03T00:00:00Z", 24 * time.Hour, 24 * time.Hour},
+		{"Asia/Kolkata", "2026-10-03T18:30:00Z", 24 * time.Hour, 24 * time.Hour},
+		{"Asia/Kathmandu", "2026-10-03T18:15:00Z", 24 * time.Hour, 24 * time.Hour},
+		{"Australia/Adelaide", "2026-10-03T14:30:00Z", 24 * time.Hour, 23 * time.Hour},
+		{"Australia/Lord_Howe", "2026-04-05T13:30:00Z", 24*time.Hour + 30*time.Minute, 24 * time.Hour},
+		{"America/St_Johns", "2026-11-01T02:30:00Z", 24 * time.Hour, 25 * time.Hour},
+		{"America/Santiago", "2026-09-06T04:00:00Z", 24 * time.Hour, 23 * time.Hour},
+	} {
+		t.Run(tc.zone, func(t *testing.T) {
+			zone, err := time.LoadLocation(tc.zone)
+			if err != nil {
+				t.Fatal(err)
+			}
+			cut, err := time.Parse(time.RFC3339, tc.midnight)
+			if err != nil {
+				t.Fatal(err)
+			}
+			f := Filter{Since: cut.Add(-tc.hoursBefore), Until: cut.Add(tc.hoursAfter)}
+			dir := t.TempDir()
+			for i, at := range []time.Time{f.Since.Add(-time.Nanosecond), f.Since, cut.Add(-time.Nanosecond), cut, cut.Add(15 * time.Minute), f.Until.Add(-time.Nanosecond), f.Until} {
+				appendEvents(t, filepath.Join(dir, at.Format(dayLayout)+daySuffix), Event{
+					Seq: uint64(i + 1), Timestamp: at, Model: "m", KeyID: "k", Failed: i == 3, Tokens: Tokens{Total: i64(1 << i)}, CostUSD: f64(0.25),
+				})
+			}
+			s, err := openStore(Options{Dir: dir}, func() time.Time { return cut.AddDate(0, 0, 4) }, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer s.Close()
+			d := Detail{Zone: zone, Calendar: true, Clock: true, Flows: true, Split: ByModel}
+			got := s.SummarizeDetail(f, 24*time.Hour, 0, d)
+			want := []Bucket{{Start: f.Since, Requests: 2, Tokens: 6, CostUSD: 0.5}, {Start: cut, Requests: 3, Failure: 1, Tokens: 56, CostUSD: 0.75}}
+			if got.DayBasis != "local" || got.Requests != 5 || got.Tokens.Total != 62 || got.Failure != 1 || !slices.Equal(got.Series, want) ||
+				len(got.Split) != 1 || !slices.Equal(got.Split[0].Series, want) || len(got.Flows) != 1 || got.Flows[0].Requests != 5 {
+				t.Fatalf("got %q %v and split %v, want %v", got.DayBasis, got.Series, got.Split, want)
+			}
+			d.Calendar = false
+			if legacy := s.SummarizeDetail(f, 24*time.Hour, 0, d); got.ClockBasis != ClockBasis || !slices.Equal(got.Clock, legacy.Clock) {
+				t.Fatalf("clock %v, legacy %v", got.Clock, legacy.Clock)
+			}
+		})
+	}
+}
+
+func TestCalendarReusesOnlyUnchangedHours(t *testing.T) {
+	dir := t.TempDir()
+	zone, err := time.LoadLocation("Asia/Kolkata")
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := time.Date(2026, 12, 1, 0, 0, 0, 0, zone).UTC()
+	now := first.AddDate(0, 0, 12)
+	for i := range 8 {
+		at := first.AddDate(0, 0, i)
+		if i == 3 {
+			at = at.Add(-time.Hour)
+		}
+		appendEvents(t, filepath.Join(dir, at.Format(dayLayout)+daySuffix),
+			Event{Seq: uint64(i*2 + 1), Timestamp: at.Add(-time.Minute), Model: "m"},
+			Event{Seq: uint64(i*2 + 2), Timestamp: at.Add(time.Minute), Model: "m"})
+	}
+	s, err := openStore(Options{Dir: dir}, func() time.Time { return now }, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if got := s.Summarize(Filter{}, time.Hour, 0); got.Requests != 16 {
+		t.Fatal(got.Requests)
+	}
+	reads := 0
+	s.onReadRaw = func(string) { reads++ }
+	d := Detail{Zone: zone, Calendar: true, Split: ByModel}
+	f := Filter{Since: first, Until: first.AddDate(0, 0, 7)}
+	check := func(basis string, want []int64, wantReads int) {
+		t.Helper()
+		got := s.SummarizeDetail(f, 24*time.Hour, 0, d)
+		var sum int64
+		var perDay []int64
+		for _, day := range got.Series {
+			perDay = append(perDay, day.Requests)
+			sum += day.Requests
+		}
+		if got.DayBasis != basis || sum != got.Requests || !slices.Equal(perDay, want) || reads != wantReads {
+			t.Fatalf("basis %q, counts %v, total %d, reads %d, want %q, %v, %d reads", got.DayBasis, perDay, got.Requests, reads, basis, want, wantReads)
+		}
+	}
+	check("local", []int64{2, 2, 3, 1, 2, 2, 2}, 7)
+	f.Model = "m"
+	check("local", []int64{2, 2, 3, 1, 2, 2, 2}, 7)
+	midnight := first.AddDate(0, 0, 2)
+	s.Add(Event{Timestamp: midnight, Model: "m"})
+	s.Flush()
+	check("local", []int64{2, 2, 4, 1, 2, 2, 2}, 8)
+	if res, err := s.Import([]Event{{Timestamp: midnight.Add(time.Second), Model: "m"}}); err != nil || res.Imported != 1 {
+		t.Fatalf("import %+v: %v", res, err)
+	}
+	check("local", []int64{2, 2, 5, 1, 2, 2, 2}, 9)
+	check("local", []int64{2, 2, 5, 1, 2, 2, 2}, 9)
+	s.keepDays.Store(1)
+	s.prune()
+	check("approximate", []int64{4, 4, 2, 2, 2, 2, 2}, 9)
+	f.Model = "absent"
+	check("local", []int64{0, 0, 0, 0, 0, 0, 0}, 9)
+}
+
+func TestCalendarSplitsTodayAndPartialDates(t *testing.T) {
+	cut := time.Date(2026, 12, 20, 18, 30, 0, 0, time.UTC)
+	for _, maxEvents := range []int{1, 100} {
+		now := cut.Add(time.Hour)
+		s, err := openStore(Options{Dir: t.TempDir(), MaxEvents: maxEvents}, func() time.Time { return now }, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer s.Close()
+		for _, minute := range []int{-20, -1, 0, 15, 25} {
+			s.Add(Event{Timestamp: cut.Add(time.Duration(minute) * time.Minute), Model: "m"})
+		}
+		s.Flush()
+		f := Filter{Since: cut.AddDate(0, 0, -1)}
+		zone, err := time.LoadLocation("Asia/Kolkata")
+		if err != nil {
+			t.Fatal(err)
+		}
+		check := func(local bool, first, second int64) {
+			t.Helper()
+			got := s.SummarizeDetail(f, 24*time.Hour, 0, Detail{Calendar: local, Zone: zone})
+			if got.Requests != first+second || len(got.Series) != 2 || got.Series[0].Requests != first || got.Series[1].Requests != second {
+				t.Fatalf("calendar %t: got %v, want %d and %d", local, got.Series, first, second)
+			}
+		}
+		check(false, 5, 0)
+		check(true, 2, 3)
+		check(false, 5, 0)
+		s.Add(Event{Timestamp: cut.Add(time.Second), Model: "m"})
+		s.Flush()
+		check(true, 2, 4)
+		f.Since, f.Until = cut.Add(-15*time.Minute), cut.Add(20*time.Minute)
+		check(true, 1, 3)
+		now = now.AddDate(0, 0, 3)
+		check(true, 1, 3)
+	}
+}
