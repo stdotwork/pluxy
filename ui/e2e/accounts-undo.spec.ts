@@ -67,15 +67,28 @@ test("Undo after Turn on turns off only what was off", async ({ page }) => {
   expect(await turnedOff()).toEqual(["claude-team"]);
 });
 
-test("Undo restores each pause as it stood at Turn on, except those that have ended", async ({ page }) => {
+test("Turn on leaves a newer pause in place when another client replaces the selected pause", async ({
+  page,
+}) => {
   await picking(page);
-  for (const name of ["Team seat", "Work", "Home", "Main"]) await pick(page, name).check();
+  await pick(page, "Team seat").check();
+  expect((await setDisabled("claude-team", false)).status).toBe(200);
+  expect((await setDisabled("claude-team", true)).status).toBe(200);
+  await action(page, "Turn on").click();
+  await expect(page.getByRole("alert")).toContainText("Team seat");
+  expect(await turnedOff()).toEqual(["claude-team"]);
+  await expect(undo(page)).toHaveCount(0);
+});
+
+test("Undo restores each pause as it stood at Turn on, except those that have ended", async ({ page }) => {
   const now = Date.now();
   const until = new Date(now + 3_600_000).toISOString().replace("Z", "123456Z");
   const pause = async (id: string, deadline: string) =>
     core.mgmt("PATCH", `/accounts/${id}`, { disabled: true, disabled_until: deadline });
   expect((await pause("work-max", until)).status).toBe(200);
   expect((await pause("home-max", new Date(now + 60_000).toISOString())).status).toBe(200);
+  await picking(page);
+  for (const name of ["Team seat", "Work", "Home", "Main"]) await pick(page, name).check();
   await action(page, "Turn on").click();
   await expect(notice(page, "Turned on 3 accounts")).toBeVisible();
   expect(await turnedOff()).toEqual([]);

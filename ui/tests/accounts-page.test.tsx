@@ -1071,7 +1071,7 @@ test("a row's menu puts the account first without opening it", async () => {
 });
 
 test("the pause menu and Remove show how many computers would have no other account from home", async () => {
-  const page = await mount([reply(account("main"), account("backup"))], {
+  const page = await mount([reply(account("main"), account("backup", { only_for: ["codex"] }))], {
     get: {
       "/devices": {
         accounts: [
@@ -1083,6 +1083,14 @@ test("the pause menu and Remove show how many computers would have no other acco
           { id: "a", name: "Laptop", limited_to: ["main", "expired"], online: false },
           { id: "b", name: "Desk", online: true },
           { id: "c", name: "Studio", limited_to: [], online: true },
+          { id: "d", name: "Old", held_back: { accounts: 1 }, online: true },
+          {
+            id: "e",
+            name: "Restricted only",
+            limited_to: ["backup"],
+            held_back: { accounts: 1 },
+            online: true,
+          },
         ],
       },
     },
@@ -1095,12 +1103,12 @@ test("the pause menu and Remove show how many computers would have no other acco
   };
   expect(reads()).toBe(0);
   await open("Turn off main");
-  const warning = "1 computer has no other account from home.";
+  const warning = "2 computers have no other account from home.";
   expect(page.text()).toContain(warning);
   expect(reads()).toBe(1);
   await open("Turn off main");
   await open("More for backup");
-  expect(page.text()).not.toContain(warning);
+  expect(page.text()).not.toContain("other account from home.");
   await open("More for backup");
   await open("More for main");
   expect(page.text()).toContain(warning);
@@ -1132,6 +1140,29 @@ test("a batch counts each computer once, even with local sign-ins, and ignores u
   await click(button(page.root, "Remove…"));
   expect(page.text().split("2 computers have no other account from home.")).toHaveLength(2);
   expect(page.changes()).toEqual([]);
+});
+
+test("Turn on skips missing and replaced pauses, and still works without revision support", async () => {
+  const old = account("older", { disabled: true });
+  const kept = account("kept", { disabled: true, pause_revision: "original" });
+  const replaced = account("replaced", { disabled: true, pause_revision: "first" });
+  const gone = account("gone", { disabled: true, pause_revision: "gone" });
+  const page = await mount([
+    reply(kept, gone, old, replaced),
+    reply(kept, old, { ...replaced, pause_revision: "second" }),
+  ]);
+  await click(button(page.root, "Select"));
+  await click(button(page.root, "Select all"));
+  const bar = all(page.root, "div").find((n) => attr(n, "data-part") === "batch");
+  if (!bar) throw new Error("missing batch toolbar");
+  await click(button(bar, "Turn on"));
+  const changed = page.calls.filter((c) => c.method === "PATCH");
+  expect(changed).toHaveLength(2);
+  expect(changed.find((c) => c.path === "/accounts/kept")?.body).toEqual({
+    disabled: false,
+    pause_revision: "original",
+  });
+  expect(changed.find((c) => c.path === "/accounts/older")?.body).toEqual({ disabled: false });
 });
 
 test("a row turns its account off, and Remove asks about that account alone", async () => {

@@ -400,6 +400,7 @@ function Loaded(props: {
               </BaseButton>
               {on ? (
                 <TurnOffButton
+                  all={props.all}
                   account={a}
                   label={t("turnOff")}
                   text={t("turnOff")}
@@ -542,6 +543,7 @@ function Loaded(props: {
           })}
         />
         <More
+          all={props.all}
           account={a}
           name={props.name}
           ids={ids}
@@ -717,6 +719,7 @@ function MoveToHome(props: { account: Account; name: string; reload: () => void;
 }
 
 function More(props: {
+  all: readonly Account[];
   account: Account;
   name: string;
   ids: readonly string[];
@@ -799,7 +802,7 @@ function More(props: {
       {removing && (
         <ConfigDialog title={t("removeTitle", { name: props.name })} close={() => setRemoving(false)}>
           <p>{t("removeText")}</p>
-          <LastShared accounts={[a]} />
+          <LastShared accounts={[a]} all={props.all} />
           {act.error && <Notice tone="danger">{p.text(act.error, props.ids)}</Notice>}
           <div class="actions">
             <Button

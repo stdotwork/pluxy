@@ -43,16 +43,21 @@ const t = strings("accountComputers", {
   there: "Sign in again, edit or remove it there. You can turn it off or on here.",
 });
 
-export function LastShared({ accounts }: { accounts: readonly Account[] }) {
+export function LastShared({ accounts, all }: { accounts: readonly Account[]; all?: readonly Account[] }) {
   const { api } = useKit();
   const read = useLoad("devices", api.devices);
   useCoreEvents([DEVICES_CHANGED, "account.changed"], read.reload);
   const data = read.phase === "ready" ? read.data : undefined;
   if (!data?.accounts || !data.devices) return null;
   const ids = new Set(accounts.map((a) => a.id));
+  const rules = new Map(all?.map((a) => [a.id, ruleOf(a).kind]));
   const count = data.devices.filter((d) => {
-    const shared = data.accounts.filter((a) => a.lent && selectsAccount(d, a.id));
-    return !d.held_back?.accounts && shared.length && shared.every((a) => ids.has(a.id));
+    let shared = data.accounts.filter((a) => a.lent && selectsAccount(d, a.id));
+    if (d.held_back?.accounts) {
+      if (shared.some((a) => !rules.has(a.id))) return false;
+      shared = shared.filter((a) => rules.get(a.id) === "every");
+    }
+    return shared.length && shared.every((a) => ids.has(a.id));
   }).length;
   return count ? (
     <div role="status" class="last-shared">

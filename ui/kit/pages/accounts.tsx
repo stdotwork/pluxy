@@ -133,6 +133,7 @@ const t = strings("accounts", {
     other: "Skipped {count} accounts set in pluxy's settings file.",
   },
   failure: "{name}: {error}",
+  changed: "This account changed. Check it again before turning it on or off.",
   addTo: "Add another {provider} account",
   addShort: "Add another",
   pausedSelecting:
@@ -676,6 +677,10 @@ function AccountList({ data }: { data: ReturnType<typeof useAccountPool> }) {
     for (const a of targets) {
       const previous = current.get(a.id);
       if (action === "turnOff" && previous?.disabled) continue;
+      if (turns && (!previous || (a.pause_revision && a.pause_revision !== previous.pause_revision))) {
+        errors.push(failure(t("changed"), a));
+        continue;
+      }
       let why: string | undefined;
       try {
         const r =
@@ -685,7 +690,12 @@ function AccountList({ data }: { data: ReturnType<typeof useAccountPool> }) {
               ? await api.removeAccount(a.id)
               : action === "clearCooldown"
                 ? await api.resetCooldown(a.id)
-                : await api.setDisabled(a.id, action === "turnOff", until, previous?.pause_revision);
+                : await api.setDisabled(
+                    a.id,
+                    action === "turnOff",
+                    until,
+                    a.pause_revision ?? previous?.pause_revision,
+                  );
         if (r.status === 401) {
           unauthorized();
           return;
@@ -784,6 +794,7 @@ function AccountList({ data }: { data: ReturnType<typeof useAccountPool> }) {
         ? dropOf(list ?? [], a.id, { edge: "first" })
         : undefined;
     return {
+      all: list,
       open: () => {
         location.hash = openHash(a.id);
       },
@@ -1107,7 +1118,7 @@ function AccountList({ data }: { data: ReturnType<typeof useAccountPool> }) {
                 <span class="accounts-batch-count num" aria-live="polite">
                   {t("selected", { count: selected.length })}
                 </span>
-                {selected.length > 0 && !asking && <LastShared accounts={selected} />}
+                {selected.length > 0 && !asking && <LastShared all={list} accounts={selected} />}
                 <div class="accounts-batch-actions">
                   {ordered.length > 0 && (
                     <Button variant="ghost" size="small" disabled={busy} onClick={toggleVisible}>
@@ -1184,7 +1195,7 @@ function AccountList({ data }: { data: ReturnType<typeof useAccountPool> }) {
           close={() => setAsking(undefined)}
         >
           <p>{t("removeText", { count: asking.targets.length })}</p>
-          <LastShared accounts={asking.targets} />
+          <LastShared all={list} accounts={asking.targets} />
           <div class="actions">
             <Button variant="danger" onClick={() => runBatch("remove", asking.chosen)}>
               {t("removeNow")}
