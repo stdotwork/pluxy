@@ -2,12 +2,14 @@ package extconfig
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"math/big"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -43,8 +45,45 @@ type Field struct {
 }
 
 type numericBound struct {
-	value *big.Float
-	text  string
+	text      string
+	sign      int
+	digits    string
+	magnitude int64
+}
+
+func decimal(text string) (numericBound, error) {
+	n := numericBound{text: text}
+	s, negative := strings.CutPrefix(text, "-")
+	mantissa, exponent, _ := strings.Cut(strings.ToLower(s), "e")
+	whole, fraction, _ := strings.Cut(mantissa, ".")
+	digits := strings.TrimLeft(whole+fraction, "0")
+	if digits == "" {
+		return n, nil
+	}
+	n.sign = 1
+	if negative {
+		n.sign = -1
+	}
+	n.digits = strings.TrimRight(digits, "0")
+	n.magnitude = int64(len(digits) - len(fraction))
+	if exponent != "" {
+		e, err := strconv.ParseInt(exponent, 10, 63)
+		if err != nil {
+			return numericBound{}, errors.New("has an exponent out of range")
+		}
+		n.magnitude += e
+	}
+	return n, nil
+}
+
+func (n numericBound) compare(other numericBound) int {
+	if n.sign != other.sign {
+		return cmp.Compare(n.sign, other.sign)
+	}
+	if n.magnitude != other.magnitude {
+		return n.sign * cmp.Compare(n.magnitude, other.magnitude)
+	}
+	return n.sign * strings.Compare(n.digits, other.digits)
 }
 
 type Schema struct {
@@ -261,11 +300,15 @@ func parseField(name string, raw json.RawMessage) (Field, error) {
 		if !ok {
 			return nil, nil
 		}
-		n, err := exact(v)
+		text := string(v)
+		if _, err := strconv.ParseFloat(text, 64); err != nil {
+			return nil, fmt.Errorf("%s must be a number", key)
+		}
+		n, err := decimal(text)
 		if err != nil {
 			return nil, fmt.Errorf("%s %w", key, err)
 		}
-		return &numericBound{value: n, text: string(v)}, nil
+		return &n, nil
 	}
 	var err error
 	if f.MinLength, err = count("minLength"); err != nil {
@@ -283,7 +326,7 @@ func parseField(name string, raw json.RawMessage) (Field, error) {
 	if f.Maximum, err = bound("maximum"); err != nil {
 		return Field{}, err
 	}
-	if f.Minimum != nil && f.Maximum != nil && f.Minimum.value.Cmp(f.Maximum.value) > 0 {
+	if f.Minimum != nil && f.Maximum != nil && f.Minimum.compare(*f.Maximum) > 0 {
 		return Field{}, errors.New("minimum is above maximum")
 	}
 	if v, ok := m["enum"]; ok {
@@ -341,10 +384,17 @@ func (f Field) Check(v json.RawMessage) error {
 		if f.Type == "integer" && (!n.IsInt() || n.Cmp(maxSafeInt) > 0 || n.Cmp(minSafeInt) < 0) {
 			return errors.New("must be a whole number from -(2^53) to 2^53")
 		}
-		if f.Minimum != nil && n.Cmp(f.Minimum.value) < 0 {
+		if f.Minimum == nil && f.Maximum == nil {
+			return nil
+		}
+		value, err := decimal(string(bytes.TrimSpace(v)))
+		if err != nil {
+			return err
+		}
+		if f.Minimum != nil && value.compare(*f.Minimum) < 0 {
 			return fmt.Errorf("must be at least %s", f.Minimum.text)
 		}
-		if f.Maximum != nil && n.Cmp(f.Maximum.value) > 0 {
+		if f.Maximum != nil && value.compare(*f.Maximum) > 0 {
 			return fmt.Errorf("must be at most %s", f.Maximum.text)
 		}
 	}
