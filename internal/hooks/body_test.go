@@ -104,6 +104,7 @@ func TestRequestTransformRefusesAnAnswerWithoutAUsableBody(t *testing.T) {
 		body []byte
 	}{
 		{"replace with an empty body", protocol.HookResult{Action: protocol.HookReplace}, nil},
+		{"replace with headers", protocol.HookResult{Action: protocol.HookReplace, Headers: map[string]string{"X-A": "b"}}, []byte(`{"model":"m"}`)},
 		{"replace with a body over the limit", protocol.HookResult{Action: protocol.HookReplace}, []byte(strings.Repeat("x", 17))},
 		{"continue with a body", protocol.HookResult{Action: protocol.HookContinue}, []byte("x")},
 		{"refuse", refusal(403, "c", "m"), nil},

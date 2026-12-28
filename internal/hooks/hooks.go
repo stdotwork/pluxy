@@ -360,15 +360,15 @@ func (p *Package) invalid(h *Hook, res protocol.HookResult, body []byte) string 
 	if h.decl.Mode == protocol.HookObserve && (res.Action != protocol.HookContinue || len(res.Headers) > 0) {
 		return fmt.Sprintf("an observe hook answers continue with nothing else, and it answered %q", res.Action)
 	}
+	if len(res.Headers) > 0 && (h.decl.Phase != protocol.HookPhaseAttempt || h.decl.Mode != protocol.HookTransform) {
+		return "only an attempt transform hook may set headers"
+	}
 	switch res.Action {
 	case protocol.HookContinue:
 		if len(body) > 0 {
 			return "it answered continue with a body"
 		}
 		if len(res.Headers) > 0 {
-			if h.decl.Phase != protocol.HookPhaseAttempt || h.decl.Mode != protocol.HookTransform {
-				return "only an attempt transform hook may set headers"
-			}
 			return checkHeaders(res.Headers)
 		}
 	case protocol.HookReplace:
@@ -385,8 +385,8 @@ func (p *Package) invalid(h *Hook, res protocol.HookResult, body []byte) string 
 		if h.decl.Mode != protocol.HookGate {
 			return "only a gate may answer refuse"
 		}
-		if len(body) > 0 || len(res.Headers) > 0 {
-			return "it answered refuse with a body or headers"
+		if len(body) > 0 {
+			return "it answered refuse with a body"
 		}
 		if res.Status < 400 || res.Status > 599 {
 			return fmt.Sprintf("its refusal has status %d, not 400 to 599", res.Status)
@@ -664,7 +664,6 @@ type tap struct {
 	req     protocol.HookRequest
 	mu      sync.Mutex
 	batch   []llm.Event
-	bytes   int
 	queue   [][]llm.Event
 	held    int
 	timer   *time.Timer
@@ -678,16 +677,10 @@ func (t *tap) add(ev llm.Event) {
 		t.h.stats.dropped.Add(1)
 		return
 	}
-	size := tapSize(ev)
-	if size > tapFrame {
+	if len(ev.Raw) > protocol.MaxFrame {
 		ev.Raw = nil
-		size = tapSize(ev)
-	}
-	if len(t.batch) > 0 && t.bytes+size > tapFrame {
-		t.cut()
 	}
 	t.batch = append(t.batch, ev)
-	t.bytes += size
 	t.held++
 	switch {
 	case ev.Terminal() || len(t.batch) >= TapBatch:
@@ -710,7 +703,7 @@ func (t *tap) cut() {
 		return
 	}
 	t.queue = append(t.queue, t.batch)
-	t.batch, t.bytes = nil, 0
+	t.batch = nil
 	if t.sending {
 		return
 	}
@@ -739,24 +732,45 @@ func (t *tap) send() {
 		events := t.queue[0]
 		t.queue = t.queue[1:]
 		t.mu.Unlock()
-		t.p.call(t.ctx, t.h, protocol.HookCall{Request: t.req, Events: events}, nil)
+		t.sendBatch(events)
 		t.mu.Lock()
 		t.held -= len(events)
 		t.mu.Unlock()
 	}
 }
 
-const tapFrame = protocol.MaxFrame - protocol.FrameHeadroom
-
-func tapSize(ev llm.Event) int {
-	n := len(ev.Raw) + 2*len(ev.Delta) + 1024
-	if ev.Media != nil {
-		n += len(ev.Media.Data)
+func (t *tap) sendBatch(events []llm.Event) {
+	const hookOverhead = 1024
+	limit := protocol.MaxFrame - protocol.JSONSize(t.req) - hookOverhead
+	send := func(batch []llm.Event) {
+		if len(batch) > 0 {
+			t.p.call(t.ctx, t.h, protocol.HookCall{Request: t.req, Events: batch}, nil)
+		}
 	}
-	if ev.Candidate != nil {
-		n += 2 * len(ev.Candidate.Delta)
+	start, used := 0, 0
+	for i := range events {
+		ev := events[i]
+		ev.Raw = nil
+		size := protocol.JSONSize(ev) + 1
+		if raw := events[i].Raw; len(raw) > 0 {
+			if withRaw := size + len(`,"raw":`) + len(raw); withRaw <= limit {
+				size = withRaw
+			} else {
+				events[i].Raw = nil
+			}
+		}
+		if used+size > limit {
+			send(events[start:i])
+			start, used = i, 0
+		}
+		if size > limit {
+			t.h.stats.dropped.Add(1)
+			start++
+			continue
+		}
+		used += size
 	}
-	return n
+	send(events[start:])
 }
 
 func countEvents(q [][]llm.Event) int {

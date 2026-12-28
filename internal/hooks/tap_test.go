@@ -1,9 +1,11 @@
 package hooks
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -261,23 +263,53 @@ func TestEveryReplyHookGetsTheEvents(t *testing.T) {
 	})
 }
 
+func quotedRaw(n int) json.RawMessage {
+	b := bytes.Repeat([]byte{'r'}, n)
+	b[0], b[n-1] = '"', '"'
+	return b
+}
+
+func TestReplyTapSplitsEscapedDeltas(t *testing.T) {
+	fc, _, release := blockingCaller()
+	defer release()
+	p, _ := newPackage(t, fc, replyTap())
+	tap := startTap(t, clientRequest(), p)
+	tap(deltas(0, 1)[0])
+	eventually(t, "the first call", func() bool { return fc.count() == 1 })
+	delta := strings.Repeat("\x01", 6<<20)
+	raw := quotedRaw(29 << 20)
+	tap(llm.Event{Type: llm.EventTextDelta, Delta: delta})
+	tap(llm.Event{Type: llm.EventTextDelta, Delta: delta, Raw: raw})
+	tap(llm.Event{Type: llm.EventTextDelta, Delta: strings.Repeat("\x01", 11<<20)})
+	tap(finishEvent)
+	release()
+	eventually(t, "the terminal event", func() bool { return endsWithTerminal(fc) })
+	if dropped := statusOf(p, "tap").Dropped; dropped != 1 {
+		t.Errorf("dropped %d, want only the event too large for a frame on its own", dropped)
+	}
+	_, all := delivered(fc)
+	if len(all) != 4 || all[1].Delta != delta || all[2].Delta != delta {
+		t.Fatalf("got %d events, want both deltas intact between the first and last events", len(all))
+	}
+	if all[2].Raw != nil {
+		t.Errorf("kept %d bytes of raw alongside the escaped delta", len(all[2].Raw))
+	}
+	for i, c := range fc.calls() {
+		if n := protocol.JSONSize(c.call); n > protocol.MaxFrame {
+			t.Errorf("call %d takes %d bytes, over the %d-byte frame", i, n, protocol.MaxFrame)
+		}
+	}
+}
+
 func TestReplyTapKeepsEveryCallWithinOneFrame(t *testing.T) {
 	fc := &fakeCaller{}
 	p, _ := newPackage(t, fc, replyTap())
 	tap := startTap(t, clientRequest(), p)
-	quoted := func(n int) json.RawMessage {
-		b := make([]byte, n)
-		for i := range b {
-			b[i] = 'r'
-		}
-		b[0], b[n-1] = '"', '"'
-		return b
-	}
 	in := []llm.Event{
-		{Type: llm.EventTextDelta, Index: 0, Delta: "a", Raw: quoted(protocol.MaxFrame + 1<<20)},
-		{Type: llm.EventTextDelta, Index: 0, Delta: "b", Raw: quoted(24 << 20)},
-		{Type: llm.EventTextDelta, Index: 0, Delta: "c", Raw: quoted(24 << 20)},
-		{Type: llm.EventTextDelta, Index: 0, Delta: "d", Raw: quoted(24 << 20)},
+		{Type: llm.EventTextDelta, Index: 0, Delta: "a", Raw: quotedRaw(protocol.MaxFrame + 1<<20)},
+		{Type: llm.EventTextDelta, Index: 0, Delta: "b", Raw: quotedRaw(24 << 20)},
+		{Type: llm.EventTextDelta, Index: 0, Delta: "c", Raw: quotedRaw(24 << 20)},
+		{Type: llm.EventTextDelta, Index: 0, Delta: "d", Raw: quotedRaw(24 << 20)},
 		finishEvent,
 	}
 	for _, ev := range in {
