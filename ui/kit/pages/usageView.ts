@@ -262,10 +262,7 @@ export function chartOf(
   const left = every.map((v, i) =>
     Math.max(0, cents(v - series.reduce((sum, s) => sum + (s.values[i] ?? 0), 0))),
   );
-  const shift =
-    span.unit === "hour"
-      ? hoursOf(span.before.since, span.since)
-      : span.starts.map((at) => daysBack(at, span.back));
+  const shift = span.starts.map((at) => daysBack(at, span.back));
   return {
     series,
     rest: total(left) > 0 ? { values: left, folded: all.length - series.length } : undefined,

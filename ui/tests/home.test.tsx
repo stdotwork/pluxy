@@ -1135,6 +1135,44 @@ describe("the page", () => {
     });
   }
 
+  test("midnight hides stale totals, even if yesterday's reads finish late", async () => {
+    jest.useFakeTimers();
+    const zone = process.env.TZ;
+    try {
+      process.env.TZ = "Asia/Kolkata";
+      setSystemTime(new Date(2026, 11, 27, 23, 59, 58));
+      const old = Promise.withResolvers<Reply<unknown>>();
+      const fresh = Promise.withResolvers<Reply<unknown>>();
+      const stale = summary(7);
+      const next = { ...good, usage: old.promise };
+      const page = await mount([{ ...good, usage: summary(6) }, next]);
+      const count = () => figure(page.root, "requests")?.[0];
+      expect(count()).toBe("6");
+      await page.refresh();
+      next.usage = fresh.promise;
+      await advance(2000);
+      expect(count()).toBeUndefined();
+      await act(async () => old.resolve(stale));
+      await settle();
+      expect(count()).toBeUndefined();
+      const newReads = page.calls.filter(
+        (q) => q.startsWith("GET /usage?") && q.includes("2026-12-27T18:30:00Z"),
+      );
+      expect(newReads).toHaveLength(2);
+      await act(async () => fresh.resolve(summary(1)));
+      await settle();
+      expect(count()).toBe("1");
+      expect(
+        parts(page.root, "ch-column", "class").some((col) => attr(col, "aria-label")?.includes("12:30")),
+      ).toBe(true);
+    } finally {
+      setSystemTime();
+      jest.useRealTimers();
+      if (zone === undefined) delete process.env.TZ;
+      else process.env.TZ = zone;
+    }
+  });
+
   test("a slow usage summary holds back neither the accounts nor the requests", async () => {
     const usage = Promise.withResolvers<Reply<unknown>>();
     const page = await mount([{ ...good, usage: usage.promise, events: eventsOf(request(9)) }]);

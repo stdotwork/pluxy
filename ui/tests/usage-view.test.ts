@@ -302,6 +302,23 @@ test("a picked date clips both ends of the chart, including the split series and
   }
 });
 
+test("the comparison combines yesterday's repeated hour and keeps its last hour", () => {
+  inZone("America/New_York");
+  const span = spanOf({ range: "day", day: "2026-11-02" }, now);
+  const before = summary({
+    series: [
+      bucket("2026-11-01T05:00:00Z", 2),
+      bucket("2026-11-01T06:00:00Z", 3),
+      bucket("2026-11-02T04:00:00Z", 1),
+    ],
+  });
+  const chart = chartOf(summary({ series: [] }), before, span, "requests");
+  expect(chart.before).toHaveLength(24);
+  expect(chart.before[1]).toBe(5);
+  expect(chart.before[23]).toBe(1);
+  expect(chart.before.reduce((sum, n) => sum + n, 0)).toBe(6);
+});
+
 test("a column opens the requests of its own day", () => {
   inZone("UTC");
   const v = view("show=failed&key=k1");

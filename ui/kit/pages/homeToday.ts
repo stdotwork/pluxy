@@ -4,6 +4,7 @@ import { daysBack, hourEnd, hoursOf, iso, type Measure, midnight, placed } from 
 export function homeQueries(now: Date) {
   const day = midnight(now);
   return {
+    day: day.getTime(),
     today: `since=${iso(day)}&bucket=1h&split=key&flows=true`,
     yesterday: `since=${iso(midnight(day, -1))}&until=${iso(day)}&bucket=1h&split=key`,
   };
@@ -17,7 +18,8 @@ export function daysAt(now: Date) {
     const duration = hourEnd(start).getTime() - start.getTime();
     return Math.min(1, Math.max(0, (cutoff - start.getTime()) / duration));
   });
-  return { today: hoursOf(day, new Date(now.getTime() + 1)), before, fractions };
+  const comparison = hoursOf(day, midnight(day, 1)).map((at) => daysBack(at, 1));
+  return { today: hoursOf(day, new Date(now.getTime() + 1)), before, fractions, comparison };
 }
 
 type Days = ReturnType<typeof daysAt>;
@@ -40,7 +42,13 @@ export function trendOf(
   const before = placed(previous, days.before, measure);
   const byNow = before.reduce((sum, v, i) => sum + v * (days.fractions[i] ?? 0), 0);
   const total = (list: number[]) => list.reduce((sum, v) => sum + v, 0);
-  return { today, before, sum: total(today), byNow, beforeSum: total(before) };
+  return {
+    today,
+    before: placed(previous, days.comparison, measure),
+    sum: total(today),
+    byNow,
+    beforeSum: total(before),
+  };
 }
 
 export interface Surge {
