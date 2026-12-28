@@ -1113,9 +1113,13 @@
     width: 100%;
   }
 
-  @container (max-width: 40rem) {
+  @container (max-width: 48rem) {
     .rp-row {
       grid-template-columns: [grip] 16px [n] 24px [who] minmax(0, 1fr) [act] auto;
+    }
+
+    .rp-act:has(.rp-weight) {
+      grid-column: who / -1;
     }
 
     .rp-why,

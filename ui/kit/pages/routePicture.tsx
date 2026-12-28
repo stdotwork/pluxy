@@ -172,7 +172,8 @@ function Weight(props: { account: Account; name: string; save: PictureProps["set
   const open = useRef<Account | undefined>(undefined);
   const finish = (save: boolean) => {
     if (text === undefined || !open.current) return;
-    const base = open.current;
+    const base =
+      a.settings_revision && a.settings_revision === open.current.settings_revision ? a : open.current;
     open.current = undefined;
     const next = text.trim() === "" ? null : Number(text);
     setText(undefined);

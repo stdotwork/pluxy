@@ -198,6 +198,10 @@ test("weight shows only under Spread by weight, saves on Enter once, and Escape 
   expect(patches).toHaveLength(1);
   await weightButton(page, "route-edit").click();
   await weightInput(page, "route-edit").fill("4");
+  expect((await core.mgmt("PATCH", "/accounts/route-once", { label: "Renamed" })).status).toBe(200);
+  await expect(row(page, "route-once")).toContainText("Renamed");
+  await expect(weightInput(page, "route-edit")).toHaveValue("4");
+  await settled(page);
   await arrow(page, "route-edit", "down").click();
   await expect.poll(async () => (await account("route-edit"))?.weight).toBe(4);
   await expect.poll(async () => (await account("route-edit"))?.priority).toBeLessThan(600);
@@ -608,6 +612,7 @@ for (const appearance of ["light", "dark"] as const) {
 for (const size of [
   { width: 640, height: 480 },
   { width: 1100, height: 760 },
+  { width: 1280, height: 800 },
 ]) {
   test(`nothing scrolls sideways at ${size.width} by ${size.height}, with a long name and the editor open`, async ({
     page,
@@ -619,6 +624,11 @@ for (const size of [
     await page.getByRole("button", { name: "+ Add a step", exact: true }).click();
     await choose(page.getByRole("combobox", { name: "Provider, step 1", exact: true }), "Alpha");
     await expect(page.getByText("Only some accounts", { exact: true }).first()).toBeVisible();
+    const hint = row(page, "route-edit").locator(".rp-why");
+    const lines = await hint.evaluate(
+      (el) => el.clientHeight / Number.parseFloat(getComputedStyle(el).lineHeight),
+    );
+    expect(lines).toBeLessThanOrEqual(3);
     const overflow = await page.evaluate(() =>
       [
         document.documentElement,
