@@ -41,7 +41,6 @@ const (
 )
 
 var (
-	errAppFrameTooLarge  = errors.New("frame exceeds 1 MiB limit")
 	errAppSessionStopped = errors.New("the program's session has ended")
 	appIdentityFields    = []string{"chain", "caller", "requester", "from", "origin", "context"}
 	appToolLocksMu       sync.Mutex
@@ -443,7 +442,7 @@ func (s *appSession) writeFrame(v any) error {
 		return err
 	}
 	if len(b) > appToolMaxOutbound {
-		return errAppFrameTooLarge
+		return fmt.Errorf("outbound frame exceeds %d MiB limit", appToolMaxOutbound>>20)
 	}
 	if s.stopped {
 		return errAppSessionStopped
@@ -539,8 +538,8 @@ func (t *AppTool) checkHello(frame map[string]json.RawMessage) error {
 	}
 	hasZero := false
 	for _, raw := range versions {
-		var v int64
-		if err := json.Unmarshal(raw, &v); err == nil && v == appToolContractVersion {
+		var v *int64
+		if err := json.Unmarshal(raw, &v); err == nil && v != nil && *v == appToolContractVersion {
 			hasZero = true
 			break
 		}
@@ -860,7 +859,7 @@ func readAppFrame(r io.Reader, limit int) (map[string]json.RawMessage, error) {
 	}
 	n := binary.BigEndian.Uint32(head[:])
 	if int64(n) > int64(limit) {
-		return nil, errAppFrameTooLarge
+		return nil, fmt.Errorf("frame exceeds %d MiB limit", limit>>20)
 	}
 	body := make([]byte, n)
 	if _, err := io.ReadFull(r, body); err != nil {
