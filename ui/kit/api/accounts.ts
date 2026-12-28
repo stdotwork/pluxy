@@ -51,6 +51,7 @@ export interface Account {
   endpoint?: string;
   settings?: Record<string, unknown>;
   settings_revision?: string;
+  settings_identity?: string;
   settings_inexact?: boolean;
   edit_in_file?: string;
   check?: { state: string; detail?: string; error?: AccountError; at?: string };

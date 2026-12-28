@@ -376,6 +376,7 @@ export function sameEditableAccount(opened: Account, latest: Account): boolean {
     opened.id === latest.id &&
     opened.public_id === latest.public_id &&
     opened.sign_in === latest.sign_in &&
+    opened.settings_identity === latest.settings_identity &&
     opened.created_at === latest.created_at &&
     opened.source === latest.source &&
     opened.extension === latest.extension &&

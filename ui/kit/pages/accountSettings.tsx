@@ -116,6 +116,9 @@ const t = strings("accountSettings", {
   discard: "Discard changes",
   keepEditing: "Keep editing",
   changed: "This account changed elsewhere. Nothing was saved.",
+  readFailed: "Couldn’t load the latest settings. Your draft is intact. Select Save again to retry loading.",
+  replaced:
+    "This account or its sign-in changed. Copy any edits you need. Close and reopen settings to start a new draft.",
   updated: "Your draft will use the latest {fields}.",
   choose: "Choose which values to keep, then review the draft before saving.",
   keep: "Keep mine",
@@ -422,7 +425,9 @@ function EditForm(props: {
   const [read, setRead] = useState({ latest: props.account, poll: props.account });
   const latest = props.account === read.poll ? read.latest : props.account;
   const paidChanged = !!a.spend_paid_usage !== !!latest.spend_paid_usage;
-  const [review, setReview] = useState<AccountChange>();
+  const [pending, setReview] = useState<AccountChange>();
+  const replaced = !sameEditableAccount(a, latest) || !sameEditableAccount(a, read.latest);
+  const review = !replaced && pending;
   const [draft, setDraft] = useState<SettingsDraft>(() => {
     const d = draftOf(a);
     const start = props.startAlias;
@@ -446,7 +451,12 @@ function EditForm(props: {
   const namesListId = useId();
   const [leave, setLeave] = useState<{ go: () => void }>();
   const [busy, setBusy] = useState(false);
+  const [retryRead, setRetryRead] = useState(false);
   const [error, setError] = useState<string>();
+  const actions = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (retryRead || replaced || leave) actions.current?.scrollIntoView?.({ block: "nearest" });
+  }, [retryRead, replaced, leave]);
   const dirty = draftChanged(a, draft);
   const guard = useRef(false);
   guard.current = dirty;
@@ -457,7 +467,7 @@ function EditForm(props: {
     setDraft((d) => ({ ...d, [key]: value }));
   };
   const submit = async () => {
-    if (busy || review || leave) return;
+    if (busy || review || leave || replaced) return;
     setInvalid(undefined);
     setError(undefined);
     const stale = a.settings_revision !== latest.settings_revision;
@@ -465,14 +475,27 @@ function EditForm(props: {
     if (r.invalid) return setInvalid({ field: r.invalid, about: r.about });
     if (Object.keys(r.change).length === 0) return props.close();
     const compare = (current: Account) => {
+      setRetryRead(false);
+      setRead({ latest: current, poll: props.account });
       if (!current.settings_revision || !sameEditableAccount(a, current))
         return setInvalid({ field: "conflict" });
-      setRead({ latest: current, poll: props.account });
       setReview(r.change);
     };
     if (stale) return compare(latest);
+    const reload = async (why?: string) => {
+      const fresh = await api.account(a.id);
+      if (fresh.status === 401) return unauthorized();
+      const current = fresh.body?.account;
+      if (!current || problem(fresh)) {
+        setRetryRead(true);
+        return setError(t("readFailed"));
+      }
+      if (why && current.settings_revision === a.settings_revision) return setError(why);
+      compare(current);
+    };
     setBusy(true);
     try {
+      if (retryRead) return await reload();
       const result = await api.setAccount(a.id, r.change);
       if (result.status === 401) return unauthorized();
       const why = problem(result);
@@ -482,10 +505,7 @@ function EditForm(props: {
         a.settings_revision &&
         (result.error?.code === "settings_changed" || result.error?.code === "conflict")
       ) {
-        const fresh = await api.account(a.id);
-        if (fresh.status === 401) return unauthorized();
-        if (fresh.body?.account && fresh.body.account.settings_revision !== a.settings_revision)
-          return compare(fresh.body.account);
+        return await reload(result.error.code === "conflict" ? why : undefined);
       }
       setError(why);
     } finally {
@@ -889,11 +909,13 @@ function EditForm(props: {
           )}
           {moved && !asksForKeyAgain(a) && <small class="hint">{t("addressMovedHint")}</small>}
         </fieldset>
-        {(invalid || error) && (
+        {(replaced || invalid || error) && (
           <Notice tone="danger">
-            {invalid
-              ? p.text(t(`invalid_${invalid.field}`, invalid.about), ids)
-              : p.text(error, accountIdentities(a))}
+            {replaced
+              ? t("replaced")
+              : invalid
+                ? p.text(t(`invalid_${invalid.field}`, invalid.about), ids)
+                : p.text(error, accountIdentities(a))}
           </Notice>
         )}
         {leave ? (
@@ -905,7 +927,7 @@ function EditForm(props: {
           >
             <strong>{t("discardTitle")}</strong>
             <p>{t("discardMessage")}</p>
-            <div class="actions">
+            <div class="actions" ref={actions}>
               <Button
                 variant="danger"
                 onClick={() => {
@@ -923,11 +945,11 @@ function EditForm(props: {
           </div>
         ) : (
           !review && (
-            <div class="actions">
+            <div class="actions" ref={actions}>
               <Button disabled={busy} onClick={() => ask(props.close)}>
                 {dirty ? t("cancel") : t("close")}
               </Button>
-              <Button type="submit" variant="primary" disabled={busy || !dirty}>
+              <Button type="submit" variant="primary" disabled={busy || !dirty || replaced}>
                 {t("save")}
               </Button>
             </div>

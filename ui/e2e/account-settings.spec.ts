@@ -115,21 +115,30 @@ test("an older draft can keep one saved value and a separate unsaved edit after 
   await expect(paid).toBeChecked();
 
   const url = `/accounts/${id}`;
+  let patches = 0;
   await page.route(
     `**/v0/management${url}`,
     async (route) => {
-      if (route.request().method() === "PATCH")
-        expect((await core.mgmt("PATCH", url, { priority: 9, weight: 4 })).status).toBe(200);
+      if (route.request().method() === "GET") return route.abort();
+      expect((await core.mgmt("PATCH", url, { priority: 9, weight: 4 })).status).toBe(200);
       await route.continue();
     },
-    { times: 1 },
+    { times: 2 },
   );
+  page.on("request", (r) => {
+    if (r.method() === "PATCH" && r.url().endsWith(url)) patches++;
+  });
   const first = page.waitForResponse((r) => r.url().endsWith(url) && r.request().method() === "PATCH");
   const save = form.getByRole("button", { name: "Save", exact: true });
   await save.click();
   expect((await first).status()).toBe(409);
+  await expect(form.getByRole("alert")).toContainText("Save again");
+  await expect(save).toBeInViewport();
+  await expect(form.getByLabel("Prefix (prefix)")).toHaveValue("orchard");
+  await save.click();
   const review = form.getByRole("button", { name: "Review draft" });
   await expect(review).toBeDisabled();
+  expect(patches).toBe(1);
   expect((await listed(id))?.priority).toBe(9);
   await form.getByRole("radio", { name: "Use saved 9" }).check();
   await review.click();

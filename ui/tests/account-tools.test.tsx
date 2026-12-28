@@ -680,6 +680,31 @@ test("a new settings revision on a poll needs review before carrying an edit for
   ]);
 });
 
+test("a config account with a replaced or missing identity cannot inherit a draft after a conflict", async () => {
+  const start = account({ source: "config", settings_revision: "first", settings_identity: "one" });
+  for (const identity of ["two", undefined]) {
+    const current = { ...start, settings_revision: "second", settings_identity: identity };
+    const page = await open(start, undefined, {
+      reply: ({ method, path }) => {
+        if (path !== "/accounts/acc-1") return;
+        if (method === "PATCH")
+          return { status: 409, error: { code: "settings_changed", message: "changed" } };
+        return { status: 200, body: { account: current } };
+      },
+    });
+    await click(button(page.root, "Edit settings"));
+    await editPriority(page.root);
+    await submitSettings(page.root);
+    expect(controls(page.root, "Review draft")).toHaveLength(0);
+    expect(button(page.root, "Save").disabled).toBe(true);
+    expect(editField(page.root, "Priority").value).toBe("5");
+    await click(button(page.root, "Cancel"));
+    await click(button(page.root, "Discard changes"));
+    expect(page.changes()).toHaveLength(1);
+    expect(all(page.root, "form")).toHaveLength(0);
+  }
+});
+
 test("a draft cannot follow an account to a different sign-in, provider or home", async () => {
   const start = account({ settings_revision: "first", sign_in: "original" });
   for (const replacement of [
