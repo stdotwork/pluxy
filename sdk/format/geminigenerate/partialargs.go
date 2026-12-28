@@ -206,7 +206,7 @@ func (w *argWriter) piece(p map[string]json.RawMessage, out *strings.Builder) {
 		out.WriteByte(':')
 		w.key, w.open = key, true
 	}
-	if s, isText := value.(string); isText && len(steps) == 1 {
+	if s, isText := value.(string); isText && len(steps) == 1 && w.value == nil {
 		quoted, _ := marshalPlain(s)
 		if !w.text {
 			out.WriteByte('"')

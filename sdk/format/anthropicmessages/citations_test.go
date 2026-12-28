@@ -74,7 +74,8 @@ func citedAggregate(n int) *Aggregator {
 }
 
 func TestCitationDeltasAreJoinedOnce(t *testing.T) {
-	out, err := citedAggregate(3).Response()
+	a := citedAggregate(3)
+	out, err := a.Response()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -95,6 +96,11 @@ func TestCitationDeltasAreJoinedOnce(t *testing.T) {
 	if strings.Join(got, ",") != "first,x,x,x" {
 		t.Errorf("citations = %v, want the start's one and the three deltas: %s", got, out)
 	}
+	again, err := a.Response()
+	if err != nil {
+		t.Fatal(err)
+	}
+	sameJSON(t, "second response", again, string(out))
 	small := testing.AllocsPerRun(1, func() { citedAggregate(500) })
 	large := testing.AllocsPerRun(1, func() { citedAggregate(2000) })
 	if large > 8*small {

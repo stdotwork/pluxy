@@ -299,6 +299,9 @@ func resultText(content json.RawMessage) []json.RawMessage {
 	}
 	var out []json.RawMessage
 	for _, b := range list {
+		if b == nil {
+			continue
+		}
 		if _, ok := b["type"]; !ok {
 			b["type"] = json.RawMessage(`"text"`)
 		}

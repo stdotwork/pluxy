@@ -12,9 +12,19 @@ type resourceFile struct {
 	URISnake string `json:"file_uri"`
 }
 
-type resourcePart struct {
+type resourceFilePart struct {
 	File      *resourceFile `json:"fileData"`
 	FileSnake *resourceFile `json:"file_data"`
+}
+
+type resourceResponse struct {
+	Parts []resourceFilePart `json:"parts"`
+}
+
+type resourcePart struct {
+	resourceFilePart
+	Response      *resourceResponse `json:"functionResponse"`
+	ResponseSnake *resourceResponse `json:"function_response"`
 }
 
 type resourceContent struct {
@@ -45,6 +55,21 @@ func UsedResources(body []byte) []string {
 			names = append(names, name)
 		}
 	}
+	addFiles := func(p resourceFilePart) {
+		for _, f := range []*resourceFile{p.File, p.FileSnake} {
+			if f != nil {
+				add(fileName(f.URI))
+				add(fileName(f.URISnake))
+			}
+		}
+	}
+	addResponse := func(r *resourceResponse) {
+		if r != nil {
+			for _, part := range r.Parts {
+				addFiles(part)
+			}
+		}
+	}
 	var walk func(r *resourceRequest, depth int)
 	walk = func(r *resourceRequest, depth int) {
 		for _, c := range []string{r.Cache, r.CacheSnake} {
@@ -60,12 +85,9 @@ func UsedResources(body []byte) []string {
 		}
 		for _, c := range contents {
 			for _, p := range c.Parts {
-				for _, f := range []*resourceFile{p.File, p.FileSnake} {
-					if f != nil {
-						add(fileName(f.URI))
-						add(fileName(f.URISnake))
-					}
-				}
+				addFiles(p.resourceFilePart)
+				addResponse(p.Response)
+				addResponse(p.ResponseSnake)
 			}
 		}
 		for _, inner := range []*resourceRequest{r.Inner, r.InnerSnake} {

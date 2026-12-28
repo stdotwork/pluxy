@@ -578,7 +578,8 @@ func TestAggregatorPutsStreamTogether(t *testing.T) {
 		`{"type":"message_start","message":{"id":"msg_1","type":"message","role":"assistant","model":"up","content":[],"stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":12,"cache_read_input_tokens":100,"output_tokens":1}}}`,
 		`{"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":"","signature":""}}`,
 		`{"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"Hmm."}}`,
-		`{"type":"content_block_delta","index":0,"delta":{"type":"signature_delta","signature":"sig"}}`,
+		`{"type":"content_block_delta","index":0,"delta":{"type":"signature_delta","signature":"si"}}`,
+		`{"type":"content_block_delta","index":0,"delta":{"type":"signature_delta","signature":"g"}}`,
 		`{"type":"content_block_stop","index":0}`,
 		`{"type":"content_block_start","index":1,"content_block":{"type":"redacted_thinking","data":"opaque"}}`,
 		`{"type":"content_block_stop","index":1}`,
@@ -870,6 +871,37 @@ func TestNonStreamedStopFieldsInMessageDelta(t *testing.T) {
 	}
 	if !strings.Contains(start, `"stop_details":null`) || !strings.Contains(delta, `"stop_details":{"type":"refusal","category":"cyber"}`) {
 		t.Errorf("message_start %s\nmessage_delta %s", start, delta)
+	}
+}
+
+func TestNativeReplyLosses(t *testing.T) {
+	for _, tc := range []struct {
+		name, format, frame string
+		want                []string
+	}{
+		{"status", llm.FormatOpenAIResponses, `{"type":"response.in_progress","response":{"status":"in_progress","output":[]}}`, nil},
+		{"metadata", llm.FormatOpenAIResponses, `{"type":"response.metadata","headers":{}}`, nil},
+		{"whole message", llm.FormatOpenAIResponses, `{"type":"response.output_item.done","output_index":1,"item":{"type":"message","role":"assistant","content":[]}}`, nil},
+		{"message phase", llm.FormatOpenAIResponses, `{"type":"response.output_item.done","output_index":1,"item":{"type":"message","phase":"commentary","content":[]}}`, []string{"dropped output[1].phase"}},
+		{"unknown item", llm.FormatOpenAIResponses, `{"type":"response.output_item.done","output_index":1,"item":{"type":"other","data":"new"}}`, []string{"dropped output[1]"}},
+		{"unknown part", llm.FormatOpenAIResponses, `{"type":"response.content_part.done","output_index":2,"content_index":3,"part":{"type":"other","data":"new"}}`, []string{"dropped output[2].content[3]"}},
+		{"unknown", llm.FormatOpenAIResponses, `{"type":"response.future.delta","output_index":2,"delta":"new"}`, []string{"dropped output[2]"}},
+		{"chat", llm.FormatOpenAIChat, `{"choices":[{"index":1}]}`, []string{"dropped choices"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			evs := []llm.Event{
+				{Type: llm.EventResponseStart, Response: &llm.ResponseInfo{Format: tc.format, ID: "m", Model: "up"}},
+				{Type: llm.EventNative, Raw: []byte(tc.frame)},
+				{Type: llm.EventFinish, Finish: &llm.Finish{Reason: llm.FinishStop}},
+			}
+			_, aggregate := aggregateReply(t, evs)
+			_, _, stream := streamReply(t, evs)
+			for mode, losses := range map[string][]llm.Loss{"aggregate": aggregate, "stream": stream} {
+				if got := lossList(losses); !slices.Equal(got, tc.want) {
+					t.Errorf("%s losses %q, want %q", mode, got, tc.want)
+				}
+			}
+		})
 	}
 }
 

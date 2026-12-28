@@ -188,6 +188,8 @@ func TestMadeCallIDsUniqueAcrossReplies(t *testing.T) {
 	}
 	for _, c := range []struct{ name, first, second string }{
 		{"with response IDs", "resp-1", "resp-2"},
+		{"punctuation", "a.b", "ab"},
+		{"long common prefix", strings.Repeat("a", 64) + "1", strings.Repeat("a", 64) + "2"},
 		{"without response IDs", "", ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {

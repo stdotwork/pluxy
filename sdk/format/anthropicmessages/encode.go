@@ -3,9 +3,12 @@ package anthropicmessages
 import (
 	"bytes"
 	"cmp"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/stdotwork/pluxy/sdk/format/internal/clienttools"
@@ -663,9 +666,9 @@ func source(p llm.Part) map[string]any {
 	url := p.URL
 	if p.Type == llm.PartFile && p.FileData != "" {
 		url = p.FileData
-	}
-	if p.Type == llm.PartFile && p.FileData != "" && (p.Origin == nil || p.Origin.Format != format) && !mediainput.FileDataOK(p.FileData) {
-		return nil
+		if !mediainput.IsDataURL(url) && !wirecase.HasScheme(url, "http", "https") {
+			return inlineFileSource(p.FileData)
+		}
 	}
 	switch {
 	case mediainput.IsDataURL(url):
@@ -694,6 +697,20 @@ func source(p llm.Part) map[string]any {
 		return map[string]any{"type": "file", "file_id": p.FileID}
 	}
 	return nil
+}
+
+func inlineFileSource(data string) map[string]any {
+	if !mediainput.Base64(data) {
+		return nil
+	}
+	var head [512]byte
+	unpadded := strings.TrimRight(data, "=\r\n")
+	n, _ := io.ReadFull(base64.NewDecoder(base64.RawStdEncoding, strings.NewReader(unpadded)), head[:])
+	mediaType := http.DetectContentType(head[:n])
+	if mediaType != "application/pdf" && !slices.Contains(mediainput.ClaudeImages, mediaType) {
+		return nil
+	}
+	return map[string]any{"type": "base64", "media_type": mediaType, "data": data}
 }
 
 func replayedSignature(it llm.Item) string {
