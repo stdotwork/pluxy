@@ -487,8 +487,15 @@ FunctionEnd
       StrCpy $R5 "$R5 --keep-sign-ins"
     ${EndIf}
     DetailPrint "Removing ${PRODUCTNAME}'s connections, background service and data"
+    ClearErrors
     ExecWait '"$INSTDIR\${MAINBINARYNAME}.exe" $R5' $R4
-    ${If} $R4 <> 0
+    ; On failure the template must not retry with RmDir /r on both data
+    ; folders, including anything the app could not inspect.
+    ${If} ${Errors}
+      StrCpy $DeleteAppDataCheckboxState 0
+      !insertmacro PLUXY_SAY "Could not start ${PRODUCTNAME} to remove its connections and data. Check $APPDATA\${BUNDLEID} and $LOCALAPPDATA\${BUNDLEID}."
+    ${ElseIf} $R4 <> 0
+      StrCpy $DeleteAppDataCheckboxState 0
       !insertmacro PLUXY_SAY "Some of ${PRODUCTNAME}'s connections or data could not be removed. What was left is listed in $TEMP\${BUNDLEID}-removal.txt."
     ${EndIf}
   ${EndIf}
