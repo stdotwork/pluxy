@@ -38,12 +38,12 @@ export function proofState(s: SetupState): ProofState {
   const sum: ProofSum = !working
     ? "none"
     : tools.length > 0
-      ? sumOf(tools.map((c) => s.proofs[c.id] ?? { phase: "sending" }))
+      ? sumOf(tools.map((c) => s.proofs[c.id]))
       : phase === "failed" || phase === "no-models"
         ? "failed"
         : phase === "passed" || phase === "limits"
           ? "passed"
-          : "sending";
+          : (phase ?? "waiting");
   const answered =
     tools.length > 0
       ? tools.flatMap((c) => {

@@ -1,4 +1,5 @@
 import { type Choice, Search, SegmentedControl } from "../base";
+import { Kept } from "../kept";
 import { usePrivacy } from "../privacy";
 import { strings } from "../strings";
 import { COMPUTER_FILTERS, type Computer, type ComputerFilter, needsUpdate, passes } from "./computers";
@@ -82,6 +83,7 @@ export function ComputerList(props: {
       ) : (
         <ul class="dlist-rows">
           {rows.map((c) => {
+            const hourly = c.traffic?.hourly;
             const running = c.traffic?.running.length ?? 0;
             const group = c.device?.group;
             const access =
@@ -117,7 +119,7 @@ export function ComputerList(props: {
                   </span>
                   <span class="dlist-status">
                     <span class="dnet-muted">
-                      <StateLine computer={c} />
+                      <Kept by={[c.state, c.since, c.isHome]}>{() => <StateLine computer={c} />}</Kept>
                     </span>
                     {c.problem ? (
                       <Problem computer={c} />
@@ -130,7 +132,11 @@ export function ComputerList(props: {
                     <Tools computer={c} />
                   </span>
                   <span class="dlist-version">{c.version && t("version", { version: c.version })}</span>
-                  {c.traffic ? <Hours hourly={c.traffic.hourly} top={top} /> : <span class="dnet-hours" />}
+                  {hourly ? (
+                    <Kept by={[top, ...hourly]}>{() => <Hours hourly={hourly} top={top} />}</Kept>
+                  ) : (
+                    <span class="dnet-hours" />
+                  )}
                   <span class="dlist-count">
                     {c.traffic && (
                       <>

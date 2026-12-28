@@ -25,12 +25,23 @@ ChatGPT account. Each of the three linked computers has one request in progress.
 
 ## Connect a second computer
 
-1. On the computer with your accounts, open **Devices** and choose **Add a computer**.
-2. On the second computer, choose **Use accounts from another computer** on the empty **Overview**.
-   You can also open **Devices** and choose **Link to your home**.
-3. Paste the join code in **Join code or address** and choose **Link**. Keep the code private.
-   If you enter your home’s address instead, choose **Ask to link**. Compare the match phrase on
-   both computers and choose **Approve** on your home only if the phrases match.
+1. On your home, open **Devices** and choose **Add a computer**. If asked, choose how the second
+   computer will reach your home. By default, the join code shares every account your home can
+   lend, including ones you add later. To limit access, choose **Only some accounts**, untick
+   any you don’t want to share and select **Make the command**.
+   Copy the `pluxy link` command and keep it private.
+2. On the second computer, open **Setup** and choose **Use accounts from another computer**.
+   Paste the command or just the code in **Join code or address** and choose **Link**.
+   If you enter your home’s address instead, choose **Ask to link**. On your home, check which
+   accounts to share and choose **Approve** only if both computers show the same match phrase.
+3. Stay in **Setup** on the second computer. If it says **No accounts from home yet**, open
+   **Devices** on your home and select the second computer. Under **Accounts from home**, tick
+   an account and choose **Save access**. If **Setup** still shows none, select **Check again**.
+4. Once an account is ready, select **Choose tools**, then **Connect** beside your coding tool.
+   Select **Check connection** to test it. A test can use quota or cost money.
+
+Outside **Setup**, you can also link from the empty **Overview** or open **Devices** and choose
+**Link to your home**.
 
 If you paste a panel link such as `https://home.example/panel/#/devices`, check the suggested
 home address, choose **Use this address**, then **Ask to link**. Links containing `?` won’t offer

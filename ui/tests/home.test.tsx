@@ -2019,6 +2019,7 @@ describe("the page", () => {
       await advance(COUNTS_AFTER_MS);
       expect(calls("usage?")).toBe(0);
       expect(calls("usage/events")).toBe(0);
+      expect(page.calls.filter((c) => c === "GET /devices")).toHaveLength(1);
       round.usage = summary(7, 2);
       round.events = eventsOf(request(7, { device: desk.id, device_name: desk.name }));
       for (let i = 0; i < 5; i++) await page.emit({ type: "devices.changed", data: { usage: true } });
@@ -2027,6 +2028,7 @@ describe("the page", () => {
       expect(figure(page.root, "failed")?.[0]).toBe("2");
       expect(requestRows(page.root)[0]?.[1]).toBe("#/requests?trace=r7");
       expect(calls("devices/traffic")).toBe(1);
+      expect(page.calls.filter((c) => c === "GET /devices")).toHaveLength(1);
       expect(calls("usage?")).toBe(2);
       expect(calls("usage/events")).toBe(1);
       expect(calls("status")).toBe(0);

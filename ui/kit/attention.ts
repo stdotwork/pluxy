@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { type Api, runningExtensions } from "./api";
-import { DEVICE_ASKED, DEVICES_CHANGED } from "./api/devices";
+import { DEVICE_ASKED, DEVICES_CHANGED, deviceUsageArrived } from "./api/devices";
 import type { EventHub } from "./events";
 import { thingsNeeding } from "./parts/problems";
 import { accountStatus } from "./parts/status";
@@ -51,13 +51,16 @@ export function useNeedsYou(api: Api, events: EventHub, active: boolean): number
 
 export function useDeviceSummary(api: Api, events: EventHub, active: boolean) {
   const [hasDevices, setHasDevices] = useState(false);
+  const retry = useRef(false);
   const [count, setCount] = useState(0);
   const [following, setFollowing] = useState(false);
   const asked = useRef(0);
   const read = useCallback(async () => {
     const n = ++asked.current;
     const r = await api.devices();
-    if (n === asked.current && r.body) {
+    if (n !== asked.current) return;
+    retry.current = !r.body;
+    if (r.body) {
       setCount(r.body.requests?.length ?? 0);
       setHasDevices(!!r.body.devices?.length);
     }
@@ -69,7 +72,13 @@ export function useDeviceSummary(api: Api, events: EventHub, active: boolean) {
       return setCount(0);
     }
     void read();
-    return events.subscribe([DEVICE_ASKED, DEVICES_CHANGED], () => void read(), setFollowing);
+    return events.subscribe(
+      [DEVICE_ASKED, DEVICES_CHANGED],
+      (signal) => {
+        if (retry.current || !deviceUsageArrived(signal)) void read();
+      },
+      setFollowing,
+    );
   }, [active, events, read]);
   usePoll(read, POLL_MS, active && !following);
   return { asking: count, hasDevices };

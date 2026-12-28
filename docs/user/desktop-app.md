@@ -11,10 +11,11 @@ nothing else to install.
 
 On first launch, the app asks where pluxy should run:
 
-- **Set up pluxy on this computer.** The app starts and stops a core of its own, then asks for an AI
-  account, connects your coding tools and sends a test message through each. It does not send test
-  messages on a Claude subscription by itself: for those, setup waits for your first message from the
-  tool, or for you to press **Send a test for me**.
+- **Set up pluxy on this computer.** The app starts and stops a core of its own. Add an AI account
+  and connect your coding tools. **Check connection** can send one test per connected tool.
+  For a Claude subscription, setup waits for your first message from the tool or for you to press
+  **Send a test for me**. Tests can use quota or cost money. To finish without testing, select
+  **Done**, then **Go to Overview**.
 - **I already use pluxy.** Choose how you want to use it.
   - **Use accounts from another computer** links this computer to [that home](devices.md), so your tools
     here use its accounts.

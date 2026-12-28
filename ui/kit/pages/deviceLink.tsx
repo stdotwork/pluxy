@@ -532,19 +532,20 @@ function AddressHelp({
   );
 }
 
-export function LinkToHome(props: {
-  name: string;
-  about: string;
-  link: LinkStatus;
-  reload: () => void;
-  startOpen?: boolean;
-  takeLostFocus?: boolean;
-}) {
+export function LinkToHome(
+  props: {
+    link: LinkStatus;
+    reload: () => void;
+    startOpen?: boolean;
+    takeLostFocus?: boolean;
+  } & ({ name: string; about: string } | { cancel: () => void }),
+) {
   const { api } = useKit();
   const p = usePrivacy();
   const { attempt } = props.link;
   const underWay = attempt !== undefined && !attempt.ended_at;
-  const [open, setOpen] = useState(props.startOpen === true && !underWay);
+  const [expanded, setOpen] = useState(props.startOpen === true && !underWay);
+  const open = expanded || ("cancel" in props && !underWay);
   const [seen, setSeen] = useState<string>();
   const [address, setAddress] = useState("");
   const [found, setFound] = useState<HomeNearby[]>([]);
@@ -575,7 +576,7 @@ export function LinkToHome(props: {
   useEffect(() => {
     if (busy) progress.current?.scrollIntoView?.({ block: "nearest" });
   }, [busy]);
-  const head = (
+  const head = "name" in props && (
     <div class="devices-choice-head">
       <span class="devices-icon">
         <Icon name="devices" size={18} />
@@ -662,6 +663,7 @@ export function LinkToHome(props: {
           <Button
             disabled={busy}
             onClick={() => {
+              if ("cancel" in props) return props.cancel();
               cancelled.current = true;
               if (!underWay) setSeen(attempt?.started_at);
               setOpen(false);

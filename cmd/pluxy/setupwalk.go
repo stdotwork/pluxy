@@ -16,6 +16,7 @@ import (
 
 	"github.com/stdotwork/pluxy/internal/core"
 	"github.com/stdotwork/pluxy/internal/host"
+	"github.com/stdotwork/pluxy/internal/link"
 	"github.com/stdotwork/pluxy/management"
 )
 
@@ -25,6 +26,7 @@ var (
 )
 
 var (
+	errWalkBack    = errors.New("back to setup")
 	errWalkStopped = errors.New("setup stopped; run pluxy setup to carry on where it stopped")
 	errWalkEnded   = errors.New("standard input ended, so setup stopped; run pluxy setup to carry on where it stopped")
 )
@@ -375,11 +377,17 @@ func (w *setupWalk) loadSettled() (walkFacts, error) {
 	if err != nil {
 		return f, err
 	}
-	said := false
-	for i := 0; f.setup.Scanning && i < walkScanTries; i++ {
-		if !said {
-			said = true
-			w.say("Looking at this computer…\n")
+	for i := 0; i < walkScanTries; i++ {
+		waiting := w.device && i < 3 && !f.done("accounts")
+		if !f.setup.Scanning && !waiting {
+			break
+		}
+		if i == 0 {
+			if waiting {
+				w.say("Checking for accounts from your home…\n")
+			} else {
+				w.say("Looking at this computer…\n")
+			}
 		}
 		select {
 		case <-w.x.ctx.Done():
@@ -483,13 +491,16 @@ func (w *setupWalk) skip(step string) error {
 	return nil
 }
 
-func (w *setupWalk) ensureRunning() error {
+func (w *setupWalk) prepare() error {
 	x := w.x
 	cause := x.notRunning
 	if cause == nil {
-		_, err := x.client.Status(x.ctx)
+		s, err := x.client.Setup(x.ctx)
 		if !x.coreDown(err) {
-			return nil
+			if err != nil || !s.FirstRun || slices.Contains(s.Skipped, "accounts") {
+				return err
+			}
+			return w.offerLink()
 		}
 		cause = err
 	}
@@ -497,30 +508,106 @@ func (w *setupWalk) ensureRunning() error {
 	if err != nil {
 		return notRunningCause(err)
 	}
-	w.say("%s\n\n%s", p.explain(), wherePluxyRuns)
-	a, err := w.choose("Answer [1/2/3, Enter for 1]: ", "1", "123")
-	if err != nil {
-		return err
-	}
-	if a == "2" {
-		w.say("%s", onAnotherComputer)
-		w.elsewhere = true
-		return nil
-	}
-	st, err := x.startCore(p)
-	if err != nil {
-		return err
-	}
-	x.sayStarted(st)
-	w.device = a == "3"
-	return nil
+	w.say("%s\n\n", p.explain())
+	return w.chooseSetup(p)
 }
 
-const wherePluxyRuns = `Where should pluxy run?
-  1. On this computer
-  2. On another computer: pluxy already runs there, and this one reaches it
-  3. On this computer, as a device of my home: another computer of yours keeps the sign-ins, and pluxy here uses them
-`
+func (w *setupWalk) offerLink() error {
+	x := w.x
+	if x.urlGiven || x.opts.start != "" || x.opts.unverified || len(x.opts.sha256) != 0 {
+		return nil
+	}
+	accounts, err := x.client.Accounts(x.ctx)
+	if err != nil || len(accounts) != 0 {
+		return err
+	}
+	why, err := w.linkBlocker()
+	var ae *management.APIError
+	if errors.As(err, &ae) && !w.stops(err) &&
+		(ae.Status == http.StatusNotFound || ae.Status == http.StatusMethodNotAllowed || ae.Status >= 500) {
+		x.eprintf("warning: could not check links to other computers (%s). Continuing with local setup.\n", x.errCell(err.Error()))
+		return nil
+	}
+	if err != nil || why != "" {
+		return err
+	}
+	return w.chooseSetup(nil)
+}
+
+func (w *setupWalk) hasLinkOrRequest() (bool, error) {
+	var s management.LinkStatus
+	if _, err := w.x.client.Call(w.x.ctx, http.MethodGet, "/link", nil, nil, &s); err != nil {
+		return false, err
+	}
+	return s.State != management.LinkNone || s.Attempt != nil && s.Attempt.EndedAt == nil, nil
+}
+
+func (w *setupWalk) linkBlocker() (string, error) {
+	active, err := w.hasLinkOrRequest()
+	if err != nil {
+		return "", err
+	}
+	if active {
+		return "this computer already has a link or a link request", nil
+	}
+	var d management.DevicesReply
+	if _, err := w.x.client.Call(w.x.ctx, http.MethodGet, "/devices", nil, nil, &d); err != nil {
+		return "", err
+	}
+	if d.Linking.Open || len(d.Devices) != 0 || len(d.Codes) != 0 || len(d.Requests) != 0 {
+		return link.ErrIsHome.Error(), nil
+	}
+	return "", nil
+}
+
+func (w *setupWalk) chooseSetup(p *startPlan) error {
+	for {
+		w.say("How do you want to use pluxy?\n")
+		w.say("  1. Sign in on this computer and connect your tools\n")
+		w.say("  2. Use accounts from another computer by linking to it\n")
+		prompt, allowed := "Answer [1/2, Enter for 1]: ", "12"
+		if p != nil {
+			w.say("  3. Manage another computer without linking or starting pluxy here\n")
+			prompt, allowed = "Answer [1/2/3, Enter for 1]: ", "123"
+		}
+		a, err := w.choose(prompt, "1", allowed)
+		if err != nil {
+			return err
+		}
+		if a == "3" {
+			w.say("%s", onAnotherComputer)
+			w.elsewhere = true
+			return nil
+		}
+		if p != nil {
+			st, err := w.x.startCore(p)
+			if err != nil {
+				return err
+			}
+			w.x.sayStarted(st)
+		}
+		if a == "1" {
+			return nil
+		}
+		w.say("\nLink to your home\n")
+		if p != nil {
+			why, err := w.linkBlocker()
+			if err != nil {
+				return err
+			}
+			if why != "" {
+				return withNextStep{changeRefused{why}, linkStopped}
+			}
+			p = nil
+		}
+		err = w.linkStep()
+		if !errors.Is(err, errWalkBack) {
+			w.device = err == nil
+			return err
+		}
+		w.say("Nothing linked. pluxy is running on this computer.\n\n")
+	}
+}
 
 const onAnotherComputer = `This command reaches pluxy on another computer when you give it that pluxy's address and management key:
   pluxy setup --url http://<address>:7589 --key <management key>
@@ -528,27 +615,52 @@ or set PLUXY_URL and PLUXY_MANAGEMENT_KEY in your shell. pluxy keeps no saved co
 Nothing was set up on this computer.
 `
 
+func (w *setupWalk) askLink(prompt string) (string, error) {
+	a, err := w.ask(prompt)
+	if strings.EqualFold(a, "back") {
+		return "", errWalkBack
+	}
+	return a, err
+}
+
+func (w *setupWalk) homeInput() (string, error) {
+	lines := lineReader{term: w.in.term, stderr: w.x.stderr}
+	if err := lines.hide("a join code", "use pluxy link - with a private file instead"); err != nil {
+		return "", err
+	}
+	defer lines.show()
+	value, err := w.askLink("Join code or address (hidden), Enter to search, or back: ")
+	if err == nil || errors.Is(err, errWalkBack) {
+		w.x.eprintf("\n")
+	}
+	return strings.TrimSpace(strings.TrimPrefix(value, "pluxy link ")), err
+}
+
 func (w *setupWalk) linkStep() error {
+	w.say("On the computer with your accounts, run pluxy device add.\n")
+	w.say("Paste the private join code or the whole pluxy link command here.\n")
+	w.say("With an address, check the match phrase on both computers before approving.\n")
 	for {
-		address, err := chooseHome(w.x, w.ask)
+		address, err := w.homeInput()
+		if err != nil {
+			return err
+		}
+		if address == "" {
+			address, err = chooseHome(w.x, w.askLink)
+		}
 		if refused := linkRefused(err); refused != nil {
 			return refused
 		}
 		var ae *management.APIError
 		switch {
 		case err == nil:
-		case w.stops(err) || errors.Is(err, errWalkEnded):
+		case w.stops(err) || errors.Is(err, errWalkEnded) || errors.Is(err, errWalkBack):
 			return err
 		case errors.As(err, new(notFoundError)):
 		case errors.As(err, &ae) && ae.Code == "link_closed":
-			w.x.eprintf("None of them takes link requests now: run pluxy device add on your home first.\n")
+			w.x.eprintf("None of them takes link requests now. Run pluxy device add on your home first.\n")
 		default:
 			printError(w.x.stderr, false, err)
-		}
-		if address == "" {
-			if address, err = w.ask("Type your home's address, such as http://192.168.1.20:7589, or press Enter to look again: "); err != nil {
-				return err
-			}
 		}
 		if address == "" {
 			continue
@@ -569,27 +681,30 @@ func (w *setupWalk) linkStep() error {
 			printCLIError(w.x.stderr, false, nil, nil, w.x.target, err)
 			return nil
 		}
+		active, checkErr := w.hasLinkOrRequest()
+		if checkErr != nil || active {
+			if checkErr != nil {
+				err = checkErr
+			}
+			return withNextStep{err, "Setup stopped. Run pluxy link status to check the result. If your request is still waiting, pluxy unlink withdraws it."}
+		}
 		printError(w.x.stderr, false, err)
 	}
 }
 
+const linkStopped = "setup stopped: pluxy link status shows this pluxy's link, and a pluxy that is a home cannot also be a device"
+
 func linkRefused(err error) error {
 	var ae *management.APIError
 	if errors.As(err, &ae) && ae.Code == "conflict" {
-		return withNextStep{err, "setup stopped: pluxy link status shows this pluxy's link, and a pluxy that is a home cannot also be a device"}
+		return withNextStep{err, linkStopped}
 	}
 	return nil
 }
 
 func (w *setupWalk) run() error {
-	if err := w.ensureRunning(); err != nil || w.elsewhere {
+	if err := w.prepare(); err != nil || w.elsewhere {
 		return err
-	}
-	if w.device {
-		w.say("\nLink to your home\n")
-		if err := w.linkStep(); err != nil {
-			return err
-		}
 	}
 	f, err := w.loadSettled()
 	if err != nil {
@@ -1174,6 +1289,21 @@ func (w *setupWalk) finish(f walkFacts) error {
 		if err := w.attempt(setUpdateCheck(w.x, a == "y")); err != nil {
 			return err
 		}
+		if w.device {
+			current, err := w.load()
+			if err != nil {
+				return err
+			}
+			if !f.done("accounts") && current.done("accounts") {
+				w.say("An account is ready now.\n")
+			}
+			f = current
+		}
+	}
+	if s.FirstRun || w.device {
+		if err := w.tryTool(f); err != nil {
+			return err
+		}
 	}
 	if !s.FirstRun && w.device {
 		w.say("Setup is finished.\n")
@@ -1186,9 +1316,6 @@ func (w *setupWalk) finish(f walkFacts) error {
 		}
 		w.x.sayStartsWithComputer(f.serviceCommand)
 		return nil
-	}
-	if err := w.tryTool(f); err != nil {
-		return err
 	}
 	if !w.answered {
 		a, err := w.choose("Finish setup? [Y/n]: ", "y", "yn")
@@ -1233,7 +1360,7 @@ func (w *setupWalk) tryTool(f walkFacts) error {
 
 func (w *setupWalk) noAccountYet() string {
 	if w.device {
-		return "pluxy uses the accounts your home lends, and it has lent none that works here yet: pluxy account add <provider> on your home adds one, and this computer gets it within seconds."
+		return "pluxy uses the accounts your home lends. None is ready yet. Run pluxy link status to check the connection and providers, and pluxy account list to see your accounts."
 	}
 	return "pluxy cannot take requests until it has a working account: pluxy account add <provider> adds one."
 }

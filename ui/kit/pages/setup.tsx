@@ -19,7 +19,8 @@ import {
   stepsFor,
   usedAccounts,
 } from "./setup.helpers";
-import { AccountsStep } from "./setupAccounts";
+import { AccountsStep, LinkStep } from "./setupAccounts";
+import { SETUP_LINK } from "./setupChoice";
 import { type AccountProof, DoneStep } from "./setupDone";
 import { forgetLater, rememberLater } from "./setupLater";
 import { SetupPicture } from "./setupPicture";
@@ -70,9 +71,11 @@ const STEP_IN_HISTORY = "setupStep";
 
 const ACCOUNT_EVENTS = ["account.changed", "package.changed", "config.changed", "core.started"];
 
-function stepInHistory(): StepId | undefined {
+type Screen = StepId | "link";
+
+function stepInHistory(): Screen | undefined {
   const step: unknown = history.state?.[STEP_IN_HISTORY];
-  return isStep(step) ? step : undefined;
+  return isStep(step) ? step : location.hash === SETUP_LINK ? "link" : undefined;
 }
 
 function Rail(props: {
@@ -172,11 +175,12 @@ export function SetupPage(props: { options?: SetupOptions }) {
   const running = useMemo(() => runningExtensions(status.data), [status.data]);
   const used = useMemo(() => usedAccounts(models.data?.models), [models.data]);
   const [added, setAdded] = useState<string>();
-  const [at, setAt] = useState<StepId>();
+  const [at, setAt] = useState<Screen>();
   const [moved, setMoved] = useState(false);
   const [finishing, setFinishing] = useState(false);
   const [switchBusy, setSwitchBusy] = useState(false);
   const [problemText, setProblemText] = useState<string>();
+  const checkTools = useRef(false);
   const [proofs, setProofs] = useState<Proofs>({});
   const [accountProofs, setAccountProofs] = useState(() => new Map<string, AccountProof>());
   const remote = options?.isRemote ?? !onThisMachine(host.address);
@@ -283,17 +287,21 @@ export function SetupPage(props: { options?: SetupOptions }) {
   }
 
   const steps = stepsFor(setup);
-  const current: StepId = steps.includes(at) ? at : resumeStep(facts);
+  const current: StepId = at === "link" ? "accounts" : steps.includes(at) ? at : resumeStep(facts);
   const index = steps.indexOf(current);
   const go = (step: StepId) => {
     setProblemText(undefined);
     setMoved(true);
-    if (step !== current) history.pushState({ [STEP_IN_HISTORY]: step }, "");
+    if (at === "link" || step !== current)
+      history.pushState({ [STEP_IN_HISTORY]: step }, "", at === "link" ? "#/setup" : undefined);
     setAt(step);
   };
   const nav: SetupNav = {
     moved,
-    next: () => go(steps[index + 1] ?? current),
+    next: () => {
+      checkTools.current = current === "tools";
+      go(steps[index + 1] ?? current);
+    },
     back: index > 0 ? () => go(steps[index - 1] ?? current) : undefined,
     skip: async () => {
       if (!isSkippable(current)) return;
@@ -312,6 +320,7 @@ export function SetupPage(props: { options?: SetupOptions }) {
     finish,
   };
 
+  const sources = [accounts, status, models];
   const state: SetupState = {
     setup,
     accounts: accountList,
@@ -332,7 +341,17 @@ export function SetupPage(props: { options?: SetupOptions }) {
     switchBusy,
     setSwitchBusy,
     models: models.data?.models,
+    accountRead: sources.some((r) => r.loading)
+      ? "loading"
+      : sources.some((r) => r.phase === "failed") || status.data?.safe_mode
+        ? "failed"
+        : "ready",
     proofs,
+    takeToolCheck: () => {
+      const requested = checkTools.current;
+      checkTools.current = false;
+      return requested;
+    },
     setProof: (tool, next) =>
       setProofs((now) => {
         const proof = next(now[tool]);
@@ -342,7 +361,7 @@ export function SetupPage(props: { options?: SetupOptions }) {
     setAccountProof: (id, proof) => setAccountProofs((now) => new Map(now).set(id, proof)),
   };
 
-  const View = STEP_VIEWS[current];
+  const View = at === "link" ? LinkStep : STEP_VIEWS[current];
   const rail = (
     <div class="focus-above setup-top">
       <h1 class="sr-only" data-part="page-title" tabIndex={-1}>
@@ -356,13 +375,13 @@ export function SetupPage(props: { options?: SetupOptions }) {
         disabled={switchBusy}
         onGo={go}
       />
-      {current !== "switch" && <SetupPicture at={current} go={go} />}
+      {at !== "link" && current !== "switch" && <SetupPicture at={current} go={go} />}
     </div>
   );
   return (
     <SetupStateContext.Provider value={state}>
       <Frame focused={focused} rail={rail}>
-        <div class="setup-turn" key={current}>
+        <div class="setup-turn" key={at} data-joining={at === "link" ? "" : undefined}>
           {problemText && <Notice tone="danger">{problemText}</Notice>}
           <View nav={nav} options={options} />
         </div>

@@ -94,6 +94,10 @@ test("the browser's Back goes to the step before, a reload stays, and a computer
   await expect(page).toHaveURL(/#\/setup$/);
   await page.getByRole("link", { name: "Use accounts from another computer", exact: true }).click();
   await expect(page.getByLabel("Join code or address")).toBeFocused();
+  await expect(page.getByRole("button", { name: "Add a computer" })).toHaveCount(0);
+  await expect(setupFocus(page)).toBeVisible();
+  await page.reload();
+  await expect(page.getByLabel("Join code or address")).toBeFocused();
   await page.goBack();
   await at("accounts");
 });
@@ -184,6 +188,10 @@ test("a first run opens Setup, and its steps lead from an account to a tool to H
   expect(written.env?.ANTHROPIC_DEFAULT_SONNET_MODEL).toBe(opus);
   expect(written.env?.ANTHROPIC_DEFAULT_HAIKU_MODEL).toBe(opus);
   await expect(primary).toHaveText("Check connection");
+  await page.setViewportSize({ width: 320, height: 568 });
+  await primary.scrollIntoViewIfNeeded();
+  await expect(screen("tools").getByText(/cost money/)).toBeInViewport({ ratio: 1 });
+  await expect(primary).toHaveAccessibleDescription(/cost money/);
   await primary.click();
 
   await expect(screen("done")).toBeVisible();

@@ -1,7 +1,7 @@
 import type { ComponentChildren } from "preact";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { type Account, type ClientKey, type Package, problem, runningExtensions, type Status } from "../api";
-import { DEVICE_ASKED, DEVICES_CHANGED, LINK_CHANGED } from "../api/devices";
+import { DEVICE_ASKED, DEVICES_CHANGED, deviceUsageArrived, LINK_CHANGED } from "../api/devices";
 import type { Outage } from "../api/outages";
 import type { CoreSettings } from "../api/settings";
 import type { Setup } from "../api/setup";
@@ -431,15 +431,17 @@ export function HomePage() {
   const link = useLoad("link", api.linkStatus);
   const { traffic, staleAt, countSoon } = useTrafficRead();
   useCoreEvents([DEVICES_CHANGED, DEVICE_ASKED, LINK_CHANGED], (signal) => {
+    if (deviceUsageArrived(signal)) {
+      if (devices.phase === "failed") devices.reload();
+      if (document.visibilityState === "visible") {
+        deviceUsage();
+        countSoon();
+      }
+      return;
+    }
     const type = signal.kind === "event" ? signal.event.type : undefined;
     if (type !== LINK_CHANGED) devices.reload();
     if (type === LINK_CHANGED || type === undefined) link.reload();
-    if (signal.kind !== "event" || type !== DEVICES_CHANGED || document.visibilityState !== "visible") return;
-    const { data } = signal.event;
-    if (data && typeof data === "object" && "usage" in data && data.usage === true) {
-      deviceUsage();
-      countSoon();
-    }
   });
   const now = useNow(30_000);
   const { accounts, status, usage, today, latest } = round;

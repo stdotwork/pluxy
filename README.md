@@ -60,8 +60,12 @@ lose it, `./pluxy key rotate-management --show-key` makes a new one.
 
 ### Connect a coding tool
 
-In the panel's **Setup**, sign in to an AI account you have or enter its API key, then connect your
-coding tool. From a terminal, run `./pluxy setup` in `~/pluxy` instead. Already
+In the panel's **Setup**, sign in to an AI account or enter its API key. If pluxy on another
+computer already has your accounts, select **Use accounts from another computer** and
+[link to your home](docs/user/devices.md#connect-a-second-computer). Once an account is ready,
+select **Choose tools**, then **Connect** beside your coding tool.
+
+From a terminal, run `./pluxy setup` in `~/pluxy` instead. Already
 using CLIProxyAPI? pluxy can [bring your setup across](docs/user/switching-from-cliproxyapi.md).
 
 Providers that come with pluxy: Claude, Codex, Antigravity, xAI, Gemini, Kimi, Meta Muse, Devin and
@@ -69,9 +73,9 @@ any OpenAI-compatible API. Setup installs only the ones you pick.
 
 ### Check the connection
 
-On the panel's **Done** screen, pluxy tests the settings it saved for your tool or asks you to
-send a message yourself. A test uses your account's quota. If the panel shows an answer, you can
-skip the terminal test below.
+In the panel, select **Check connection**. On the **Done** screen, pluxy tests the settings it
+saved for your tool or asks you to send a message yourself. A test uses your account's quota.
+If the panel shows an answer, you can skip the terminal test below.
 
 To check the whole connection, restart your coding tool if it was open and send it a message.
 [Codex may also need its background server restarted](docs/user/coding-tools.md#connect-a-coding-tool).

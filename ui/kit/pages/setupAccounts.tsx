@@ -5,6 +5,7 @@ import { Button, LinkButton } from "../base";
 import { DEVICES_ADDRESS } from "../homeLink";
 import type { Reply } from "../host";
 import { Icon } from "../icons";
+import { later, shownLater } from "../later";
 import {
   accountCondition,
   conditionWord,
@@ -20,9 +21,9 @@ import {
 } from "../parts";
 import { type Privacy, usePrivacy } from "../privacy";
 import { strings } from "../strings";
-import { Notice, useCoreEvents, useKit, useLoad } from "../ui";
+import { Notice, useCoreEvents, useKit, useLoad, usePoll } from "../ui";
 import { AddAccountPage } from "./addAccount";
-import { homeName, linkingNow } from "./devices.helpers";
+import { homeName, isHome, linkingNow } from "./devices.helpers";
 import {
   type AccountKind,
   accountKinds,
@@ -34,7 +35,8 @@ import {
   settleApply,
   workingAccounts,
 } from "./setup.helpers";
-import { LinkChoice, SetupChoice } from "./setupChoice";
+import { LinkChoice, SETUP_LINK, SetupChoice } from "./setupChoice";
+import { SetupPicture } from "./setupPicture";
 import { accountsWord, type SetupNav, StepScreen, useSetupState } from "./setupStep";
 
 const t = strings("setupAccounts", {
@@ -77,6 +79,25 @@ const t = strings("setupAccounts", {
   linked: "This computer uses the accounts on {home}.",
   linkAway: "This computer is linked to {home}, which is not answering now.",
   openLink: "Open the link",
+  join: "Use accounts from another computer",
+  here: "This computer",
+  home: "your home",
+  linkedHere: "{device} is linked to {home}",
+  check: "Check again",
+  checking: "Checking the link and accounts…",
+  unknown: "Could not check the link and accounts. Try again or open Devices.",
+  lost: "Your home is not answering. Check that pluxy is running there and both computers can reach each other.",
+  connecting: "Connecting to your home…",
+  none: "No accounts from home yet.",
+  share:
+    "On {home}, open Devices and select {device}. Under Accounts from home, choose an account and select Save access.",
+  notReady: "No shared account is ready yet. Check the accounts and providers in Devices.",
+  received: {
+    one: "One account from home. Choose which coding tools to connect.",
+    other: "{count} accounts from home. Choose which coding tools to connect.",
+  },
+  devices: "Open Devices",
+  own: "Add an account",
 });
 
 interface PoolView {
@@ -304,21 +325,110 @@ function linkWords(link: LinkStatus, accounts: Account[], p: Privacy): string | 
   return t(accounts.some((a) => a.source === "home") ? "linked" : "linkedNone", { home });
 }
 
-function HomeLine() {
-  const p = usePrivacy();
-  const s = useSetupState();
+function useHome() {
   const { api } = useKit();
   const link = useLoad("link", api.linkStatus);
   const devices = useLoad("devices", api.devices);
-  useCoreEvents([LINK_CHANGED], link.reload);
+  const live = useCoreEvents([LINK_CHANGED], link.reload);
   useCoreEvents([DEVICES_CHANGED, DEVICE_ASKED], devices.reload);
+  return { link, devices, live };
+}
+
+const joining = later(() => import("./groups/devices"));
+
+export function LinkStep({ nav }: { nav: SetupNav }) {
+  const p = usePrivacy();
+  const s = useSetupState();
+  const { link, devices, live } = useHome();
+  const sawLink = useRef(false);
+  const current = link.phase === "ready" ? link.data : undefined;
+  const reload = () => {
+    link.reload();
+    devices.reload();
+    s.reload();
+  };
+  usePoll(reload, 5000, !live && !link.loading && !devices.loading && s.accountRead !== "loading");
+  useEffect(() => {
+    if (current && current.state !== "none") sawLink.current = true;
+    if (current?.state === "linked") s.reload();
+  }, [current?.state, current?.linked_at, current?.home?.core_id, current?.connection]);
+  const back = () => nav.go("accounts");
+  if (current?.state === "none" && devices.phase === "ready" && devices.data && !isHome(devices.data))
+    return (
+      <StepScreen
+        step="accounts"
+        title={t("join")}
+        nav={{ ...nav, back: undefined, moved: false }}
+        primary={null}
+      >
+        {sawLink.current &&
+          current.ended &&
+          current.ended.why !== "unlinked" &&
+          shownLater(joining, (m) => m.EndedNotice, { ended: current.ended })}
+        {shownLater(joining, (m) => m.LinkToHome, { link: current, reload, cancel: back })}
+      </StepScreen>
+    );
+  if (current?.state === "waiting") return shownLater(joining, (m) => m.Waiting, { link: current, reload });
+  const linked = current?.state === "linked";
+  const names = {
+    device: p.id(current?.name) || t("here"),
+    home: p.id(homeName(current?.home)) || t("home"),
+  };
+  const shared = s.accounts.filter((a) => a.source === "home");
+  const available = workingAccounts(shared, s.running, s.used).filter(
+    (a) => s.used?.has(a.id) && accountCondition(a, s.running).group === "serving",
+  );
+  const result = () => {
+    if (link.loading || (linked ? s.accountRead === "loading" : devices.loading)) return "checking";
+    if (!linked || !current.connection) return "unknown";
+    if (current.connection === "connecting") return "connecting";
+    if (current.connection !== "online") return "lost";
+    if (s.accountRead !== "ready" || !s.running || !s.used) return "unknown";
+    if (available.length) return "received";
+    return shared.length || current.providers?.length ? "notReady" : "none";
+  };
+  const status = result();
+  const busy = status === "checking";
+  const ready = status === "received";
+  return (
+    <StepScreen
+      key={current?.state}
+      step="accounts"
+      title={linked && !link.loading ? t("linkedHere", names) : t("join")}
+      nav={{ ...nav, back: undefined }}
+      hero={{ icon: ready ? "check" : "devices", tone: ready ? "ok" : "warn", busy }}
+      extra={
+        <Button size="small" variant="ghost" onClick={back}>
+          {t("own")}
+        </Button>
+      }
+      primary={
+        ready ? undefined : (
+          <Button size="small" variant="primary" busy={busy} onClick={reload}>
+            {t("check")}
+          </Button>
+        )
+      }
+    >
+      <p role="status">{t(status, { count: available.length })}</p>
+      {ready && <SetupPicture at="accounts" go={nav.go} />}
+      {status === "none" && <p>{t("share", names)}</p>}
+      {!busy && !ready && status !== "none" && <a href={DEVICES_ADDRESS}>{t("devices")}</a>}
+    </StepScreen>
+  );
+}
+
+function HomeLine() {
+  const p = usePrivacy();
+  const s = useSetupState();
+  const { link, devices } = useHome();
   const words = link.data && linkWords(link.data, s.accounts, p);
-  if (!words) return s.accounts.length === 0 ? <LinkChoice link={link} devices={devices} /> : null;
+  if (!words) return s.accounts.length === 0 ? <LinkChoice setup link={link} devices={devices} /> : null;
   return (
     <div data-part="setup-link">
       <SetupChoice
         icon="devices"
-        href={DEVICES_ADDRESS}
+        href={s.accounts.length ? DEVICES_ADDRESS : SETUP_LINK}
         label={t("openLink")}
         detail={onComputer(words, s.remote)}
       />

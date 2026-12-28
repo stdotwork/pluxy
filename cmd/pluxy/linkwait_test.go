@@ -65,7 +65,7 @@ func TestARequestReplacedWhileItWaitsGivesNoAccount(t *testing.T) {
 					t.Errorf("pluxy link: exit %d after %v, want %d, nothing changed and %q:\n%s%s", code, calls(), exitChange, tc.says, out, errOut)
 				}
 				srv, calls = scriptedCore(t, replies())
-				w, asked := setupAt(srv.URL, "y\nall\n")
+				w, asked := setupAt(srv.URL, "\ny\nall\n")
 				if err := w.linkStep(); err == nil || !strings.Contains(err.Error(), tc.says) || slices.ContainsFunc(calls(), changesAnything) || strings.Contains(asked.String(), "Which ones") {
 					t.Errorf("setup: %v after %v, want it stopped and nothing changed:\n%s", err, calls(), asked)
 				}
@@ -152,7 +152,7 @@ func TestTheAccountsAskedAboutAreTheOnesSent(t *testing.T) {
 					canned.Config.Handler.ServeHTTP(w, r)
 				}))
 				defer srv.Close()
-				w, errOut := setupAt(srv.URL, "y\nall\n")
+				w, errOut := setupAt(srv.URL, "\ny\nall\n")
 				if how == "setup" {
 					_ = w.linkStep()
 				} else {
@@ -205,12 +205,40 @@ func TestSetupStopsIfTheLinkChangesWhileChoosingAccounts(t *testing.T) {
 					"GET /link":       {ok(linkedHere), ok(now)},
 					"GET /accounts":   {listed(chosenOne)},
 				})
-				w, _ := setupAt(srv.URL, "y\n"+choice+"\n")
+				w, _ := setupAt(srv.URL, "\ny\n"+choice+"\n")
 				err := w.linkStep()
 				if err == nil || exitCode(err, false) != exitChange || !strings.Contains(err.Error(), "link") || slices.ContainsFunc(calls(), changesAnything) {
 					t.Fatalf("setup returned %v after %v, want it stopped with no account sent", err, calls())
 				}
 			})
 		}
+	}
+}
+
+func TestSetupStopsWhenApprovalIsUncertain(t *testing.T) {
+	shortLinkWaits(t)
+	unavailable := cannedReply{http.StatusServiceUnavailable, apiError("unavailable", "try again")}
+	for name, tc := range map[string]struct{ poll, now cannedReply }{
+		"still waiting":  {unavailable, ok(waitingHere)},
+		"already linked": {ok(`{"state":"wait`), ok(linkedHere)},
+		"unknown":        {unavailable, unavailable},
+	} {
+		t.Run(name, func(t *testing.T) {
+			srv, calls := scriptedCore(t, map[string][]cannedReply{
+				"GET /setup": {ok(`{"first_run":true}`)}, "GET /status": {ok(`{}`)},
+				"GET /devices": {ok(`{}`)}, "GET /accounts": {listed()},
+				"GET /link":  {ok(`{"state":"none"}`), tc.poll, tc.now},
+				"POST /link": {{http.StatusAccepted, waitingHere}},
+			})
+			w, asked := setupAt(srv.URL, "2\nhttp://192.168.1.20:7589\nback\n\n")
+			var out bytes.Buffer
+			w.x.stdout = &out
+			err := w.run()
+			if err == nil || strings.Count(asked.String(), "Join code or address") != 1 || slices.ContainsFunc(calls(), changesAnything) {
+				t.Fatalf("setup returned %v after %v\n%s%s", err, calls(), out.String(), asked.String())
+			}
+			wantAll(t, "error", err.Error(), "pluxy link status", "pluxy unlink")
+			wantNone(t, "stdout", out.String(), "Nothing linked", "1/5 Found", "1/2 Tools")
+		})
 	}
 }

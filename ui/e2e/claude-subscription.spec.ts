@@ -23,6 +23,8 @@ test("Claude subscription checks read limits during setup and on the account pag
   await page.getByRole("button", { name: "Skip for now", exact: true }).click();
 
   const setupCheck = page.locator('[data-part="setup-proof"]');
+  await expect(setupCheck).toHaveAttribute("data-state", "waiting");
+  await setupCheck.getByRole("button", { name: "Check subscription quota" }).click();
   await expect(setupCheck).toHaveAttribute("data-state", "passed", { timeout: 20_000 });
   await expect(setupCheck).toContainText("5-hour limit · 58% left");
   await expect(setupCheck).toContainText("Weekly limit · 93% left");

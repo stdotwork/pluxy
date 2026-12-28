@@ -183,10 +183,16 @@ function siblingComputer(c: HomeComputer, homeVersion: string | undefined, away:
   };
 }
 
-const onlineThenName = (a: Unshown, b: Unshown) =>
-  Number(b.state === "online") - Number(a.state === "online") ||
-  a.name.localeCompare(b.name, undefined, { numeric: true }) ||
-  a.id.localeCompare(b.id);
+let numericNames: Intl.Collator | undefined;
+
+function onlineThenName(a: Unshown, b: Unshown) {
+  numericNames ??= new Intl.Collator(undefined, { numeric: true });
+  return (
+    Number(b.state === "online") - Number(a.state === "online") ||
+    numericNames.compare(a.name, b.name) ||
+    a.id.localeCompare(b.id)
+  );
+}
 
 export interface NetworkInput {
   link: LinkStatus;

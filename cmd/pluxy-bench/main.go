@@ -522,193 +522,85 @@ func buildScenarios(
 	latency time.Duration,
 	requests int,
 ) []ScenarioSpec {
-	var specs []ScenarioSpec
+	stream := ScenarioSpec{
+		Name:        "stream-pass",
+		Stream:      true,
+		Concurrency: 1,
+		Requests:    30,
+		BodyKB:      bodyKB,
+		TTFT:        100 * time.Millisecond,
+		Chunks:      50,
+		Interval:    10 * time.Millisecond,
+	}
+	nonstream := ScenarioSpec{
+		Name:        "nonstream-pass",
+		Concurrency: 1,
+		Requests:    30,
+		BodyKB:      bodyKB,
+		Latency:     100 * time.Millisecond,
+	}
+	agents := ScenarioSpec{
+		Name:        "agents",
+		Stream:      true,
+		Concurrency: 80,
+		Duration:    20 * time.Second,
+		BodyKB:      bodyKB,
+		TTFT:        300 * time.Millisecond,
+		Chunks:      100,
+		Interval:    30 * time.Millisecond,
+	}
 	if check {
-		specs = []ScenarioSpec{
-			{
-				Name:        "stream-pass",
-				Stream:      true,
-				Concurrency: 1,
-				Requests:    20,
-				BodyKB:      bodyKB,
-				TTFT:        100 * time.Millisecond,
-				Chunks:      50,
-				Interval:    10 * time.Millisecond,
-			},
-			{
-				Name:        "stream-translate",
-				Stream:      true,
-				Translate:   true,
-				Concurrency: 1,
-				Requests:    20,
-				BodyKB:      bodyKB,
-				TTFT:        100 * time.Millisecond,
-				Chunks:      50,
-				Interval:    10 * time.Millisecond,
-			},
-			{
-				Name:        "nonstream-pass",
-				Stream:      false,
-				Concurrency: 1,
-				Requests:    5,
-				BodyKB:      bodyKB,
-				Latency:     100 * time.Millisecond,
-			},
-			{
-				Name:        "stream-guard",
-				Stream:      true,
-				Concurrency: 1,
-				Requests:    20,
-				BodyKB:      bodyKB,
-				TTFT:        100 * time.Millisecond,
-				Chunks:      50,
-				Interval:    10 * time.Millisecond,
-				Packages:    []string{"extensions/secret-guard"},
-			},
-			{
-				Name:        "stream-hook-gate",
-				Stream:      true,
-				Concurrency: 1,
-				Requests:    20,
-				BodyKB:      bodyKB,
-				TTFT:        100 * time.Millisecond,
-				Chunks:      50,
-				Interval:    10 * time.Millisecond,
-				Packages:    []string{hookGatePackage},
-			},
-			{
-				Name:        "stream-hook-transform",
-				Stream:      true,
-				Concurrency: 1,
-				Requests:    20,
-				BodyKB:      bodyKB,
-				TTFT:        100 * time.Millisecond,
-				Chunks:      50,
-				Interval:    10 * time.Millisecond,
-				Packages:    []string{hookTransformPackage},
-			},
-			{
-				Name:        "stream-hook-tap",
-				Stream:      true,
-				Concurrency: 1,
-				Requests:    20,
-				BodyKB:      bodyKB,
-				TTFT:        100 * time.Millisecond,
-				Chunks:      50,
-				Interval:    10 * time.Millisecond,
-				Packages:    []string{hookTapPackage},
-			},
-			{
-				Name:        "agents",
-				Stream:      true,
-				Concurrency: 80,
-				Duration:    8 * time.Second,
-				BodyKB:      bodyKB,
-				TTFT:        300 * time.Millisecond,
-				Chunks:      100,
-				Interval:    30 * time.Millisecond,
-			},
-			{
-				Name:        "agents-hook-gate",
-				Stream:      true,
-				Concurrency: 80,
-				Duration:    8 * time.Second,
-				BodyKB:      bodyKB,
-				TTFT:        300 * time.Millisecond,
-				Chunks:      100,
-				Interval:    30 * time.Millisecond,
-				Packages:    []string{hookGatePackage},
-			},
+		stream.Requests = 20
+		nonstream.Requests = 5
+		agents.Duration = 8 * time.Second
+	}
+
+	streamTranslate := stream
+	streamTranslate.Name = "stream-translate"
+	streamTranslate.Translate = true
+
+	specs := []ScenarioSpec{stream, streamTranslate, nonstream}
+	if check {
+		withPackage := func(s ScenarioSpec, name, pkg string) ScenarioSpec {
+			s.Name = name
+			s.Packages = []string{pkg}
+			return s
 		}
+		specs = append(specs,
+			withPackage(stream, "stream-guard", "extensions/secret-guard"),
+			withPackage(stream, "stream-hook-gate", hookGatePackage),
+			withPackage(stream, "stream-hook-transform", hookTransformPackage),
+			withPackage(stream, "stream-hook-tap", hookTapPackage),
+			agents,
+			withPackage(agents, "agents-hook-gate", hookGatePackage),
+		)
 	} else {
-		specs = []ScenarioSpec{
-			{
-				Name:        "stream-pass",
-				Stream:      true,
-				Concurrency: 1,
-				Requests:    30,
-				BodyKB:      bodyKB,
-				TTFT:        100 * time.Millisecond,
-				Chunks:      50,
-				Interval:    10 * time.Millisecond,
-			},
-			{
-				Name:        "stream-translate",
-				Stream:      true,
-				Translate:   true,
-				Concurrency: 1,
-				Requests:    30,
-				BodyKB:      bodyKB,
-				TTFT:        100 * time.Millisecond,
-				Chunks:      50,
-				Interval:    10 * time.Millisecond,
-			},
-			{
-				Name:        "nonstream-pass",
-				Stream:      false,
-				Concurrency: 1,
-				Requests:    30,
-				BodyKB:      bodyKB,
-				Latency:     100 * time.Millisecond,
-			},
-			{
-				Name:        "nonstream-translate",
-				Stream:      false,
-				Translate:   true,
-				Concurrency: 1,
-				Requests:    30,
-				BodyKB:      bodyKB,
-				Latency:     100 * time.Millisecond,
-			},
-			{
-				Name:        "agents",
-				Stream:      true,
-				Concurrency: 80,
-				Duration:    20 * time.Second,
-				BodyKB:      bodyKB,
-				TTFT:        300 * time.Millisecond,
-				Chunks:      100,
-				Interval:    30 * time.Millisecond,
-			},
-			{
-				Name:        "throughput",
-				Stream:      false,
-				Concurrency: 16,
-				Duration:    10 * time.Second,
-				BodyKB:      bodyKB,
-				Latency:     0,
-			},
-			{
-				Name:        "large-body",
-				Stream:      true,
-				Concurrency: 1,
-				Requests:    20,
-				BodyKB:      800,
-				TTFT:        100 * time.Millisecond,
-				Chunks:      10,
-				Interval:    10 * time.Millisecond,
-			},
+		nonstreamTranslate := nonstream
+		nonstreamTranslate.Name = "nonstream-translate"
+		nonstreamTranslate.Translate = true
+
+		throughput := ScenarioSpec{
+			Name:        "throughput",
+			Concurrency: 16,
+			Duration:    10 * time.Second,
+			BodyKB:      bodyKB,
+			Latency:     0,
 		}
+		largeBody := stream
+		largeBody.Name = "large-body"
+		largeBody.Requests = 20
+		largeBody.BodyKB = 800
+		largeBody.Chunks = 10
+
+		specs = append(specs, nonstreamTranslate, agents, throughput, largeBody)
 	}
 
 	for i := range specs {
 		if setFlags["requests"] && specs[i].Requests > 0 {
 			specs[i].Requests = requests
 		}
-		if specs[i].Stream {
-			if setFlags["ttft"] {
-				specs[i].TTFT = ttft
-			}
-			if setFlags["chunks"] {
-				specs[i].Chunks = chunks
-			}
-			if setFlags["interval"] {
-				specs[i].Interval = interval
-			}
-		} else if setFlags["latency"] {
-			specs[i].Latency = latency
-		}
 	}
+	applyTimingOverrides(specs, setFlags, ttft, chunks, interval, latency)
 	return specs
 }
 

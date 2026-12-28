@@ -482,6 +482,24 @@ function world(opts: {
   };
 }
 
+test("the Devices badge follows link requests without rereading the list for usage", async () => {
+  const w = world({ devices: home(laptop) });
+  function Badge() {
+    const { asking } = useDeviceSummary(w.api, w.events, true);
+    return <span>{asking}</span>;
+  }
+  const m = await w.mountTree(<Badge />);
+  expect(m.text()).toBe("0");
+  w.state.devices = { ...home(laptop), requests: [request] };
+  await w.emit("device.asked");
+  expect(m.text()).toBe("1");
+  await w.emit("devices.changed", { usage: true });
+  expect(w.reads("/devices")).toBe(2);
+  w.state.devices = home(laptop);
+  await w.emit("devices.changed", {});
+  expect(m.text()).toBe("0");
+});
+
 for (const signedOut of [false, true]) {
   const after = signedOut ? "signing out" : "a newer answer";
   test(`the Devices badge ignores an older answer after ${after}`, async () => {
