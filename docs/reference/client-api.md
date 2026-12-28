@@ -49,7 +49,8 @@ A request body is at most 32 MiB. On a Responses WebSocket a larger message clos
 If pluxy returns HTTP 413 because the body exceeds this limit, start a new chat or send fewer
 attachments. pluxy refuses the request before it appears in history. Look for the trace ID
 from `X-CPA-TRACE-ID` in **Requests** → **pluxy's log** or run `pluxy log show --problems`.
-If a provider returns 413, check `pluxy why <trace>` for its own explanation.
+If a provider returns 413 and the request appears in history, run `pluxy why <trace>`.
+For token counts, read the error in the client reply. Token counts stay out of history.
 
 ### Which accounts serve what
 
