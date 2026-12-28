@@ -72,13 +72,14 @@ export function useSetting<T>(
     synced.current = saved;
     setValue(saved);
   }, [saved, saving]);
+  const saveNext = async (value: T) => saveNow.current(value);
   const send = async () => {
     let why: string | undefined;
     let ok = false;
     for (let next = waiting.current; next; next = waiting.current) {
       waiting.current = undefined;
       try {
-        const result = await saveNow.current(next.value);
+        const result = await saveNext(next.value);
         why = outcome(result);
         ok = why === undefined && savedOk(result);
       } catch (err) {

@@ -11,7 +11,8 @@ export function timeTaken(ms: number): string {
   if (Math.round(ms) < 1) return t("underMs");
   if (ms < 1000) return t("ms", { count: Math.round(ms) });
   if (ms < 60_000) return t("seconds", { count: (ms / 1000).toFixed(1) });
-  return t("minutes", { minutes: Math.floor(ms / 60_000), seconds: Math.round((ms % 60_000) / 1000) });
+  const seconds = Math.round(ms / 1000);
+  return t("minutes", { minutes: Math.floor(seconds / 60), seconds: seconds % 60 });
 }
 
 export function ResultMark(props: { failed: boolean; label?: string; size?: number }) {
