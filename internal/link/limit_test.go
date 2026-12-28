@@ -118,7 +118,7 @@ func TestALimitedDeviceThatLinksAgainStaysLimited(t *testing.T) {
 	if _, err := p.home.Open(time.Minute); err != nil {
 		t.Fatal(err)
 	}
-	s, err := again.Link(t.Context(), p.srv.URL, "")
+	s, err := again.Link(t.Context(), p.srv.URL, list(t, p.home).Devices[0].Name)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -132,12 +132,16 @@ func TestALimitedDeviceThatLinksAgainStaysLimited(t *testing.T) {
 	if b, err := json.Marshal(p.home.Waiting()); err != nil || !strings.Contains(string(b), `"limited_to":[]`) {
 		t.Fatalf("the pending replacement should keep no accounts, got %s, %v", b, err)
 	}
+	before := list(t, p.home).Devices[0]
 	d, err := p.home.Approve(q.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if d.LimitedTo == nil || len(*d.LimitedTo) != 0 {
 		t.Fatalf("a device limited to no accounts that asked to link again gets %v", d.LimitedTo)
+	}
+	if _, err := p.home.LimitAt(nodeID, nil, before.AccessRevision); err != ErrAccessChanged {
+		t.Fatalf("editing the previous link: %v, want ErrAccessChanged", err)
 	}
 	if b, err := json.Marshal(management.DeviceReply{Device: d}); err != nil || !strings.Contains(string(b), `"limited_to":[]`) {
 		t.Fatalf("the device is written as %s, %v; want limited_to [] to be told from no limit", b, err)

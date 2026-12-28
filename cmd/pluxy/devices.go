@@ -563,7 +563,8 @@ func runDeviceAccounts(x *invocation) error {
 		return err
 	}
 	var d management.DeviceLimited
-	return x.call(http.MethodPatch, management.DevicePath(found.ID), nil, chosenLimit(x.args[1]), &d, func() {
+	change := management.DeviceAccess{DeviceLimit: chosenLimit(x.args[1]), AccessRevision: found.AccessRevision}
+	return x.call(http.MethodPatch, management.DevicePath(found.ID), nil, change, &d, func() {
 		x.printf("%s\n", deviceGets(x, d.Device))
 		if d.Device.LimitedTo == nil {
 			return

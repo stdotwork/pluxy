@@ -2,11 +2,19 @@ package link
 
 import (
 	"encoding/json"
+	"errors"
 	"log"
 	"slices"
 
 	"github.com/stdotwork/pluxy/management"
 )
+
+var ErrAccessChanged = errors.New("this computer or its access changed. Review the computer and its accounts again before saving")
+
+func (d storedDevice) accessRevision() string {
+	data, _ := json.Marshal([]any{d.ID, d.Name, d.TokenSHA256, d.Group, d.LimitedTo, d.ClientKeyIDs})
+	return hashOf(string(data))
+}
 
 func gets(limit *[]string, account string) bool {
 	return limit == nil || slices.Contains(*limit, account)
@@ -24,6 +32,10 @@ func (h *Home) OnLimited(f func(s HomeSettings, accounts []string) HomeSettings)
 }
 
 func (h *Home) Limit(device string, accounts *[]string) (management.DeviceLimited, error) {
+	return h.LimitAt(device, accounts, "")
+}
+
+func (h *Home) LimitAt(device string, accounts *[]string, revision string) (management.DeviceLimited, error) {
 	if h.devices.broken != nil {
 		return management.DeviceLimited{}, h.devices.broken
 	}
@@ -32,6 +44,9 @@ func (h *Home) Limit(device string, accounts *[]string) (management.DeviceLimite
 	i := h.devices.index(device)
 	if i < 0 {
 		return management.DeviceLimited{}, ErrNotFound
+	}
+	if revision != "" && revision != h.devices.list[i].accessRevision() {
+		return management.DeviceLimited{}, ErrAccessChanged
 	}
 	devices := slices.Clone(h.devices.list)
 	devices[i].Group = ""

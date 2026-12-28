@@ -56,8 +56,9 @@ type Device struct {
 
 	// LimitedTo are the only accounts the home lends the device; it is left out for a device that
 	// gets every account.
-	LimitedTo    *[]string `json:"limited_to,omitempty"`
-	ClientKeyIDs *[]string `json:"client_key_ids,omitempty"`
+	LimitedTo      *[]string `json:"limited_to,omitempty"`
+	ClientKeyIDs   *[]string `json:"client_key_ids,omitempty"`
+	AccessRevision string    `json:"access_revision,omitempty"`
 
 	// Providers says how the device gets on with each of MissingProviders. It is left out until the
 	// device reports it, which one with an older pluxy never does.
@@ -381,6 +382,11 @@ type RenameDevice struct {
 
 type DeviceLimit struct {
 	LimitedTo *[]string `json:"limited_to"`
+}
+
+type DeviceAccess struct {
+	DeviceLimit
+	AccessRevision string `json:"access_revision,omitempty"`
 }
 
 type DeviceGroup struct {

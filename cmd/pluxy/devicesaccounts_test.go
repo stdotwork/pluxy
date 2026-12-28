@@ -2,7 +2,11 @@ package main
 
 import (
 	"bytes"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 )
 
@@ -108,5 +112,29 @@ func TestDeviceApprovalPinsTheGroupItShows(t *testing.T) {
 		if code == 0 && (len(got) != 2 || got[1].body != `{"group_revision":"seen"}` || !strings.Contains(out, "work") || !strings.Contains(out, "build")) {
 			t.Errorf("group approval: %+v, %s", got, out)
 		}
+	}
+}
+
+func TestDeviceAccountsStopsIfTheChosenDeviceChanged(t *testing.T) {
+	var writes atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method + " " + r.URL.Path {
+		case "GET " + mgmt + "/devices":
+			w.Write([]byte(`{"devices":[{"id":"desk","name":"desk","access_revision":"other"},{"id":"dev1","name":"laptop","access_revision":"seen"}]}`))
+		case "PATCH " + mgmt + "/devices/dev1":
+			body, _ := io.ReadAll(r.Body)
+			if writes.Add(1) != 1 || string(body) != `{"limited_to":null,"access_revision":"seen"}` {
+				t.Errorf("unexpected write: %s", body)
+			}
+			w.WriteHeader(http.StatusConflict)
+			w.Write([]byte(apiError("conflict", "this computer or its access changed")))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	out, errOut, code := runLogs(srv, false, "device", "accounts", "laptop", "all")
+	if code != exitChange || out != "" || !strings.Contains(errOut, "this computer or its access changed") {
+		t.Fatalf("device accounts: exit %d, %s%s", code, out, errOut)
 	}
 }
