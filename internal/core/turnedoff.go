@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/stdotwork/pluxy/internal/cred"
 	"github.com/stdotwork/pluxy/internal/keptfile"
 )
 
@@ -33,13 +34,14 @@ type offAccounts map[string]*time.Time
 type turnedOff struct {
 	file *keptfile.File
 
-	mu     sync.Mutex
-	ids    offAccounts
-	unsure error
+	mu       sync.Mutex
+	ids      offAccounts
+	versions map[string]uint64
+	unsure   error
 }
 
 func newTurnedOff(stateDir string) *turnedOff {
-	t := &turnedOff{ids: offAccounts{}, file: keptfile.New(filepath.Join(stateDir, turnedOffFileName), "accounts turned off",
+	t := &turnedOff{ids: offAccounts{}, versions: map[string]uint64{}, file: keptfile.New(filepath.Join(stateDir, turnedOffFileName), "accounts turned off",
 		"every account set in the config is off until you turn it on", func(b []byte) error { _, err := parseTurnedOff(b); return err })}
 	b, err := t.file.Load()
 	switch {
@@ -73,18 +75,21 @@ func parseTurnedOff(b []byte) (offAccounts, error) {
 }
 
 func (t *turnedOff) has(id string) bool {
-	off, _ := t.when(id)
-	return off
+	return t.when(id).Off
 }
 
-func (t *turnedOff) when(id string) (off bool, until *time.Time) {
+func (t *turnedOff) when(id string) cred.Switch {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	return t.current(id)
+}
+
+func (t *turnedOff) current(id string) cred.Switch {
+	until, off := t.ids[id]
 	if t.unsure != nil {
-		return true, nil
+		off, until = true, nil
 	}
-	until, off = t.ids[id]
-	return off, until
+	return cred.Switch{Off: off, Until: until, Version: t.versions[id]}
 }
 
 func (t *turnedOff) due(now time.Time) []string {
@@ -99,14 +104,20 @@ func (t *turnedOff) due(now time.Time) []string {
 	return ids
 }
 
-func (t *turnedOff) set(id string, off bool, until *time.Time, exists func(id string) bool) error {
+func (t *turnedOff) set(id string, turn cred.Switch, exists func(id string) bool, check func(cred.Switch) error) (cred.Switch, error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if off && !exists(id) {
-		return fmt.Errorf("the config has no account %q", id)
+	before := t.current(id)
+	if check != nil {
+		if err := check(before); err != nil {
+			return before, err
+		}
+	}
+	if turn.Off && !exists(id) {
+		return before, fmt.Errorf("the config has no account %q", id)
 	}
 	if t.unsure != nil {
-		return t.unsure
+		return before, t.unsure
 	}
 	next := offAccounts{}
 	for k, v := range t.ids {
@@ -114,17 +125,22 @@ func (t *turnedOff) set(id string, off bool, until *time.Time, exists func(id st
 			next[k] = v
 		}
 	}
-	if off {
-		next[id] = until
+	if turn.Off {
+		next[id] = turn.Until
 	} else {
 		delete(next, id)
 	}
-	return t.save(next)
+	err := t.save(next)
+	if !before.SamePause(t.current(id)) {
+		t.versions[id]++
+	}
+	return t.current(id), err
 }
 
 func (t *turnedOff) keepOnly(accounts []string) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	maps.DeleteFunc(t.versions, func(id string, _ uint64) bool { return !slices.Contains(accounts, id) })
 	next := maps.Clone(t.ids)
 	maps.DeleteFunc(next, func(id string, _ *time.Time) bool { return !slices.Contains(accounts, id) })
 	if t.unsure != nil {

@@ -50,14 +50,48 @@ func (m *Management) configIdentity(cfg *Config, a route.Account, shown json.Raw
 	return m.settingsRevision("config identity", cfg.accountEdits[a.ID].identity, a.ID, a.Extension, a.Credential, upheader.Secrets(a.Headers), secrets)
 }
 
-func (m *Management) editStoredAccount(id, revision string, change func(*route.Account, cred.Record) error, turn *cred.Switch, label *string) (cred.Record, cred.Record, error) {
-	var check func(cred.Record) error
+var errPauseChanged = fmt.Errorf("%w: this account or its pause changed. Read the account again before changing it", cred.ErrConflict)
+
+func (m *Management) storedPauseRevision(r cred.Record) string {
+	return m.settingsRevision("stored pause", r.ID, r.SignInID(), r.Home, r.HomeID, r.Pause())
+}
+
+func (m *Management) turnConfigured(cfg *Config, a route.Account, turn cred.Switch, revision string) (cred.Switch, error) {
+	var check func(cred.Switch) error
 	if revision != "" {
 		if m.ConfigLock != nil {
 			m.ConfigLock.Lock()
 			defer m.ConfigLock.Unlock()
 		}
+		if m.cfg() != cfg {
+			return cred.Switch{}, errPauseChanged
+		}
+		shown, _ := m.shownSettings(a)
+		identity := m.configIdentity(cfg, a, shown)
+		check = func(current cred.Switch) error {
+			if revision != m.settingsRevision("config pause", identity, current) {
+				return errPauseChanged
+			}
+			return nil
+		}
+	}
+	return m.TurnOff(a.ID, turn, check)
+}
+
+func (m *Management) editStoredAccount(id, revision, pauseRevision string, change func(*route.Account, cred.Record) error, turn *cred.Switch, label *string) (cred.Record, cred.Record, error) {
+	var check func(cred.Record) error
+	if revision != "" || pauseRevision != "" {
+		if m.ConfigLock != nil {
+			m.ConfigLock.Lock()
+			defer m.ConfigLock.Unlock()
+		}
 		check = func(current cred.Record) error {
+			if pauseRevision != "" {
+				if m.creds.ConfigTaken(id) || pauseRevision != m.storedPauseRevision(current) {
+					return errPauseChanged
+				}
+				return nil
+			}
 			if m.creds.ConfigTaken(id) || revision != m.storedRevision(current) {
 				return errSettingsChanged
 			}

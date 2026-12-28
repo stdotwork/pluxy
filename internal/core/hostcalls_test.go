@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stdotwork/pluxy/internal/cred"
 	"github.com/stdotwork/pluxy/internal/packages"
 	"github.com/stdotwork/pluxy/internal/route"
 	"github.com/stdotwork/pluxy/internal/testenv"
@@ -242,14 +243,14 @@ func TestHostAccountsAndQuotaShowWhatCoreHolds(t *testing.T) {
 	if len(list.Accounts) != 1 || !reflect.DeepEqual(list.Accounts[0], want) {
 		t.Fatalf("accounts = %+v, want %+v", list.Accounts, want)
 	}
-	if err := c.setConfigAccountOff("a", true, nil); err != nil {
+	if _, err := c.setConfigAccountOff("a", cred.Switch{Off: true}, nil); err != nil {
 		t.Fatal(err)
 	}
 	off := mustHost[protocol.HostAccounts](t, c, echoFakeID, protocol.HostAccountsList, nil)
 	if len(off.Accounts) != 1 || off.Accounts[0].State != "disabled" || off.Accounts[0].Reason != "turn_on" {
 		t.Errorf("a turned-off account in accounts.list = %+v, want state disabled and the reason code turn_on, not its health's text", off.Accounts)
 	}
-	if err := c.setConfigAccountOff("a", false, nil); err != nil {
+	if _, err := c.setConfigAccountOff("a", cred.Switch{}, nil); err != nil {
 		t.Fatal(err)
 	}
 	if got := mustHost[protocol.HostAccounts](t, c, echoFakeID, protocol.HostAccountsList, protocol.AccountsQuery{Provider: "other/provider"}); len(got.Accounts) != 0 {

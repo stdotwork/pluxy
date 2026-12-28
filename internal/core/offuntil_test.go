@@ -115,3 +115,73 @@ func TestTurningAnAccountOnOrOffAgainForgetsItsTime(t *testing.T) {
 		}
 	}
 }
+
+func TestPauseUndoKeepsANewerPauseAtTheSameTime(t *testing.T) {
+	r := startEchoCore(t, nil)
+	r.signedIn("local")
+	m := r.core.Management()
+	for _, id := range []string{"a", "local"} {
+		for _, timed := range []bool{false, true} {
+			until := time.Now().Add(time.Hour).UTC().Truncate(time.Second)
+			pause := func() management.Account {
+				if timed {
+					return r.turnOffUntil(id, until)
+				}
+				return *r.turn(id, true)
+			}
+			first := pause()
+			if first.PauseRevision == "" || pause().PauseRevision != first.PauseRevision {
+				t.Fatalf("%s needs a stable revision for an unchanged pause", id)
+			}
+			if timed {
+				if back, failed := r.core.turnOnDue(m, until); failed || !back[id] {
+					t.Fatalf("%s stayed paused after the deadline", id)
+				}
+			} else {
+				r.turn(id, false)
+			}
+			newer := pause()
+			if newer.SettingsRevision != first.SettingsRevision {
+				t.Fatalf("%s pause invalidated a settings draft", id)
+			}
+			undo := func(a management.Account) int {
+				body := fmt.Sprintf(`{"disabled":false,"pause_revision":%q}`, a.PauseRevision)
+				return manageCall(t, m, http.MethodPatch, "/accounts/"+id, body).Code
+			}
+			if code := undo(first); code != http.StatusConflict || !r.account(id).Disabled || r.account(id).PauseRevision != newer.PauseRevision {
+				t.Errorf("%s timed=%t: stale Undo returned %d, want 409 and the later pause intact", id, timed, code)
+			}
+			if code := undo(newer); code != http.StatusOK || r.account(id).Disabled {
+				t.Errorf("%s timed=%t: current Undo returned %d, want the account on", id, timed, code)
+			}
+		}
+	}
+}
+
+func TestPauseUndoUsesTheRevisionCommittedBeforeAnotherPause(t *testing.T) {
+	r := startEchoCore(t, nil)
+	m := r.core.Management()
+	write := m.TurnOff
+	var saved string
+	m.TurnOff = func(id string, turn cred.Switch, check func(cred.Switch) error) (cred.Switch, error) {
+		committed, err := write(id, turn, check)
+		if err != nil {
+			t.Fatal(err)
+		}
+		saved = r.account(id).PauseRevision
+		r.turn(id, false)
+		r.turn(id, true)
+		return committed, nil
+	}
+	body := fmt.Sprintf(`{"disabled":true,"pause_revision":%q}`, r.account("a").PauseRevision)
+	w := manageCall(t, m, http.MethodPatch, "/accounts/a", body)
+	var reply management.AccountReply
+	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &reply) != nil || reply.Account.PauseRevision != saved {
+		t.Fatalf("pause did not return its own revision, status %d", w.Code)
+	}
+	undo := fmt.Sprintf(`{"disabled":false,"pause_revision":%q}`, reply.Account.PauseRevision)
+	w = manageCall(t, r.core.Management(), http.MethodPatch, "/accounts/a", undo)
+	if w.Code != http.StatusConflict || errorCodeOf(t, w) != "conflict" || !r.account("a").Disabled {
+		t.Fatalf("Undo returned %d, want 409 and the second pause intact", w.Code)
+	}
+}

@@ -31,6 +31,7 @@ const (
 
 type Record struct {
 	SettingsVersion uint64 `json:"-"`
+	PauseVersion    uint64 `json:"-"`
 
 	Format        int                 `json:"format"`
 	ID            string              `json:"id"`
@@ -388,7 +389,7 @@ func (s *Store) Create(r Record) (Record, error) {
 		}
 	}
 	r.Format, r.Version, r.Registration = RecordFormat, 1, newRegistration()
-	r.SettingsVersion = 0
+	r.SettingsVersion, r.PauseVersion = 0, 0
 	r.CreatedAt = s.now().UTC()
 	r.UpdatedAt, r.IssuedAt = r.CreatedAt, issuedBy(r.IssuedAt, r.CreatedAt)
 	r.Account.ID, r.Account.Credential = r.ID, nil
@@ -424,6 +425,10 @@ func (s *Store) update(id, registration string, version uint64, change func(*Rec
 	next.ID, next.Format, next.Registration, next.Extension, next.CreatedAt = cur.ID, RecordFormat, cur.Registration, cur.Extension, cur.CreatedAt
 	next.Account.ID, next.Account.Credential = cur.ID, nil
 	next.Version = cur.Version + 1
+	next.PauseVersion = cur.PauseVersion
+	if !cur.Pause().SamePause(next.Pause()) {
+		next.PauseVersion = next.Version
+	}
 	next.SettingsVersion = cur.SettingsVersion
 	if cur.Named != next.Named || cur.Label != next.Label || cur.ToHome != next.ToHome || cur.ToHomeChosen != next.ToHomeChosen ||
 		cur.Home != next.Home || cur.HomeID != next.HomeID || !reflect.DeepEqual(cur.Moving, next.Moving) || !reflect.DeepEqual(cur.Account, next.Account) {

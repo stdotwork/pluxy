@@ -416,7 +416,7 @@ func (x *invocation) rerun(args []string) error {
 
 func (v *live) toggle(a management.Account) {
 	off := !a.Disabled
-	if _, err := v.x.client.Call(v.x.ctx, http.MethodPatch, accountPath(a.ID), nil, management.AccountPatch{Disabled: &off}, nil); err != nil {
+	if _, err := v.x.client.Call(v.x.ctx, http.MethodPatch, accountPath(a.ID), nil, management.AccountPatch{Disabled: &off, PauseRevision: a.PauseRevision}, nil); err != nil {
 		v.say(bad, "%s", sentence(err.Error()))
 		return
 	}

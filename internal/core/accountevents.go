@@ -117,7 +117,15 @@ func (c *Core) turnOnDue(m *server.Management, now time.Time) (back map[string]b
 	}
 	for _, id := range c.off.due(now) {
 		if c.reserved(id) {
-			done(id, c.setConfigAccountOff(id, false, nil))
+			_, err := c.setConfigAccountOff(id, cred.Switch{}, func(current cred.Switch) error {
+				if !current.Off || current.Until == nil || current.Until.After(now) {
+					return cred.ErrConflict
+				}
+				return nil
+			})
+			if !errors.Is(err, cred.ErrConflict) {
+				done(id, err)
+			}
 		}
 	}
 	return back, failed

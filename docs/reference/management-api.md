@@ -184,9 +184,22 @@ revision after core restarts. For accounts in the config file, compare `settings
 carrying a draft over to a newer revision. If the identity changed, start a fresh edit. Core gives
 the account a new identity when its credential changes or it sees the account removed and added again.
 
-Quota and health updates leave the revision alone. Send tags, `disabled`, `disabled_until` and
-`only_here` separately, without a revision. Omitting `settings_revision` makes a settings edit
-unconditional. Older cores omit the field and accept only unconditional settings edits.
+Quota, health and pause updates leave the settings revision alone. Send tags, pauses and
+`only_here` separately. Omitting `settings_revision` makes a settings edit unconditional.
+Older cores omit the field and accept only unconditional settings edits.
+
+### Protect a pause or resume
+
+Send the account's `pause_revision` from `GET /accounts` or `GET /accounts/{id}` with `disabled`
+and an optional `disabled_until` in `PATCH /accounts/{id}`. Send no other fields in that patch.
+To undo a pause, send `disabled: false` with the revision returned by the pause request.
+A later read could give you someone else's pause revision.
+
+If the account or its pause changed, core returns 409 `conflict` and leaves the account alone.
+Resuming and pausing again invalidates the original revision even at the same deadline.
+Repeating an unchanged pause or editing priority leaves the revision intact. Read a new
+revision after core restarts. Older cores omit `pause_revision`. Without it, a pause or
+resume is unconditional.
 
 ### Account tags
 

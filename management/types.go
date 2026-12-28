@@ -308,6 +308,7 @@ type Account struct {
 	EditInFile      string             `json:"edit_in_file,omitempty"`
 
 	SettingsRevision string `json:"settings_revision,omitempty"`
+	PauseRevision    string `json:"pause_revision,omitempty"`
 	SettingsIdentity string `json:"settings_identity,omitempty"`
 
 	Health Health `json:"health"`
@@ -377,9 +378,10 @@ type AccountReply struct {
 }
 
 type AccountPatch struct {
-	AddTag    string `json:"add_tag,omitempty"`
-	RemoveTag string `json:"remove_tag,omitempty"`
-	Disabled  *bool  `json:"disabled,omitempty"`
+	PauseRevision string `json:"pause_revision,omitempty"`
+	AddTag        string `json:"add_tag,omitempty"`
+	RemoveTag     string `json:"remove_tag,omitempty"`
+	Disabled      *bool  `json:"disabled,omitempty"`
 	// DisabledUntil goes with Disabled set to true: core turns the account on again at that time.
 	DisabledUntil *time.Time `json:"disabled_until,omitempty"`
 	OnlyHere      *bool      `json:"only_here,omitempty"`

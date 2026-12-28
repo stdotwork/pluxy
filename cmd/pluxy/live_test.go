@@ -144,7 +144,9 @@ func TestLiveSpaceUsesSelectionBeforeMoving(t *testing.T) {
 			})
 			x := &invocation{ctx: t.Context(), client: &management.Client{URL: srv.URL, HTTP: srv.Client()}}
 			o := &overview{at: time.Now()}
-			o.keep([]management.Account{person("a", "Alpha", "codex"), person("b", "Beta", "codex")})
+			a := person("a", "Alpha", "codex")
+			a.PauseRevision = "seen"
+			o.keep([]management.Account{a, person("b", "Beta", "codex")})
 			v := &live{x: x, seen: o, loading: true, wake: make(chan struct{}, 1)}
 			if tc.selectFirst {
 				v.press("j")
@@ -163,6 +165,8 @@ func TestLiveSpaceUsesSelectionBeforeMoving(t *testing.T) {
 				}
 			} else if len(got) != 1 || got[0].method != "PATCH" || got[0].path != tc.wantPath {
 				t.Fatalf("Space followed by j sent %v, want PATCH %s", got, tc.wantPath)
+			} else if !strings.Contains(got[0].body, `"pause_revision":"seen"`) {
+				t.Fatalf("Space edited the account without its pause revision: %s", got[0].body)
 			}
 		})
 	}
