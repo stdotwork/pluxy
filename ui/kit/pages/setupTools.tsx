@@ -20,7 +20,7 @@ const t = strings("setupTools", {
   lead: "Connect changes a tool’s settings so it uses your accounts through pluxy. Disconnect restores its previous settings.",
   connectAll: "Connect all {count}",
   connectedAll: "{count} connected.",
-  several: "Check connection can send one test per connected tool.",
+  several: "Up to one test per connected tool. Each can use quota or cost money.",
   connecting: "Connecting {tool}…",
   connectFailed: "Could not connect {tool}. {reason}",
   none: "No coding tools found on this computer. Install one, such as Claude Code or Codex, then look again.",
@@ -157,6 +157,7 @@ export function ToolsStep(props: { nav: SetupNav; options?: SetupOptions }) {
       nav={props.nav}
       skip={!done}
       primary={done ? undefined : null}
+      primaryNote={done ? (s.connected.length > 1 ? t("several") : testCost()) : undefined}
     >
       {!working && (
         <Notice tone="warn">
@@ -256,11 +257,6 @@ export function ToolsStep(props: { nav: SetupNav; options?: SetupOptions }) {
         </p>
       )}
       {hostNotes?.below}
-      {done && (
-        <p class="setup-quiet">
-          {s.connected.length > 1 && t("several")} {testCost()}
-        </p>
-      )}
       <SetupChoice icon="terminal" href="#/tools/other" label={t("openTools")} detail={t("other")} />
     </StepScreen>
   );

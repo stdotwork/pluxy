@@ -112,6 +112,7 @@ export function StepScreen(props: {
   nav: SetupNav;
   primary?: ComponentChildren;
   primaryRef?: Ref<HTMLButtonElement>;
+  primaryNote?: string;
   skip?: boolean;
   extra?: ComponentChildren;
   hero?: { icon?: IconName; tone?: "ok" | "warn"; busy?: boolean };
@@ -122,6 +123,7 @@ export function StepScreen(props: {
     if (props.nav.moved) heading.current?.focus();
   }, [props.step]);
   const id = `setup-step-${props.step}`;
+  const noteId = props.primaryNote ? `${id}-note` : undefined;
   const ways = !!props.nav.back || !!props.extra || !!props.skip || props.primary !== null;
   return (
     <section class="setup-screen" data-part="setup-step" data-step={props.step} aria-labelledby={id}>
@@ -137,6 +139,11 @@ export function StepScreen(props: {
       {props.children && <div class="setup-body">{props.children}</div>}
       {ways && (
         <div class="setup-dock">
+          {props.primaryNote && (
+            <p class="setup-quiet" id={noteId}>
+              {props.primaryNote}
+            </p>
+          )}
           <div class="setup-foot" data-part="setup-foot">
             {props.nav.back && (
               <span class="setup-foot-start">
@@ -153,7 +160,13 @@ export function StepScreen(props: {
                 </Button>
               )}
               {props.primary === undefined ? (
-                <Button size="small" variant="primary" buttonRef={props.primaryRef} onClick={props.nav.next}>
+                <Button
+                  size="small"
+                  variant="primary"
+                  buttonRef={props.primaryRef}
+                  describedBy={noteId}
+                  onClick={props.nav.next}
+                >
                   {t(`next.${props.step}`)}
                 </Button>
               ) : (

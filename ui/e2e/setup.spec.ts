@@ -188,6 +188,10 @@ test("a first run opens Setup, and its steps lead from an account to a tool to H
   expect(written.env?.ANTHROPIC_DEFAULT_SONNET_MODEL).toBe(opus);
   expect(written.env?.ANTHROPIC_DEFAULT_HAIKU_MODEL).toBe(opus);
   await expect(primary).toHaveText("Check connection");
+  await page.setViewportSize({ width: 320, height: 568 });
+  await primary.scrollIntoViewIfNeeded();
+  await expect(screen("tools").getByText(/cost money/)).toBeInViewport({ ratio: 1 });
+  await expect(primary).toHaveAccessibleDescription(/cost money/);
   await primary.click();
 
   await expect(screen("done")).toBeVisible();
