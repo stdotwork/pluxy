@@ -75,8 +75,20 @@ pub fn parse(bytes: Option<&[u8]>) -> Result<Map<String, Value>, Error> {
     Ok(root)
 }
 
+fn connectable(bytes: Option<&[u8]>) -> Result<Map<String, Value>, Error> {
+    let root = parse(bytes)?;
+    if object(&root, &["providers", PROVIDER])?.and_then(|p| p.get("disable"))
+        == Some(&Value::Bool(true))
+    {
+        return Err(Error::invalid_request(
+            "Crush has pluxy disabled. Set providers.pluxy.disable to false in crush.json before connecting.",
+        ));
+    }
+    Ok(root)
+}
+
 pub fn apply(before: Option<&[u8]>, s: &Settings) -> Result<Vec<u8>, Error> {
-    let mut root = parse(before)?;
+    let mut root = connectable(before)?;
     if !root.contains_key("$schema") {
         let rest = std::mem::take(&mut root);
         root.insert("$schema".into(), json!(SCHEMA));
@@ -116,7 +128,7 @@ pub fn apply(before: Option<&[u8]>, s: &Settings) -> Result<Vec<u8>, Error> {
 }
 
 pub fn read_back(bytes: Option<&[u8]>, base_url: Option<&str>) -> Result<Value, Error> {
-    let root = parse(bytes)?;
+    let root = connectable(bytes)?;
     let p = object(&root, &["providers", PROVIDER])?;
     let text = |k: &str| p.and_then(|p| p.get(k)).and_then(Value::as_str);
     let url = text("base_url");
@@ -134,12 +146,7 @@ pub fn read_back(bytes: Option<&[u8]>, base_url: Option<&str>) -> Result<Value, 
     };
     let state = if p.is_none() {
         "not-configured"
-    } else if url_ok
-        && key.is_some()
-        && text("type") == Some(TYPE)
-        && p.and_then(|p| p.get("disable")) != Some(&json!(true))
-        && model.is_some()
-    {
+    } else if url_ok && key.is_some() && text("type") == Some(TYPE) && model.is_some() {
         "configured"
     } else {
         "needs-update"

@@ -297,6 +297,39 @@ fn a_model_of_another_provider_with_no_template_gets_a_generic_entry_from_what_c
 }
 
 #[test]
+fn a_promptless_account_entry_uses_the_same_fallback_on_import_and_apply() {
+    for upstream in ["gpt-6.1-sol", "gpt-9-nova"] {
+        let entry = json!({"slug": upstream, "display_name": "Incomplete"});
+        let found = import(&json!([{
+            "slug": "alias", "upstream": upstream, "entry": entry, "context_window": 750000,
+        }]))
+        .unwrap();
+        let mut listed = found["models"][0].clone();
+        listed["entry"] = entry;
+        let model = Model::from_input(&listed).unwrap();
+        let bytes = apply(None, std::slice::from_ref(&model), "").unwrap();
+        let file: Value = serde_json::from_slice(&bytes).unwrap();
+        let row = &file["models"][0];
+        let prompt = row["model_messages"]["instructions_template"]
+            .as_str()
+            .unwrap();
+        assert!(!prompt.is_empty());
+        assert_eq!(listed["system_prompt_chars"], prompt.chars().count());
+        if upstream == "gpt-6.1-sol" {
+            assert_eq!(row["model_messages"], template(upstream)["model_messages"]);
+        } else {
+            assert_eq!(row["context_window"], 750000);
+        }
+
+        let before = br#"{"models":[{"slug":"alias","base_instructions":"Mine.","extra":true}]}"#;
+        let updated = apply(Some(before), &[model], "").unwrap();
+        let saved: Value = serde_json::from_slice(&updated).unwrap();
+        assert_eq!(saved["models"][0]["base_instructions"], "Mine.");
+        assert_eq!(saved["models"][0]["extra"], true);
+    }
+}
+
+#[test]
 fn an_accounts_own_entry_is_used_whole_and_read_back_as_unedited() {
     let entry = json!({
         "slug": "gpt-9-nova", "display_name": "GPT-9 Nova", "description": "Newest",

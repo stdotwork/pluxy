@@ -112,12 +112,29 @@ fn a_target_list_has_exactly_the_files_expected_and_each_is_read_in_order() {
 }
 
 #[test]
+fn command_arguments_can_repeat_but_tool_approvals_must_be_distinct() {
+    let command = if cfg!(windows) {
+        "C:/pluxy.exe"
+    } else {
+        "/opt/pluxy"
+    };
+    let args = ["mcp", "--flag", "one", "--flag", "two"];
+    let mut input = json!({
+        "server": "pluxy", "command": command, "args": args, "allow": ["status", "quota"],
+    });
+    assert_eq!(AgentTools::from_input(&input).unwrap().args, args);
+    input["allow"] = json!(["status", "status"]);
+    assert!(AgentTools::from_input(&input).is_err());
+}
+
+#[test]
 fn the_base_url_is_an_http_or_https_address_whatever_the_case_of_its_scheme() {
     for ok in [
         "http://127.0.0.1:8317",
         "https://core.example",
         "HTTP://127.0.0.1:8317",
         "Https://core.example/v1",
+        "https://[::1]:8317/",
     ] {
         assert!(check_base_url(ok).is_ok(), "{ok}");
     }
@@ -127,13 +144,20 @@ fn the_base_url_is_an_http_or_https_address_whatever_the_case_of_its_scheme() {
         "ftp://core",
         "127.0.0.1:8317",
         "http:/core",
+        "http://",
+        "HTTPS://",
+        "http:///v1",
+        "https://?query",
+        "http://#fragment",
+        "http://:8317",
+        "https://user@/v1",
         "htt",
         "http://a b",
         "http://a\nb",
         "xhttp://core",
         long.as_str(),
     ] {
-        let e = check_base_url(bad).err().unwrap();
+        let e = check_base_url(bad).expect_err(bad);
         assert_eq!(
             e.message, "base_url is the core's http:// or https:// address",
             "{bad}"

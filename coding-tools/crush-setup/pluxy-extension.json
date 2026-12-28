@@ -21,7 +21,7 @@
     "operations": [
       {
         "id": "preview",
-        "description": "Pin Crush's config file (by default crush.json in ~/.config/crush, or in crush in the local application data folder on Windows, or a selected file) and read its values back, never the key",
+        "description": "Pin the selected file or Crush's default crush.json and read its values back, never the key. Use CRUSH_GLOBAL_CONFIG if set, otherwise $XDG_CONFIG_HOME/crush or ~/.config/crush, including on Windows.",
         "effect": "read",
         "input_schema": {
           "type": "object",
@@ -72,7 +72,7 @@
       },
       {
         "id": "folders",
-        "description": "Create Crush's config folder (~/.config/crush, or crush in the local application data folder on Windows) and the folders above it that are missing, private to this user, when it does not exist yet, so the config has a place to go",
+        "description": "Create Crush's config folder and any missing parents, private to this user. Use CRUSH_GLOBAL_CONFIG if set, otherwise $XDG_CONFIG_HOME/crush or ~/.config/crush, including on Windows.",
         "effect": "write",
         "input_schema": {
           "type": "object",

@@ -26,9 +26,10 @@ fn the_manifest_has_the_setup_tools_standard_shape() {
 fn folders_is_a_write_that_names_the_folder_it_makes() {
     let folders = operation("folders");
     assert_eq!(folders["effect"], "write");
-    assert!(folders["description"]
-        .as_str()
-        .unwrap()
-        .contains("~/.config/crush"));
+    for op in [&folders, &operation("preview")] {
+        let hint = op["description"].as_str().unwrap();
+        assert!(hint.contains("~/.config/crush"));
+        assert!(!hint.contains("local application data"));
+    }
     assert!(folders["input_schema"]["properties"].is_null());
 }
