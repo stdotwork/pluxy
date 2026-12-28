@@ -600,6 +600,21 @@ function ToolView(props: { id: string; options?: ToolPageOptions }) {
   const reconnect =
     (repair && refusal === "needs_connect") ||
     (byPluxy && pickedModel !== undefined && pickedModel !== configuredModel);
+  const testButton = (disabled: boolean) =>
+    status === "configured" && (
+      <Button
+        variant={byPluxy ? "secondary" : "primary"}
+        icon="zap"
+        busy={test.busy}
+        disabled={disabled}
+        onClick={() => {
+          if (note?.tone === "ok") setNote(undefined);
+          void test.run();
+        }}
+      >
+        {t("sendTest")}
+      </Button>
+    );
   const connectButtons = (
     <ConnectButtons
       client={client}
@@ -608,6 +623,7 @@ function ToolView(props: { id: string; options?: ToolPageOptions }) {
       changed={reconnect}
       primary={!byPluxy || connectInCallout || reconnect}
       dangerDisconnect
+      testButton={testButton}
       onDone={onConnectDone}
       onChanged={onConnectChanged}
     />
@@ -618,19 +634,6 @@ function ToolView(props: { id: string; options?: ToolPageOptions }) {
   };
 
   const showActions = !appOnly && ((canConnect && !connectInCallout) || status === "configured");
-  const testButton = status === "configured" && (
-    <Button
-      variant={byPluxy ? "secondary" : "primary"}
-      icon="zap"
-      busy={test.busy}
-      onClick={() => {
-        if (note?.tone === "ok") setNote(undefined);
-        void test.run();
-      }}
-    >
-      {t("sendTest")}
-    </Button>
-  );
 
   return (
     <article
@@ -672,8 +675,7 @@ function ToolView(props: { id: string; options?: ToolPageOptions }) {
         </div>
         {showActions && (
           <div class="tool-actions" data-part="tool-actions">
-            {testButton}
-            {canConnect && !connectInCallout && connectButtons}
+            {canConnect && !connectInCallout ? connectButtons : testButton(false)}
           </div>
         )}
       </header>

@@ -711,6 +711,7 @@ export function ConnectButtons(props: {
   primary?: boolean;
   single?: boolean;
   dangerDisconnect?: boolean;
+  testButton?: (disabled: boolean) => ComponentChildren;
   onDone: (note: RowNote) => void;
   onChanged: () => void;
 }) {
@@ -765,6 +766,7 @@ export function ConnectButtons(props: {
     byPluxy || (props.single && props.client.state === "needs-update") ? t("connectAgain") : t("connect");
   return (
     <>
+      {props.testButton?.(action.busy)}
       {showConnect && (
         <Button
           size="small"

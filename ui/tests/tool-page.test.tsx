@@ -72,6 +72,7 @@ function world(
     models?: string[];
     groups?: { extension: string; models: string[] }[];
     baseUrl?: string;
+    waitForConnect?: Promise<void>;
     connect?: (call: Call) => Reply<unknown> | undefined;
     test?: (call: Call) => Reply<{ result: ClientTest }> | Reply<unknown> | undefined;
     setup?: (call: Call) => Reply<unknown> | undefined;
@@ -164,6 +165,7 @@ function world(
     prefs: { get: () => null, set: () => {} },
     features: new Set<Feature>(),
     call: async <T,>(method: Method, path: string, body?: unknown) => {
+      if (path.endsWith("/connect") && init.waitForConnect) await init.waitForConnect;
       const reply = answer({ method, path, body }) as Reply<T>;
       if (path === "/setup" || path === "/setup/scan") await untilTheNextAct();
       return reply;
@@ -546,6 +548,35 @@ test("an unavailable saved model needs an explicit replacement even when only on
     { label: "Codex", model: "shared" },
   ]);
   expect(w.calls.filter((c) => c.path.endsWith("/test"))).toHaveLength(1);
+});
+
+test("Test waits for Connect again to finish, whether it succeeds or fails", async () => {
+  const connected = client("codex", "Codex", {
+    state: "configured",
+    connected_by_pluxy: true,
+    model: "lost",
+  });
+  for (const ok of [false, true]) {
+    const held = Promise.withResolvers<void>();
+    const w = world({
+      clients: [connected],
+      models: ["shared"],
+      waitForConnect: held.promise,
+      connect: () =>
+        ok
+          ? { status: 200, body: { client: { ...connected, model: "shared" }, files: [] } }
+          : { status: 422, error: { code: "refused", message: "Failed to update settings" } },
+    });
+    const m = await open("#/tools/codex", w);
+    await pickModel(fact(m.root, "Model"), "Model Codex starts with", "shared");
+    await click(button(m.root, "Connect again"));
+    expect(button(m.root, "Send a test request").disabled).toBe(true);
+    await act(async () => held.resolve());
+    await settle();
+    expect(button(m.root, "Send a test request").disabled).toBe(false);
+    expect(w.calls.filter((c) => c.path.endsWith("/test"))).toHaveLength(0);
+    await m.unmount();
+  }
 });
 
 test("a model removed after selection cannot be sent by Connect again", async () => {
