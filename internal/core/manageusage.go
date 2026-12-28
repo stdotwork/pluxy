@@ -248,9 +248,12 @@ func usageZone(q url.Values) (*time.Location, error) {
 }
 
 func usageWeekHour(q url.Values) (*usage.WeekHour, error) {
-	day, hour := q.Get("weekday"), q.Get("hour")
-	if day == "" && hour == "" {
+	day, hour, basis := q.Get("weekday"), q.Get("hour"), q.Get("hour_basis")
+	if day == "" && hour == "" && basis == "" {
 		return nil, nil
+	}
+	if basis != "" && basis != usage.ClockBasis {
+		return nil, fmt.Errorf("hour_basis %q must be %s", basis, usage.ClockBasis)
 	}
 	d, dayErr := strconv.Atoi(day)
 	h, hourErr := strconv.Atoi(hour)
@@ -258,7 +261,10 @@ func usageWeekHour(q url.Values) (*usage.WeekHour, error) {
 		return nil, fmt.Errorf("weekday %q and hour %q go together: a day from 0 (Sunday) to 6 and an hour from 0 to 23", day, hour)
 	}
 	zone, err := usageZone(q)
-	return &usage.WeekHour{Weekday: time.Weekday(d), Hour: h, Zone: cmp.Or(zone, time.UTC)}, err
+	return &usage.WeekHour{
+		Weekday: time.Weekday(d), Hour: h, Zone: cmp.Or(zone, time.UTC),
+		UTCHourStart: basis == usage.ClockBasis,
+	}, err
 }
 
 func usageFilter(q url.Values) (usage.Filter, error) {

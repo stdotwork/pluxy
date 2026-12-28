@@ -76,6 +76,7 @@ export interface UsageSummary extends Omit<UsageGroup, "name" | "provider"> {
   split?: UsageSplit[];
   flows?: UsageFlow[];
   clock?: UsageClockHour[];
+  clock_basis?: "utc_hour";
   write_errors?: number;
   dropped?: number;
   oldest?: string;

@@ -132,3 +132,35 @@ func TestLocalDaysAndHoursFollowTheAskedZone(t *testing.T) {
 		t.Errorf("%d requests on Sundays from 23:00, want 1", sum.Requests)
 	}
 }
+
+func TestClockCountsTheSameHourInMemoryAndOnDiskWhenClocksJump(t *testing.T) {
+	zone, err := time.LoadLocation("Australia/Lord_Howe")
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := time.Date(2026, 10, 3, 15, 0, 0, 0, time.UTC)
+	now := start.Add(2 * time.Hour)
+	for name, dir := range map[string]string{"memory": "", "disk": t.TempDir()} {
+		t.Run(name, func(t *testing.T) {
+			s, err := openStore(Options{Dir: dir}, func() time.Time { return now }, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer s.Close()
+			for _, delta := range []time.Duration{-time.Minute, 0, 30 * time.Minute, time.Hour} {
+				s.Add(Event{Timestamp: start.Add(delta)})
+			}
+			s.Flush()
+			sum := s.SummarizeDetail(Filter{}, 24*time.Hour, 0, Detail{Clock: true, Zone: zone})
+			want := []ClockHour{{Weekday: 0, Hour: 0, Requests: 1}, {Weekday: 0, Hour: 1, Requests: 2}, {Weekday: 0, Hour: 3, Requests: 1}}
+			if !slices.Equal(sum.Clock, want) {
+				t.Errorf("clock = %v, want %v", sum.Clock, want)
+			}
+			f := Filter{WeekHour: &WeekHour{Weekday: time.Sunday, Hour: 1, Zone: zone, UTCHourStart: true}}
+			p := s.EventsBefore(f, 0, 10)
+			if len(p.Events) != 2 || p.Events[0].Seq != 3 || p.Events[1].Seq != 2 {
+				t.Errorf("hour starting at 01:30: %+v, want requests 3 and 2", p.Events)
+			}
+		})
+	}
+}

@@ -97,6 +97,7 @@ export type UsageFilters = Partial<
     | "until"
     | "weekday"
     | "hour"
+    | "hour_basis"
     | "zone"
     | "model"
     | "provider"

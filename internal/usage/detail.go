@@ -67,7 +67,7 @@ func (d *detailState) addFlow(names [5]string, part Bucket) {
 
 func (d *detailState) addClock(at time.Time, part Bucket) {
 	if d.clock != nil {
-		at = at.In(d.zone)
+		at = at.Truncate(time.Hour).In(d.zone)
 		d.clock[at.Weekday()][at.Hour()].add(part)
 	}
 }
