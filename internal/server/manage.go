@@ -683,11 +683,15 @@ func (m *Management) list(w http.ResponseWriter, r *http.Request) {
 				q.Has("tag") && !slices.Contains(v.Tags, tag)
 		})
 	}
-	if m.QuotaPace != nil {
-		for _, v := range views {
-			if !v.Disabled && v.Quota != nil {
-				v.Quota.EstimatedDepletion = m.QuotaPace(v.ID, v.Quota.FetchedAt)
-			}
+	now := time.Now()
+	for _, v := range views {
+		if v.Disabled || v.Quota == nil {
+			continue
+		}
+		q := route.QuotaReading{At: v.Quota.FetchedAt, Quota: v.Quota.Quota}
+		v.Quota.FreshForMS = q.FreshFor(now, 2*time.Minute).Milliseconds()
+		if m.QuotaPace != nil {
+			v.Quota.EstimatedDepletion = m.QuotaPace(v.ID, v.Quota.FetchedAt)
 		}
 	}
 	respond.JSON(w, http.StatusOK, management.AccountsReply{Accounts: views})

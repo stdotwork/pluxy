@@ -16,6 +16,7 @@ import type { SetupClient } from "../kit/api/setup";
 import type { UsageEvent } from "../kit/api/usageEvents";
 import { type CoreEvent, createEventHub } from "../kit/events";
 import type { Host, Method, Reply } from "../kit/host";
+import { AccountsPage } from "../kit/pages/accounts";
 import {
   COUNTS_AFTER_MS,
   EVENT_SETTLE_MS,
@@ -509,7 +510,7 @@ async function mount(
     prefs?: Map<string, string>;
     patch?: Reply<unknown>;
     slot?: Reply<unknown>;
-    quota?: Reply<unknown>;
+    quota?: Reply<unknown> | Promise<Reply<unknown>>;
     outages?: () => Reply<unknown> | Promise<Reply<unknown>>;
     packages?: unknown[];
     unauthorized?: () => void;
@@ -519,6 +520,7 @@ async function mount(
     traffic?: unknown;
     link?: () => Reply<unknown>;
   } = {},
+  Page = HomePage,
 ) {
   let round = -1;
   const calls: string[] = [];
@@ -600,7 +602,7 @@ async function mount(
   const kit = {
     host,
     api: api(host),
-    themes: { resolved: { layout: { tabs: "top" } }, subscribe: () => () => {} },
+    themes: { resolved: { layout: { tabs: "top", list: "table" } }, subscribe: () => () => {} },
     unauthorized: once.unauthorized ?? (() => {}),
     extensionsChanged: () => {},
     events: createEventHub(host),
@@ -609,7 +611,7 @@ async function mount(
   const page = await mountIn(
     <KitContext.Provider value={kit}>
       <RefreshContext.Provider value={hub}>
-        <HomePage />
+        <Page />
       </RefreshContext.Provider>
     </KitContext.Provider>,
   );
@@ -1115,6 +1117,143 @@ describe("the page", () => {
     await page.refresh();
     expect(count(page.text(), "Could not refresh.")).toBe(1);
     expect(claudeRow()).toContain("Claude2 ready");
+  });
+
+  test("Refresh keeps a Check now failure that arrives before the account list, then retries it", async () => {
+    jest.useFakeTimers();
+    const check = Promise.withResolvers<Reply<unknown>>();
+    const pending = Promise.withResolvers<Reply<unknown>>();
+    const quota = {
+      fetched_at: new Date(Date.now() - 25_000).toISOString(),
+      fresh_for_ms: 95_000,
+      quota: { limits: [{ id: "five_hour", window_seconds: 18_000, used_percent: 100 }] },
+    };
+    const accounts = list(
+      account("work", {
+        extension: claude,
+        kind: "oauth",
+        health: { state: "exhausted", until: new Date(Date.now() + HOUR).toISOString() },
+        quota,
+      }),
+    );
+    place.hash = "#/accounts?pick=work";
+    const first = await mount([{ ...good, accounts }], { quota: check.promise }, AccountsPage);
+    await first.click(button(first.root, "Check now"));
+    expect(first.calls).toContain("GET /accounts/work/quota");
+    await first.unmount();
+
+    place.hash = "#/home";
+    const page = await mount(
+      [
+        { ...good, accounts },
+        { ...good, accounts: pending.promise },
+        { ...good, accounts },
+      ],
+      { quota: ok(quota), settings: () => ok({}), packages: [], keys: [], traffic: { computers: [] } },
+    );
+    await act(async () => void page.hub.refresh());
+    await advance(50);
+    check.resolve(hiccup);
+    await settle();
+    await advance(50);
+    pending.resolve(accounts);
+    await settle();
+    expect(page.text()).toContain("Not refreshed");
+    expect(page.hub.state()).toMatchObject({
+      phase: "failed",
+      unread: [{ what: "quota", account: { id: "work" } }],
+    });
+    expect(page.calls.some((c) => c.includes("/quota?"))).toBe(false);
+
+    await act(async () => void page.hub.refresh());
+    await settle();
+    expect(page.calls).toContain("GET /accounts/work/quota?max_age=120s");
+    expect(page.hub.state()).toMatchObject({ phase: "done" });
+    expect(page.text()).not.toContain("Not refreshed");
+  });
+
+  test("With core ahead, Refresh reuses only fresh readings from the same provider", async () => {
+    const work = (id: string, used: number, fresh?: number) =>
+      account(id, {
+        extension: claude,
+        kind: "oauth",
+        quota: {
+          fetched_at: new Date(Date.now() + 35_000).toISOString(),
+          fresh_for_ms: fresh,
+          quota: { limits: [{ id: "five_hour", window_seconds: 18_000, used_percent: used }] },
+        },
+      });
+    const page = await mount(
+      [
+        {
+          ...good,
+          accounts: list(work("one", 20, 90_000), work("two", 20, 90_000), work("three", 20, 90_000)),
+        },
+        {
+          ...good,
+          accounts: list(work("one", 70, 90_000), work("two", 20), {
+            ...work("three", 20, 90_000),
+            extension: codex,
+          }),
+        },
+        { ...good, accounts: hiccup },
+      ],
+      { quota: hiccup, settings: () => ok({}), packages: [], keys: [], traffic: { computers: [] } },
+    );
+    const reads = () => page.calls.filter((c) => c.includes("/quota?"));
+    expect(reads()).toHaveLength(0);
+    await act(async () => void page.hub.refresh());
+    await settle();
+    expect(reads().sort()).toEqual([
+      "GET /accounts/three/quota?max_age=120s",
+      "GET /accounts/two/quota?max_age=120s",
+    ]);
+    expect(page.text()).toContain("30% left");
+    expect(page.hub.state()).toMatchObject({
+      phase: "failed",
+      unread: expect.arrayContaining([
+        { what: "quota", account: { id: "two", name: "two" } },
+        { what: "quota", account: { id: "three", name: "three" } },
+      ]),
+    });
+    page.calls.length = 0;
+    await act(async () => void page.hub.refresh());
+    await settle();
+    expect(reads().sort()).toEqual([
+      "GET /accounts/one/quota?max_age=120s",
+      "GET /accounts/three/quota?max_age=120s",
+      "GET /accounts/two/quota?max_age=120s",
+    ]);
+  });
+
+  test("a quota reading that expires while the list travels gets a separate check", async () => {
+    jest.useFakeTimers();
+    const quota = {
+      fetched_at: new Date(Date.now() - 119_800).toISOString(),
+      fresh_for_ms: 200,
+      quota: { limits: [{ id: "five_hour", window_seconds: 18_000, used_percent: 20 }] },
+    };
+    const accounts = list(account("slow", { extension: claude, kind: "oauth", quota }));
+    const pending = Promise.withResolvers<Reply<unknown>>();
+    const page = await mount(
+      [
+        { ...good, accounts },
+        { ...good, accounts: pending.promise },
+      ],
+      { quota: hiccup, settings: () => ok({}), packages: [], keys: [], traffic: { computers: [] } },
+    );
+    await act(async () => void page.hub.refresh());
+    await advance(200);
+    expect(page.calls.some((c) => c.includes("/quota?"))).toBe(false);
+    pending.resolve(accounts);
+    await settle();
+    expect(page.calls.filter((c) => c.includes("/quota?"))).toEqual([
+      "GET /accounts/slow/quota?max_age=120s",
+    ]);
+    expect(page.hub.state()).toMatchObject({
+      phase: "failed",
+      unread: [{ what: "quota", account: { id: "slow" } }],
+    });
   });
 
   test("Refresh from the command palette asks for each account's quota with an age core can serve from, and never re-asks an account that has none", async () => {

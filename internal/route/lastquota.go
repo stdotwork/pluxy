@@ -185,11 +185,22 @@ func (s *State) lastQuota(id string) (QuotaReading, bool) {
 	return QuotaReading{}, false
 }
 
+func (r QuotaReading) FreshFor(now time.Time, maxAge time.Duration) time.Duration {
+	if r.Quota == nil || now.Sub(r.At) >= maxAge {
+		return 0
+	}
+	left := maxAge - now.Sub(r.At)
+	if reset := nextReset(r.Quota, r.At); !reset.IsZero() {
+		left = min(left, reset.Sub(now))
+	}
+	return max(0, left)
+}
+
 func (s *State) FreshQuota(id string, now time.Time, maxAge time.Duration) (QuotaReading, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	r, ok := s.lastQuota(id)
-	if !ok || r.Quota == nil || now.Sub(r.At) >= maxAge || resetBetween(r.Quota, r.At, now) {
+	if !ok || r.FreshFor(now, maxAge) == 0 {
 		return QuotaReading{}, false
 	}
 	return r, true

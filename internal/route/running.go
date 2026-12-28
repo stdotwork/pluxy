@@ -82,19 +82,24 @@ func (s *State) readingFresh(id string, now time.Time, every time.Duration) bool
 
 func (s *State) resetSince(id string, read, now time.Time) bool {
 	r, ok := s.routable(id)
-	return ok && resetBetween(r.Quota, read, now)
+	if !ok {
+		return false
+	}
+	next := nextReset(r.Quota, read)
+	return !next.IsZero() && !now.Before(next)
 }
 
-func resetBetween(q *protocol.Quota, read, now time.Time) bool {
+func nextReset(q *protocol.Quota, read time.Time) time.Time {
+	var until time.Time
 	for _, l := range q.Limits {
 		if l.ResetsAt <= 0 || l.Feature || l.Unlimited {
 			continue
 		}
-		if due := time.Unix(l.ResetsAt, 0).Add(resetSettle); due.After(read) && !now.Before(due) {
-			return true
+		if due := time.Unix(l.ResetsAt, 0).Add(resetSettle); due.After(read) && (until.IsZero() || due.Before(until)) {
+			until = due
 		}
 	}
-	return false
+	return until
 }
 
 func (r *Router) Refresh(ctx context.Context) {

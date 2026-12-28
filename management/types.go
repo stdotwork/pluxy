@@ -521,6 +521,7 @@ type TestReply struct {
 }
 
 type QuotaReply struct {
+	FreshForMS         int64            `json:"fresh_for_ms,omitempty"`
 	EstimatedDepletion map[string]int64 `json:"estimated_depletion,omitempty"`
 	FetchedAt          time.Time        `json:"fetched_at"`
 	Source             string           `json:"source,omitempty"`

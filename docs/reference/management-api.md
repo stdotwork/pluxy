@@ -263,6 +263,11 @@ last until reset at the recent pace. Missing entries mean there is no reliable e
 `GET /accounts/{id}/quota` asks the provider each time. `max_age=120s` takes the reading core holds
 when it is no older than that; use it for anything that polls.
 
+In `GET /accounts`, the optional `quota.fresh_for_ms` gives the milliseconds left before that
+reading reaches the two-minute age limit or a quota window resets and settles. Subtract the time
+since you requested the list. If the field is missing or no time remains, use
+`GET /accounts/{id}/quota?max_age=120s` to check the account.
+
 `POST /accounts/{id}/resets/use` spends a banked reset and cannot be undone. Send a `request_id` of
 your own: it is the provider's idempotency key. A 502 means nobody knows whether the reset was
 spent, and the same `request_id` can be sent again safely.
