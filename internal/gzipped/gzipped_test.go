@@ -261,3 +261,32 @@ func TestAFlushAfterCompressingStartedSendsWhatWasWritten(t *testing.T) {
 		t.Errorf("rest %q, %v", rest, err)
 	}
 }
+
+type brokenConnection struct{ http.ResponseWriter }
+
+func (brokenConnection) Write([]byte) (int, error) { return 0, io.ErrClosedPipe }
+
+func TestIndependentJSONRepliesAfterAFailedWrite(t *testing.T) {
+	for i := range 8 {
+		t.Run(fmt.Sprint(i), func(t *testing.T) {
+			t.Parallel()
+			r := httptest.NewRequest("GET", "/", nil)
+			r.Header.Set("Accept-Encoding", "gzip")
+			JSON(brokenConnection{httptest.NewRecorder()}, r, func(w http.ResponseWriter) {
+				w.Header().Set("Content-Type", "application/json")
+				if _, err := io.WriteString(w, strings.Repeat(" ", MinSize)+"{}"); err != io.ErrClosedPipe {
+					t.Fatalf("writing to a broken connection: %v", err)
+				}
+			})
+			body := fmt.Sprintf(`{"message":"%s"}`, strings.Repeat(fmt.Sprint(i), 2*MinSize))
+			w := httptest.NewRecorder()
+			JSON(w, r, func(w http.ResponseWriter) {
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = io.WriteString(w, body)
+			})
+			if got := gunzip(t, w.Body.Bytes()); string(got) != body {
+				t.Error("the next connection got a different reply")
+			}
+		})
+	}
+}

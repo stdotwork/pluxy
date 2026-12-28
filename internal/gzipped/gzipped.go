@@ -3,9 +3,11 @@ package gzipped
 import (
 	"bytes"
 	"compress/gzip"
+	"io"
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/stdotwork/pluxy/sdk/wirecase"
 )
@@ -49,14 +51,28 @@ func quality(params string) float64 {
 	return 1
 }
 
+var gzipWriters = sync.Pool{New: func() any { return gzip.NewWriter(io.Discard) }}
+
+func startGzip(dst io.Writer) *gzip.Writer {
+	w := gzipWriters.Get().(*gzip.Writer)
+	w.Reset(dst)
+	return w
+}
+
+func finishGzip(w *gzip.Writer) {
+	_ = w.Close()
+	w.Reset(io.Discard)
+	gzipWriters.Put(w)
+}
+
 func Compress(b []byte) ([]byte, bool) {
 	if len(b) < MinSize {
 		return nil, false
 	}
 	var out bytes.Buffer
-	zw := gzip.NewWriter(&out)
+	zw := startGzip(&out)
 	_, _ = zw.Write(b)
-	_ = zw.Close()
+	finishGzip(zw)
 	if out.Len()*10 > len(b)*9 {
 		return nil, false
 	}
@@ -139,7 +155,7 @@ func (w *writer) startZip() error {
 	h.Set("Content-Encoding", "gzip")
 	h.Add("Vary", "Accept-Encoding")
 	w.ResponseWriter.WriteHeader(w.status)
-	w.gz = gzip.NewWriter(w.ResponseWriter)
+	w.gz = startGzip(w.ResponseWriter)
 	w.state = zipped
 	held := w.pending
 	w.pending = nil
@@ -181,6 +197,7 @@ func (w *writer) finish() {
 	case holding:
 		_ = w.sendPlain()
 	case zipped:
-		_ = w.gz.Close()
+		finishGzip(w.gz)
+		w.gz = nil
 	}
 }
