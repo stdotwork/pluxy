@@ -32,6 +32,7 @@ import {
   tryAgainWord,
   useFix,
   useNaming,
+  useQuotaMembership,
   useQuotaRead,
   useShownAfter,
   useWindows,
@@ -206,6 +207,7 @@ function AccountView(props: { id: string; part: string }) {
   const { reads, run, again } = useAccountRound(props.id);
   const accounts = reads.accounts;
   const list = accounts.data?.accounts;
+  useQuotaMembership(accounts.phase === "ready" ? list : undefined);
   const a = list?.find((x) => x.id === props.id);
   const naming = useNaming(list);
   const [moved, setMoved] = useState(false);

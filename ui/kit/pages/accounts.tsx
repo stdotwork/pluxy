@@ -29,6 +29,7 @@ import {
   tryAgainWord,
   useFix,
   useNaming,
+  useQuotaMembership,
   useQuotaRead,
   useShownAfter,
   useWindows,
@@ -542,6 +543,7 @@ function useAccountPool() {
   const round = useAccountList(!selecting && acting === undefined);
   const { accounts, status, week, chains, packages } = round.reads;
   const list = accounts.data?.accounts;
+  useQuotaMembership(accounts.phase === "ready" ? list : undefined);
   const naming = useNaming(list);
   const running = useMemo(() => runningExtensions(status.data), [status.data]);
   const statusFailed = status.phase === "failed" && status.data === undefined;

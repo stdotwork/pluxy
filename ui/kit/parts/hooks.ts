@@ -104,14 +104,26 @@ export const windowsGeneration = (id: string) => owners.get(id) ?? generation;
 function observeProvider({ id, extension }: Account) {
   const previous = owners.get(id);
   if (previous && previous.extension === extension) return;
+  if (previous) dropWindow(id);
   owners.set(id, { extension });
-  if (!previous) return;
+}
+
+function dropWindow(id: string) {
+  owners.delete(id);
   kept.delete(id);
   asked.delete(id);
   slow.delete(id);
   checking.delete(id);
   reading.get(id)?.stop.abort();
   reading.delete(id);
+}
+
+export function useQuotaMembership(allAccounts: readonly Account[] | undefined) {
+  useLayoutEffect(() => {
+    if (!allAccounts || !owners.size) return;
+    const present = new Set(allAccounts.map((a) => a.id));
+    for (const id of owners.keys()) if (!present.has(id)) dropWindow(id);
+  }, [allAccounts]);
 }
 
 export function forgetWindows() {
@@ -373,6 +385,9 @@ export function useWindows(
   const key = JSON.stringify([...providers.current]);
   const readEach = useCallback(
     async (due: string[], wanting: () => boolean, progress?: () => void): Promise<string[]> => {
+      if (!due.length) return [];
+      const initial = new Map(due.map((id) => [id, owners.get(id)]));
+      const current = (id: string) => owners.has(id) && owners.get(id) === initial.get(id);
       const left = slowLast(due);
       const unread: string[] = [];
       let answeredAt = 0;
@@ -399,7 +414,7 @@ export function useWindows(
         const rest = left.filter((id) => providers.current.get(id) === provider);
         for (const id of rest) {
           left.splice(left.indexOf(id), 1);
-          missWindow(id);
+          if (current(id)) missWindow(id);
         }
         unread.push(...rest);
       };
@@ -407,6 +422,7 @@ export function useWindows(
         while (!refused && !given && !gone && wanting()) {
           const id = left.shift();
           if (id === undefined) return;
+          if (!current(id)) continue;
           const began = Date.now();
           const ask: AskQuota = (signal) => api.quota(id, WINDOWS_MIN_READ_S, signal);
           const read = await (progress ? readWindowWithin(id, ask) : readWindow(id, ask).answer);
@@ -434,9 +450,9 @@ export function useWindows(
       };
       await Promise.all(Array.from({ length: WINDOWS_AT_ONCE }, work));
       if (gone) return [];
-      if (given) for (const id of left) missWindow(id);
+      if (given) for (const id of left) if (current(id)) missWindow(id);
       if (given && mounted.current) bump((n) => n + 1);
-      return [...unread, ...left];
+      return [...unread, ...left].filter(current);
     },
     [api, unauthorized],
   );

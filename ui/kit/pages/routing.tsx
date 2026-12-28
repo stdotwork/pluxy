@@ -10,6 +10,7 @@ import {
   useFix,
   useNaming,
   useNow,
+  useQuotaMembership,
   useShownAfter,
   useWindows,
 } from "../parts";
@@ -148,6 +149,7 @@ export function RoutingPage() {
   useCoreEvents(ACCOUNT_EVENTS, accounts.reload);
 
   const list = useMemo(() => accounts.data?.accounts ?? [], [accounts.data]);
+  useQuotaMembership(accounts.phase === "ready" ? accounts.data?.accounts : undefined);
   const running = useMemo(() => runningExtensions(status.data), [status.data]);
   const windows = useWindows(accounts.data ? list : undefined, running, refreshed);
   const naming = useNaming(list);

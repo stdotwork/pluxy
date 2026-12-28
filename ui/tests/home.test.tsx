@@ -1125,6 +1125,99 @@ describe("the page", () => {
   });
 
   for (const previous of ["known", "unsupported", "pending"]) {
+    test(`Overview reads a re-added account after its previous quota was ${previous}`, async () => {
+      jest.useFakeTimers();
+      const pending = Promise.withResolvers<Reply<unknown>>();
+      const work = account("work", { extension: claude, kind: "oauth" });
+      const old = {
+        ...work,
+        quota: previous === "known" ? reported(10) : undefined,
+        no_quota: previous === "unsupported" ? "No limits" : undefined,
+      };
+      const other = account("other", { extension: claude, kind: "oauth" });
+      let replaced = false;
+      const page = await mount(
+        [
+          { ...good, accounts: list(old, { ...other, quota: reported(40) }) },
+          { ...good, accounts: list(other) },
+          { ...good, accounts: list(work, other) },
+        ],
+        {
+          get quota() {
+            return replaced ? ok(reported(70)) : pending.promise;
+          },
+        },
+      );
+      const calls = () => page.calls.filter((c) => c.includes("/quota?"));
+      expect(calls()).toHaveLength(previous === "pending" ? 1 : 0);
+      await page.refresh();
+      expect(page.text()).not.toContain("90% left");
+      expect(page.text()).toContain("60% left");
+      page.calls.length = 0;
+      replaced = true;
+      await page.refresh();
+      await settle();
+      expect(page.text()).toContain("30% left");
+      pending.resolve(ok(reported(10)));
+      await settle();
+      await page.refresh();
+      expect(page.text()).toContain("30% left");
+      expect(page.text()).toContain("60% left");
+      expect(calls()).toEqual(["GET /accounts/work/quota?max_age=120s"]);
+    });
+  }
+
+  test("a refresh skips a queued quota read when the account disappears", async () => {
+    jest.useFakeTimers();
+    const pending = Promise.withResolvers<Reply<unknown>>();
+    const make = (id: string) => account(id, { extension: claude, kind: "oauth", quota: reported(10) });
+    const others = ["a", "b", "c"].map(make);
+    const all = list(...others, make("work"));
+    const page = await mount(
+      [
+        { ...good, accounts: all },
+        { ...good, accounts: all },
+        { ...good, accounts: list(...others) },
+      ],
+      { quota: pending.promise, settings: () => ok({}), packages: [], keys: [], traffic: { computers: [] } },
+    );
+    const reads = () => page.calls.filter((c) => c.includes("/quota?"));
+    await act(async () => void page.hub.refresh());
+    await settle();
+    expect(reads()).toHaveLength(3);
+    expect(reads().some((c) => c.includes("/work/"))).toBe(false);
+    await page.refresh();
+    expect(page.text()).not.toContain("work");
+    pending.resolve(ok(reported(70)));
+    await settle();
+    expect(reads()).toHaveLength(3);
+    expect(page.hub.state()).toMatchObject({ phase: "done" });
+  });
+
+  test("a hidden account, an unavailable list and a page change keep a current reading", async () => {
+    jest.useFakeTimers();
+    const work = account("work", { extension: claude, kind: "oauth" });
+    const page = await mount([
+      { ...good, accounts: list({ ...work, quota: reported(10) }) },
+      { ...good, accounts: list({ ...work, disabled: true }) },
+      { ...good, accounts: hiccup },
+      { ...good, accounts: ok({}) },
+      { ...good, accounts: list(work) },
+    ]);
+    await page.refresh();
+    expect(page.text()).not.toContain("90% left");
+    await page.refresh();
+    await page.refresh();
+    await page.refresh();
+    expect(page.text()).toContain("90% left");
+    expect(page.calls.some((c) => c.includes("/quota?"))).toBe(false);
+    await page.unmount();
+    const again = await mount([{ ...good, accounts: list(work) }]);
+    expect(again.text()).toContain("90% left");
+    expect(again.calls.some((c) => c.includes("/quota?"))).toBe(false);
+  });
+
+  for (const previous of ["known", "unsupported", "pending"]) {
     test(`Overview reads the new provider's quota once when the old reading was ${previous}`, async () => {
       jest.useFakeTimers();
       const delayed = Promise.withResolvers<Reply<unknown>>();

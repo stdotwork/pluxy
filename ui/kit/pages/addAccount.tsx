@@ -25,6 +25,7 @@ import {
   StatePane,
   tryAgainWord,
   useNaming,
+  useQuotaMembership,
   useWindows,
 } from "../parts";
 import { accountIdentities, usePrivacy } from "../privacy";
@@ -571,6 +572,7 @@ function Added(props: {
   const { api, unauthorized } = useKit();
   const p = usePrivacy();
   const accounts = useLoad("accounts", api.accounts);
+  useQuotaMembership(accounts.phase === "ready" ? accounts.data?.accounts : undefined);
   const account: Account | undefined = accounts.data?.accounts.find((a) => a.id === props.id);
   const one = useMemo(() => (account ? [account] : []), [account]);
   const windows = useWindows(one).get(props.id);
