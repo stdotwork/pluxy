@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -11,8 +12,10 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/stdotwork/pluxy/internal/core"
@@ -58,7 +61,7 @@ func runStop(x *invocation) error {
 	if err := x.call(http.MethodPost, "/stop", nil, nil, nil, nil); err != nil {
 		return err
 	}
-	if err := waitStopped(x, x.target); err != nil {
+	if err := waitStopped(x.ctx, x.target); err != nil {
 		return err
 	}
 	if !x.json && x.target.configFrom == fromApp {
@@ -69,19 +72,33 @@ func runStop(x *invocation) error {
 	return nil
 }
 
-func waitStopped(x *invocation, t target) error {
+func coreStopped(ctx context.Context, t target) (bool, error) {
+	err := probeHealth(ctx, t)
+	if ctx.Err() != nil {
+		return false, ctx.Err()
+	}
+	const wsaeconnrefused = syscall.Errno(10061)
+	if errors.Is(err, syscall.ECONNREFUSED) || runtime.GOOS == "windows" && errors.Is(err, wsaeconnrefused) {
+		return true, nil
+	}
+	return false, err
+}
+
+func waitStopped(ctx context.Context, t target) error {
 	deadline := time.Now().Add(stopWait)
-	for answers(x.ctx, t) {
+	for {
+		if stopped, err := coreStopped(ctx, t); stopped || err != nil {
+			return err
+		}
 		if time.Now().After(deadline) {
 			return fmt.Errorf("pluxy at %s was asked to stop and still answers after %s", t.url, stopWait)
 		}
 		select {
-		case <-x.ctx.Done():
-			return x.ctx.Err()
+		case <-ctx.Done():
+			return ctx.Err()
 		case <-time.After(100 * time.Millisecond):
 		}
 	}
-	return x.ctx.Err()
 }
 
 type uninstallKept struct {
@@ -198,8 +215,11 @@ func (u *uninstaller) load() error {
 	if err == nil {
 		err = t.missingKey()
 	}
-	if t.url == "" || !answers(x.ctx, t) {
+	if t.url == "" {
 		return x.ctx.Err()
+	}
+	if stopped, probeErr := coreStopped(x.ctx, t); stopped || probeErr != nil {
+		return probeErr
 	}
 	if err != nil {
 		return err
@@ -277,6 +297,9 @@ func (u *uninstaller) run() error {
 	}
 	u.removeExtensions()
 	u.stop()
+	if err := x.ctx.Err(); err != nil {
+		return u.finish(err)
+	}
 	if !u.keepData {
 		u.removeData()
 	} else if u.cfg != nil {
@@ -503,15 +526,24 @@ func (u *uninstaller) removeExtensions() {
 
 func (u *uninstaller) stopStartedCore() {
 	if u.started {
-		_ = u.stopProcess()
+		if err := u.stopProcess(); err != nil {
+			u.failed("pluxy at "+u.target.url, err)
+			u.stuck = true
+		}
 	}
 }
 
 func (u *uninstaller) stopProcess() error {
-	if _, err := u.client.Call(u.x.ctx, http.MethodPost, "/stop", nil, nil, nil); err != nil {
+	ctx := u.x.ctx
+	if u.started {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(context.WithoutCancel(ctx), stopWait)
+		defer cancel()
+	}
+	if _, err := u.client.Call(ctx, http.MethodPost, "/stop", nil, nil, nil); err != nil {
 		return err
 	}
-	return waitStopped(u.x, u.target)
+	return waitStopped(ctx, u.target)
 }
 
 func (u *uninstaller) stop() {
@@ -537,7 +569,7 @@ func (u *uninstaller) stop() {
 	}
 	var err error
 	if u.unitMine && !u.started {
-		err = waitStopped(u.x, u.target)
+		err = waitStopped(u.x.ctx, u.target)
 	} else {
 		err = u.stopProcess()
 		if err == nil {

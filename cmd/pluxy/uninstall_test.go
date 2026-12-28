@@ -504,14 +504,22 @@ func TestUninstallRefusesAConfigItCannotRead(t *testing.T) {
 }
 
 func TestUninstallKeepsDataWhenInitialProbeIsCancelled(t *testing.T) {
-	uninstallWithCancelledProbe(t, false)
+	uninstallWithFailedProbe(t, false, context.Canceled.Error())
 }
 
 func TestUninstallKeepsDataWhenShutdownProbeIsCancelled(t *testing.T) {
-	uninstallWithCancelledProbe(t, true)
+	uninstallWithFailedProbe(t, true, context.Canceled.Error())
 }
 
-func uninstallWithCancelledProbe(t *testing.T, afterStop bool) {
+func TestUninstallKeepsDataWhenHealthCheckTimesOut(t *testing.T) {
+	uninstallWithFailedProbe(t, true, context.DeadlineExceeded.Error())
+}
+
+func TestUninstallKeepsDataWhenHealthCheckFails(t *testing.T) {
+	uninstallWithFailedProbe(t, false, "HTTP 503")
+}
+
+func uninstallWithFailedProbe(t *testing.T, afterStop bool, want string) {
 	t.Helper()
 	noService(t)
 	ctx, cancel := context.WithCancel(t.Context())
@@ -520,7 +528,13 @@ func uninstallWithCancelledProbe(t *testing.T, afterStop bool) {
 	handler := f.handler()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/healthz" && slices.Contains(f.called(), "POST /stop") == afterStop {
-			cancel()
+			switch want {
+			case context.Canceled.Error():
+				cancel()
+			case "HTTP 503":
+				w.WriteHeader(http.StatusServiceUnavailable)
+				return
+			}
 			<-r.Context().Done()
 			return
 		}
@@ -537,8 +551,28 @@ func uninstallWithCancelledProbe(t *testing.T, afterStop bool) {
 		getenv: func(string) string { return "" }, stdout: io.Discard, stderr: &stderr,
 	}
 	err := runUninstall(x)
-	if err == nil || !strings.Contains(err.Error()+stderr.String(), context.Canceled.Error()) || !exists0(f.config) {
+	if err == nil || !strings.Contains(err.Error()+stderr.String(), want) || !exists0(f.config) {
 		t.Errorf("uninstall: %v, stderr: %s, config retained: %v", err, stderr.String(), exists0(f.config))
+	}
+}
+
+func TestTemporaryCoreCleanupAfterCancellation(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	f, _ := runningCore(t, "")
+	u := &uninstaller{
+		x: &invocation{ctx: ctx}, started: true,
+		target: target{url: f.srv.URL, http: f.srv.Client()},
+		client: &management.Client{URL: f.srv.URL, HTTP: f.srv.Client()},
+	}
+	u.stopStartedCore()
+	if len(u.report.Failed) != 1 || !strings.Contains(u.report.Failed[0].Error, "401") || !f.listening() {
+		t.Errorf("failed stop: %v, listening: %v", u.report.Failed, f.listening())
+	}
+	u.client.Key = fakeManagementKey
+	u.stopStartedCore()
+	if len(u.report.Failed) != 1 || f.listening() {
+		t.Errorf("retry: %v, listening: %v", u.report.Failed, f.listening())
 	}
 }
 
