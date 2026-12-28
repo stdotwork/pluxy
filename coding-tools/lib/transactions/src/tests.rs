@@ -689,6 +689,26 @@ fn adopt_refuses_bytes_that_are_not_base64_and_a_set_applied_elsewhere() {
 }
 
 #[test]
+fn adopt_rejects_a_later_image_without_leaving_earlier_backups() {
+    let t = Tmp::new();
+    let (a, b, mem, data) = two(&t);
+    let tx = Transactions::new(&mem, &data);
+    let sel = [Selection::File(a), Selection::File(b)];
+    let p = tx.preview("s", &sel, &Json).unwrap();
+    let bytes = pluxy_program::base64(b"{}\n");
+    let carried = json!([
+        {"original": bytes, "original_mode": null, "applied": bytes},
+        {"original": null, "original_mode": null, "applied": "not base64!"}
+    ]);
+    let e = tx
+        .adopt("s", &json!({"targets": p["targets"], "carried": carried}))
+        .unwrap_err();
+    assert!(e.message.contains("not base64"), "{e}");
+    assert_eq!(tx.status().unwrap()["sets"], json!({}));
+    assert_eq!(mem.backups.borrow().len(), 0);
+}
+
+#[test]
 fn a_failed_write_rolls_back_but_never_over_a_competing_edit() {
     let t = Tmp::new();
     let a = t.put("one/a.json", "{}\n");
@@ -3401,6 +3421,47 @@ fn a_set_that_needs_no_change_must_stay_as_read_while_the_other_is_applied() {
     assert_eq!(r["changed"], json!([a]));
     let sets = tx.status().unwrap()["sets"].clone();
     assert!(sets["s"].is_object() && sets["r"].is_null(), "{sets}");
+}
+
+#[test]
+fn an_edit_to_an_unchanged_sibling_rolls_back_the_set() {
+    let t = Tmp::new();
+    let (a, b, mem, data) = two(&t);
+    let tx = Transactions::new(&mem, &data);
+    let sel = [Selection::File(a.clone()), Selection::File(b.clone())];
+    let x = json!({"x": 1});
+    std::fs::write(&b, Json::render(&x).unwrap()).unwrap();
+    let p = pins(&tx, "s", &sel);
+    let e = tx
+        .apply("s", &p, &values(x), &Json, &mut |_| {
+            std::fs::write(&b, THEIRS).unwrap()
+        })
+        .unwrap_err();
+    assert!(e.message.contains("b.json"), "{e}");
+    assert_eq!(read(&a).unwrap(), "{}\n");
+    assert_eq!(read(&b).unwrap(), THEIRS);
+    assert_eq!(tx.status().unwrap()["sets"], json!({}));
+    assert!(mem.open().is_empty() && mem.backups.borrow().is_empty());
+}
+
+#[test]
+fn reconcile_checks_an_unchanged_sibling_before_committing_the_set() {
+    let t = Tmp::new();
+    let (a, b, mem, data) = two(&t);
+    let tx = Transactions::new(&mem, &data);
+    let sel = [Selection::File(a.clone()), Selection::File(b.clone())];
+    let x = json!({"x": 1});
+    std::fs::write(&b, Json::render(&x).unwrap()).unwrap();
+    let j = crash(&tx, &mem, "s", &sel, 0, x);
+    std::fs::write(&b, THEIRS).unwrap();
+    let r = tx.reconcile(&[j]).unwrap();
+    assert_eq!(r[0]["outcome"], "rolled_back");
+    assert_eq!(r[0]["restored"], json!([a]));
+    assert_eq!(r[0]["conflicts"], json!([]));
+    assert_eq!(read(&a).unwrap(), "{}\n");
+    assert_eq!(read(&b).unwrap(), THEIRS);
+    assert_eq!(tx.status().unwrap()["sets"], json!({}));
+    assert!(mem.open().is_empty());
 }
 
 #[test]

@@ -574,7 +574,7 @@ impl<'a> Transactions<'a> {
             let mut targets = Vec::new();
             for (original, mode, c) in images {
                 targets.push(self.store_target(&state, &c, original.as_deref(), mode.as_ref())?);
-                if changed {
+                if c.after != c.before {
                     changes.push(c);
                 } else {
                     settled.push(c);
@@ -814,7 +814,7 @@ impl<'a> Transactions<'a> {
                     .ok_or_else(|| bad("a file's bytes are not base64")),
             }
         };
-        let changes = self.open(set, &pins)?;
+        let mut changes = self.open(set, &pins)?;
         let mut state = self.load()?;
         let rec = &state["sets"][set];
         if !rec.is_null() {
@@ -824,34 +824,16 @@ impl<'a> Transactions<'a> {
                 Err(bad(&format!("{set} is applied to other targets")))
             };
         }
+        for (c, kept) in changes.iter_mut().zip(carried) {
+            if !kept.is_null() {
+                c.before = decode(&kept["original"])?;
+                c.mode = Mode::from_json(&kept["original_mode"]);
+                c.after = decode(&kept["applied"])?;
+            }
+        }
         let mut targets = Vec::new();
-        for (c, kept) in changes.iter().zip(carried) {
-            let (original, original_mode, applied) = if kept.is_null() {
-                (c.before.clone(), c.mode.clone(), c.before.clone())
-            } else {
-                (
-                    decode(&kept["original"])?,
-                    Mode::from_json(&kept["original_mode"]),
-                    decode(&kept["applied"])?,
-                )
-            };
-            let put = self
-                .put_image("original", original.as_deref())
-                .and_then(|o| Ok((o, self.put_image("applied", applied.as_deref())?)));
-            let (o, a) = match put {
-                Ok(p) => p,
-                Err(e) => {
-                    self.sweep(&state);
-                    return Err(e);
-                }
-            };
-            targets.push(record(
-                &c.target.pin,
-                o,
-                original_mode.as_ref(),
-                a,
-                sha256_of(applied.as_deref()),
-            ));
+        for c in changes {
+            targets.push(self.store_target(&state, &c, c.before.as_deref(), c.mode.as_ref())?);
         }
         set_record(&mut state, set, Some(json!({"targets": targets})));
         if let Err(e) = self.save(&state) {
