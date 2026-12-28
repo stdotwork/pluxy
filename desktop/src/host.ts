@@ -12,7 +12,6 @@ export interface Connection {
   connection?: string;
   other_core?: boolean;
   signed_in: boolean;
-  // Display only. Signing in survives a temporary loss of contact with core.
   unreachable?: boolean;
   local_key?: boolean;
   remembered: boolean;
@@ -212,7 +211,6 @@ export function appHost(
   current: () => boolean = () => true,
   unavailable: (down: boolean) => void = () => {},
 ): Host {
-  // A single read can fail while core still answers, as can the event stream.
   let missedRead = false;
   let missedStream = false;
   let reported: boolean | undefined;
@@ -224,7 +222,6 @@ export function appHost(
     } else if (result === "read-failed") missedRead = true;
     else missedStream = true;
     const down = missedRead && missedStream;
-    // The window may still be showing a failure from the previous host for this core.
     if (reported === down || (!down && result !== "answered")) return;
     reported = down;
     unavailable(down);
