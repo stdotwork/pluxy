@@ -384,6 +384,17 @@ for (const size of SIZES) {
         await expect(modal.getByRole("button", { name: "Ask to link" })).toBeInViewport({ ratio: 1 });
         await page.keyboard.press("Enter");
         await expect(waiting).toBeFocused();
+        const lines = await modal.locator(".devices-match").evaluate((el) => {
+          const text = el.firstChild;
+          if (!text) throw new Error("missing match words");
+          return Array.from((text.textContent ?? "").matchAll(/[^-]+/g), (word) => {
+            const range = document.createRange();
+            range.setStart(text, word.index);
+            range.setEnd(text, word.index + word[0].length);
+            return range.getClientRects().length;
+          });
+        });
+        expect(lines).toEqual([1, 1, 1]);
         const { body } = await home.mgmt<{ requests: { id: string }[] }>("GET", "/devices");
         return body.requests[0]?.id;
       };
