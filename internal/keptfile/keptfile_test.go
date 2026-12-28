@@ -57,7 +57,7 @@ func TestADamagedFileComesBackFromItsCopy(t *testing.T) {
 	}
 	holds(t, path, one)
 	holds(t, Aside(path), `{"v": 1, "s": "o`)
-	if told := Notices(filepath.Dir(path)); len(told) != 1 || !strings.Contains(told[0], path) {
+	if told := Notices(filepath.Dir(path)); len(told) != 1 || !strings.Contains(told[0], path) || !strings.Contains(told[0], "put its last good copy back") {
 		t.Errorf("told %q", told)
 	}
 	if err := f.Remove(); err != nil {
@@ -146,4 +146,32 @@ func TestADeletedFileDoesNotComeBackFromItsCopy(t *testing.T) {
 		t.Fatalf("Load = %v", err)
 	}
 	holds(t, Copy(path), "")
+}
+
+func TestRecoveryReportsWhenTheCopyCouldNotBePutBack(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "x.json")
+	write(t, path, "damaged")
+	write(t, Copy(path), one)
+	f := newFile(path)
+	check := f.check
+	f.check = func(b []byte) error {
+		if err := check(b); err != nil {
+			return err
+		}
+		if err := os.Remove(path); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Mkdir(path, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		return nil
+	}
+	if b, err := f.Load(); err != nil || string(b) != one {
+		t.Fatalf("Load = %q, %v", b, err)
+	}
+	holds(t, Copy(path), one)
+	holds(t, Aside(path), "damaged")
+	if told := Notices(filepath.Dir(path)); len(told) != 1 || !strings.Contains(told[0], "could not restore") || !strings.Contains(told[0], Aside(path)) {
+		t.Errorf("told %q", told)
+	}
 }

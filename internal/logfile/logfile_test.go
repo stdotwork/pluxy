@@ -547,3 +547,60 @@ func TestReadLinesKeepsAnUnfinishedLastLineThatFillsTheBuffer(t *testing.T) {
 		t.Fatalf("read %d lines, want the one unfinished line", len(lines))
 	}
 }
+
+func TestWriteRecoversAfterRotationCannotReopen(t *testing.T) {
+	l, _ := newFiles(t)
+	if err := l.Configure(true, 0); err != nil {
+		t.Fatal(err)
+	}
+	defer l.Configure(false, 0)
+	if _, err := l.Write([]byte("first")); err != nil {
+		t.Fatal(err)
+	}
+	l.size = MaxFileSize
+	prev := afterCreate
+	t.Cleanup(func() { afterCreate = prev })
+	afterCreate = func(dir string) {
+		if err := os.Remove(filepath.Join(dir, Main)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for range 2 {
+		if n, err := l.Write([]byte("lost")); n != 0 || err == nil {
+			t.Errorf("failed write returned %d, %v", n, err)
+		}
+	}
+	afterCreate = prev
+	if n, err := l.Write([]byte("back")); n != 4 || err != nil {
+		t.Fatalf("recovered write returned %d, %v", n, err)
+	}
+	if r, err := l.Read(0, 10); err != nil || r.Count != 2 || !strings.HasSuffix(r.Lines[0], "first") || !strings.HasSuffix(r.Lines[1], "back") {
+		t.Fatalf("logs after recovery = %v, %v", r.Lines, err)
+	}
+}
+
+func TestRotationStopsOnLookupError(t *testing.T) {
+	l, c := newFiles(t)
+	if err := l.Configure(true, 0); err != nil {
+		t.Fatal(err)
+	}
+	defer l.Configure(false, 0)
+	defer os.Chmod(l.Dir(), 0o700)
+	prev := beforeRotate
+	t.Cleanup(func() { beforeRotate = prev })
+	beforeRotate = func(dir string) {
+		l.now = func() time.Time {
+			if err := os.Chmod(dir, 0o400); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := os.Lstat(filepath.Join(dir, "probe")); !errors.Is(err, os.ErrPermission) {
+				t.Skip("search permission cannot be denied")
+			}
+			return c.t
+		}
+	}
+	l.size = MaxFileSize
+	if n, err := l.Write([]byte("lost")); n != 0 || !errors.Is(err, os.ErrPermission) {
+		t.Fatalf("write on lookup failure returned %d, %v", n, err)
+	}
+}

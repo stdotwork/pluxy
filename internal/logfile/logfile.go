@@ -133,8 +133,13 @@ func (l *Files) open() error {
 func (l *Files) Write(p []byte) (int, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if !l.on || l.f == nil {
+	if !l.on {
 		return len(p), nil
+	}
+	if l.f == nil {
+		if err := l.open(); err != nil {
+			return 0, err
+		}
 	}
 	var b bytes.Buffer
 	ms := max(l.now().UnixMilli(), l.lastMs+1)
@@ -160,26 +165,28 @@ func (l *Files) Write(p []byte) (int, error) {
 		b.WriteString("\n[... the rest of this log message was cut]\n")
 	}
 	if l.size > 0 && l.size+int64(b.Len()) > MaxFileSize {
-		l.rotate()
-	}
-	if l.f != nil {
-		n, err := l.f.Write(b.Bytes())
-		l.size += int64(n)
-		if err != nil {
+		if err := l.rotate(); err != nil {
 			return 0, err
 		}
+	}
+	n, err := l.f.Write(b.Bytes())
+	l.size += int64(n)
+	if err != nil {
+		return 0, err
 	}
 	return len(p), nil
 }
 
-func (l *Files) rotate() {
-	l.f.Close()
+func (l *Files) rotate() error {
+	err := l.f.Close()
 	l.f = nil
+	if err != nil {
+		return err
+	}
 	beforeRotate(l.dir)
 	root, err := private.Dir{Path: l.dir}.OpenRoot(false)
 	if err != nil {
-		l.open()
-		return
+		return err
 	}
 	defer root.Close()
 	stamp := l.now().UTC().Format(rotatedLayout)
@@ -187,17 +194,19 @@ func (l *Files) rotate() {
 	for i := 1; ; i++ {
 		if _, err := root.Lstat(name); os.IsNotExist(err) {
 			break
+		} else if err != nil {
+			return err
 		}
 		name = fmt.Sprintf("main-%s-%d.log", stamp, i)
 	}
 	if err := root.Rename(Main, name); err != nil {
-		l.open()
-		return
+		return err
 	}
 	if err := l.open(); err != nil {
-		return
+		return err
 	}
 	l.trim()
+	return nil
 }
 
 func (l *Files) Trim() {
