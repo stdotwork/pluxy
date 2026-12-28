@@ -247,7 +247,7 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                     && c["legacy"] == true
                     && c["adapter"]["installed"] == false
                     && c["adapter"]["version"].is_null()
-                    && c["adapter"]["bundled"] == "1.4.25-pluxy.2",
+                    && c["adapter"]["bundled"] == "1.4.25-pluxy.3",
                 format!("the default preview: {v}"),
             )?;
             require(
@@ -311,7 +311,7 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                     && c["registered"] == true
                     && c["legacy"] == false
                     && c["adapter"]["installed"] == true
-                    && c["adapter"]["version"] == "1.4.25-pluxy.2"
+                    && c["adapter"]["version"] == "1.4.25-pluxy.3"
                     && c["adapter"]["update"] == false,
                 format!("the applied config read back: {v}"),
             )?;

@@ -119,12 +119,7 @@ export function adaptTranscriptContext(context: Context | { messages?: unknown[]
 	const extractedSystemPrompt = [leadingText, ...sectionParts].filter(Boolean).join("\n\n");
 	const finalSystemPrompt =
 		extractedSystemPrompt || (typeof context.systemPrompt === "string" ? context.systemPrompt : undefined);
-	const finalTools =
-		toolsMap.size > 0
-			? [...toolsMap.values()]
-			: Array.isArray(context.tools) && context.tools.length > 0
-				? context.tools
-				: undefined;
+	const finalTools = toolsMap.size > 0 ? [...toolsMap.values()] : undefined;
 
 	return {
 		...(context as Record<string, unknown>),

@@ -496,7 +496,7 @@ fn the_plugin_is_installed_updated_and_removed_only_as_pluxys() {
         .collect();
     want.push((
         ".pluxy-adapter.json".into(),
-        b"{\n  \"package\": \"pluxy/pi-setup\",\n  \"adapter\": \"pluxy-pi-provider\",\n  \"version\": \"1.4.25-pluxy.2\"\n}\n".to_vec(),
+        b"{\n  \"package\": \"pluxy/pi-setup\",\n  \"adapter\": \"pluxy-pi-provider\",\n  \"version\": \"1.4.25-pluxy.3\"\n}\n".to_vec(),
     ));
     want.sort();
 
@@ -508,19 +508,19 @@ fn the_plugin_is_installed_updated_and_removed_only_as_pluxys() {
     assert_eq!(files_under(&dir), want);
     assert_eq!(
         adapter::state(&agent),
-        State::Installed(Some("1.4.25-pluxy.2".into()))
+        State::Installed(Some("1.4.25-pluxy.3".into()))
     );
     assert!(adapter::ensure(&tx, &agent).unwrap().is_none());
 
     std::fs::write(
         dir.join(".pluxy-adapter.json"),
-        adapter::marker("1.4.24-pluxy.1"),
+        adapter::marker("1.4.25-pluxy.2"),
     )
     .unwrap();
     std::fs::write(dir.join("extensions/old.ts"), "// stale\n").unwrap();
     let v = adapter::state(&agent).to_json();
     assert_eq!(v["update"], true);
-    assert_eq!(v["version"], "1.4.24-pluxy.1");
+    assert_eq!(v["version"], "1.4.25-pluxy.2");
     let pin = pinned(&agent);
     adapter::update(&tx, &adapter::pinned(&agent, &pin).unwrap()).unwrap();
     assert_eq!(files_under(&dir), want);
@@ -1273,7 +1273,7 @@ fn carried(prefix: &str) -> Tree {
         }
     }
     out.push(format!(
-        "{dir}/.pluxy-adapter.json: {{\n  \"package\": \"pluxy/pi-setup\",\n  \"adapter\": \"pluxy-pi-provider\",\n  \"version\": \"1.4.25-pluxy.2\"\n}}\n"
+        "{dir}/.pluxy-adapter.json: {{\n  \"package\": \"pluxy/pi-setup\",\n  \"adapter\": \"pluxy-pi-provider\",\n  \"version\": \"1.4.25-pluxy.3\"\n}}\n"
     ));
     out
 }
