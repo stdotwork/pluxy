@@ -3685,21 +3685,45 @@ test("an older or limiting home says why no other computers are shown", async ()
   expect(nodes((await older.mount()).root).length).toBe(2);
 });
 
-test("a home moves with your new home's join code: it is checked first, then says what is left to do", async () => {
-  const w = world({ devices: { ...standalone(), devices: [laptop] }, accounts: [codexAccount] });
+test("a move counts the current computers and never offers the submitted code to them", async () => {
+  const w = world({ devices: home(laptop), accounts: [codexAccount] });
   const m = await w.mount();
   await w.click(button(m.root, "Move your home"));
+  expect(inDialog(m.root)).toContain("Several computers");
+  expect(inDialog(m.root)).toContain("2 including this computer");
+  w.state.devices = home(laptop, offlineBox);
+  await w.emit("devices.changed");
+  expect(inDialog(m.root)).toContain("3 including this computer");
   await w.type(first(dialog(m.root), "input"), `pluxy link ${JOIN}`);
   await w.submit(first(dialog(m.root), "form"));
   expect(w.calls.filter((c) => c.path === "/home/move").map((c) => c.body)).toEqual([
     { join: JOIN, check: true },
   ]);
-  expect(dialog(m.root).textContent).toContain("server answers and can be your home");
-  expect(dialog(m.root).textContent).toContain("work laptop loses its link");
+  expect(inDialog(m.root)).toContain("2 computers will lose their links");
+  expect(inDialog(m.root)).toContain("work laptop, attic");
+  expect(inDialog(m.root)).toContain("one use");
+  expect(inDialog(m.root)).not.toContain("paste the same code");
   await w.click(button(dialog(m.root), "Move your home to server"));
   expect(w.calls.filter((c) => c.path === "/home/move").at(-1)?.body).toEqual({ join: JOIN, check: false });
   expect(dialog(m.root).textContent).toContain("server is your home now");
-  expect(dialog(m.root).textContent).toContain(`pluxy link ${JOIN}`);
+  expect(inDialog(m.root)).not.toContain(JOIN);
+  expect(inDialog(m.root)).toContain("work laptop, attic");
+  expect(inDialog(m.root)).toContain("Add a computer");
+  expect(inDialog(m.root)).toContain("Only some accounts");
+  expect(inDialog(m.root)).toContain("Tools");
+});
+
+test("moving to the only linked computer does not tell the owner to reconnect it", async () => {
+  const w = world({ devices: home({ ...laptop, id: server.core_id }), accounts: [codexAccount] });
+  const m = await w.mount();
+  await w.click(button(m.root, "Move your home"));
+  await w.type(first(dialog(m.root), "input"), JOIN);
+  await w.submit(first(dialog(m.root), "form"));
+  expect(inDialog(m.root)).not.toContain(laptop.name);
+  await w.click(button(dialog(m.root), "Move your home to server"));
+  expect(inDialog(m.root)).toContain("server is your home now");
+  expect(inDialog(m.root)).not.toContain("Add a computer");
+  expect(inDialog(m.root)).not.toContain(JOIN);
 });
 
 test("a home that would send its sign-ins without encryption says so before anything moves", async () => {
@@ -3725,7 +3749,8 @@ test("a linked computer becomes your home while the old one works: it lets go, t
     computers: 2,
     seconds: 43_200,
   });
-  expect(inDialog(m.root)).toContain("On server, open pluxy and choose Devices, then Move your home");
+  expect(inDialog(m.root)).toContain("On server, open Devices, then Move, back up or restore");
+  expect(inDialog(m.root)).toContain("while it has uses left");
 });
 
 test("Back from a pending restore cannot open a join code when it finishes", async () => {
@@ -3793,6 +3818,10 @@ test("a device whose home moved is told where, with the field for the new code o
   const m = await w.mount();
   expect(m.text()).toContain("Your home moved from server to attic");
   expect(m.text()).toContain("Join code or address");
+  expect(m.text()).toContain("Add a computer");
+  expect(m.text()).toContain("In Tools, replace any keys from your old home");
+  expect(m.text()).toContain("Keys made here still work");
+  expect(m.text()).not.toContain("your tools here work again");
 });
 
 test("a pluxy that became the home no longer says it was unlinked from the old one", async () => {

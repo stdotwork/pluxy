@@ -61,7 +61,7 @@ func init() {
 	commandExamples["device providers"] = []example{{"pluxy device providers nas", "ask the device named nas to install the providers it lacks"}}
 	commandExamples["unlink"] = []example{{"pluxy unlink", "unlink from your home, or withdraw a request still waiting"}}
 	commandExamples["home keep"] = []example{{"pluxy home keep", "resume sign-in renewals here after checking that no other computer has taken over"}}
-	commandExamples["home move"] = []example{{"pluxy home move pxj_...", "hand your home over to the computer that made the join code"}}
+	commandExamples["home move"] = []example{{"pluxy home move pxj_...", "move to the new home. To include two other computers, first run pluxy device add --computers 3 on the new home"}}
 	commandExamples["home take-over"] = []example{{"pluxy home take-over ./backup/credentials", "make this pluxy your home: unlink from the old one and take the sign-ins in its credentials folder copy"}}
 	for _, words := range []string{"device approve", "device decline", "device show", "device rename", "device remove", "device accounts", "device providers", "device update"} {
 		listingSteps[words] = listingStep{status: http.StatusNotFound, next: "pluxy device list shows the devices and the link requests"}
@@ -172,7 +172,7 @@ func deviceCommands() []command {
 				return x.call(http.MethodPost, "/home/keep", nil, nil, nil, func() { x.printf("this computer is still your home. Sign-in renewals resumed.\n") })
 			}},
 		{words: "home move", args: []string{"code"}, routes: []string{"POST /home/move"},
-			summary: "move your home to the computer whose join code this is: it takes the sign-ins, and this home's devices link there with the same code",
+			summary: "move your home to the computer that made the join code. This computer counts as one use. Reconnect your other computers after the move",
 			run:     runHomeMove},
 		{words: "home take-over", args: []string{"backup"}, routes: []string{"POST /home/take-over"},
 			summary: "make this pluxy your home after its old home is gone for good: unlink from your old home, and take the sign-ins in the backup folder (a copy of your old home's credentials folder) as this pluxy's own; then other devices run pluxy unlink and pluxy link to this pluxy",
@@ -1124,7 +1124,8 @@ func printLinkStatus(x *invocation, s management.LinkStatus) {
 				if e.MovedTo != "" {
 					to := x.cell(e.MovedTo)
 					x.printf("your home moved from %s to %s at %s\n", home, to, e.At.Local().Format(time.DateTime))
-					x.printf("to use its accounts again, run pluxy device add on %s, then the pluxy link line it prints here\n", to)
+					x.printf("run pluxy device add on %s, then run the pluxy link command here\n", to)
+					x.printf("replace tool keys from your old home. Keys made here still work\n")
 					break
 				}
 				x.printf("unlinked by home %s at %s\n", home, e.At.Local().Format(time.DateTime))
@@ -1167,7 +1168,10 @@ func runHomeMove(x *invocation) error {
 			x.printf("sign-ins on their way to it: %s; pluxy link status shows any that stay\n", strings.Join(r.SignIns, ", "))
 		}
 		if len(r.Unlinked) > 0 {
-			x.printf("unlinked: %s; on each, run pluxy link with the same join code\n", x.cell(strings.Join(r.Unlinked, ", ")))
+			x.printf("reconnect %s (%s)\n", countOf(len(r.Unlinked), "computer", "computers"), x.cell(strings.Join(r.Unlinked, ", ")))
+			x.printf("check pluxy account list on your new home. For each computer, run pluxy device add there and run the printed pluxy link command on that computer\n")
+			x.printf("use --accounts to limit access. A code for several computers also works if it has uses left\n")
+			x.printf("on those computers, replace tool keys from this home. Keys still work where you made them\n")
 		}
 	})
 }
