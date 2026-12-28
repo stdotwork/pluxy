@@ -194,16 +194,28 @@ func TestVideoCreateThatDidNotRunCanBeRetried(t *testing.T) {
 }
 
 func TestVideoCreateMultipartRetryWithAnotherBoundaryIsTheSameRequest(t *testing.T) {
-	u := newVideoUpstream(map[string]string{"a": "team-a"})
-	h := createOnceHandler(t, u)
-	form := func(boundary string) *httptest.ResponseRecorder {
-		body := "--" + boundary + "\r\nContent-Disposition: form-data; name=\"model\"\r\n\r\ngrok-imagine-video\r\n--" + boundary +
-			"\r\nContent-Disposition: form-data; name=\"prompt\"\r\n\r\na lake\r\n--" + boundary + "--\r\n"
-		return postWithKey(h, context.Background(), "/v1/videos", body, "k", map[string]string{
-			"Idempotency-Key": "k-form", "Content-Type": "multipart/form-data; boundary=" + boundary})
-	}
-	first, again := form("aaaa1111"), form("bbbb2222")
-	if first.Code != http.StatusOK || again.Code != http.StatusOK || again.Body.String() != first.Body.String() || creates(u) != 1 {
-		t.Fatalf("first %d %s, retry %d %s, %d creates", first.Code, first.Body, again.Code, again.Body, creates(u))
+	for _, tc := range []struct{ prompt, changed string }{
+		{"blue sky", " sky"},
+		{"sky\r\n--blueish", "sky\r\n--ish"},
+		{"sky\n--blue\r\nsea", "sky\n--\r\nsea"},
+	} {
+		u := newVideoUpstream(map[string]string{"a": "team-a"})
+		h := createOnceHandler(t, u)
+		form := func(boundary, prompt string) *httptest.ResponseRecorder {
+			body := "--" + boundary + "\r\nContent-Disposition: form-data; name=\"model\"\r\n\r\ngrok-imagine-video\r\n--" + boundary +
+				"\r\nContent-Disposition: form-data; name=\"prompt\"\r\n\r\n" + prompt + "\r\n--" + boundary + "--\r\n"
+			return postWithKey(h, context.Background(), "/v1/videos", body, "k", map[string]string{
+				"Idempotency-Key": "k-form", "Content-Type": "multipart/form-data; boundary=" + boundary})
+		}
+		first := form("blue", tc.prompt)
+		changed := form("blue", tc.changed)
+		if changed.Code != http.StatusUnprocessableEntity || changed.Header().Get(replayedHeader) != "" {
+			t.Errorf("changed prompt %q: %d %s", tc.changed, changed.Code, changed.Body)
+		}
+		again := form("orange", tc.prompt)
+		if first.Code != http.StatusOK || again.Code != http.StatusOK || again.Body.String() != first.Body.String() ||
+			again.Header().Get(replayedHeader) != "true" || creates(u) != 1 {
+			t.Errorf("prompt %q: first %d %s, retry %d %s, %d creates", tc.prompt, first.Code, first.Body, again.Code, again.Body, creates(u))
+		}
 	}
 }

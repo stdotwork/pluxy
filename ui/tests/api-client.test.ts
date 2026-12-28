@@ -153,8 +153,8 @@ describe("api request mapping", () => {
       body?: unknown;
     }[] = [
       {
-        name: "changeAccountRouting",
-        run: (c) => c.changeAccountRouting(ID, { priority: 2, weight: null }),
+        name: "setAccount routing fields",
+        run: (c) => c.setAccount(ID, { priority: 2, weight: null }),
         method: "PATCH",
         path: `/accounts/${ENCODED_ID}`,
         body: { priority: 2, weight: null },

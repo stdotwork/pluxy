@@ -29,6 +29,8 @@ const t = strings("parts.status", {
   refused: "Refused",
   unreadable: "Cannot be read",
   serviceStopped: "Provider stopped",
+  safeMode: "Paused in safe mode",
+  leaveSafeMode: "To run providers, stop pluxy and start it again without -safe-mode.",
   serviceMissing: "Not installed",
   serviceInstalling: "Being installed",
   turnedOff: "Turned off",
@@ -121,6 +123,7 @@ export type StatusKind =
   | "closed"
   | "unreadable"
   | "service_stopped"
+  | "safe_mode"
   | "service_missing"
   | "service_installing"
   | "off"
@@ -134,7 +137,7 @@ export type FixRun =
   "turnOn" | "clearCooldown" | "checkQuota" | "enableService" | "installService" | "useForRequests";
 
 export type SharedCause =
-  "missing" | "installing" | "off" | "off_at_home" | "stopped" | "paused" | "home_away";
+  "safe_mode" | "missing" | "installing" | "off" | "off_at_home" | "stopped" | "paused" | "home_away";
 
 export type StatusFix =
   | { kind: "link"; label: string; href: string; primary: boolean }
@@ -155,6 +158,7 @@ export interface AccountStatus {
 export interface StatusContext {
   now: number;
   running?: ReadonlySet<string>;
+  safeMode?: boolean;
   unchecked?: boolean;
   servingKind?: string | null;
   chains?: readonly Chain[];
@@ -172,6 +176,7 @@ const GROUP: Record<StatusKind, StatusGroup> = {
   closed: "needs",
   unreadable: "needs",
   service_stopped: "needs",
+  safe_mode: "waiting",
   service_missing: "needs",
   service_installing: "waiting",
   off: "off",
@@ -386,6 +391,8 @@ export function accountStatus(a: Account, ctx: StatusContext, limits?: readonly 
     until,
     condition: c,
   });
+  if (ctx.safeMode && (c.kind === "no_provider" || c.kind === "serving"))
+    return { ...make("safe_mode", t("safeMode"), t("leaveSafeMode")), shared: "safe_mode" };
   const unchecked =
     ctx.unchecked &&
     ctx.running === undefined &&

@@ -88,7 +88,11 @@ function el(tag, attrs = {}, ...children) {
 const app = document.getElementById("app");
 const show = (...nodes) => app.replaceChildren(...nodes.filter((node) => node !== null));
 const errorText = (e) => (e && typeof e === "object" && "message" in e ? e.message : String(e));
-const when = (ms) => (typeof ms === "number" ? new Date(ms).toLocaleString() : t.noTime);
+function when(ms) {
+  if (typeof ms !== "number") return t.noTime;
+  const date = new Date(ms);
+  return Number.isNaN(date.getTime()) ? t.noTime : date.toLocaleString();
+}
 const size = (n) =>
   n < 1024 ? `${n} B` : n < 1 << 20 ? `${(n / 1024).toFixed(1)} KiB` : `${(n / (1 << 20)).toFixed(1)} MiB`;
 
@@ -159,7 +163,7 @@ async function showList() {
     el(
       "p",
       { class: "muted" },
-      fill(t.pageDescription, { page: Math.floor(offset / PAGE_SIZE) + 1, size: PAGE_SIZE }),
+      fill(t.pageDescription, { page: earlier.length + 1, size: PAGE_SIZE }),
     ),
     sessions.length ? el("ul", { class: "sessions" }, sessions) : el("p", { class: "muted" }, t.empty),
     el(

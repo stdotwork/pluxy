@@ -260,6 +260,8 @@ func TestGeminiAudioTranscriptions(t *testing.T) {
 			"usageMetadata": map[string]any{
 				"promptTokenCount":     20,
 				"candidatesTokenCount": 4,
+				"thoughtsTokenCount":   8,
+				"totalTokenCount":      32,
 			},
 		})
 	})))
@@ -300,9 +302,12 @@ func TestGeminiAudioTranscriptions(t *testing.T) {
 		if out.Text != "Hello from Gemini." {
 			t.Fatalf("text = %q, want %q (thought part must be excluded)", out.Text, "Hello from Gemini.")
 		}
-		if usage == nil || usage.InputTokens == nil || *usage.InputTokens != 20 || usage.OutputTokens == nil || *usage.OutputTokens != 4 {
-			t.Fatalf("usage = %+v", usage)
+		if usage == nil {
+			t.Fatal("missing transcription usage")
 		}
+		want64(t, "input", usage.InputTokens, 20)
+		want64(t, "output", usage.OutputTokens, 12)
+		want64(t, "reasoning", usage.ReasoningTokens, 8)
 		genCfg, _ := lastBody["generationConfig"].(map[string]any)
 		if genCfg["temperature"] != 0.2 {
 			t.Errorf("temperature = %v, want 0.2", genCfg["temperature"])
@@ -329,6 +334,32 @@ func TestGeminiAudioTranscriptions(t *testing.T) {
 			t.Errorf("inlineData.mimeType = %v, want audio/mpeg", inline["mimeType"])
 		}
 	})
+}
+
+func TestGeminiAudioPartialUsage(t *testing.T) {
+	for _, tc := range []struct {
+		raw    string
+		output *int64
+	}{
+		{`{"usageMetadata":{"promptTokenCount":20,"thoughtsTokenCount":8}}`, llm.Int64(8)},
+		{`{"usageMetadata":{"promptTokenCount":20,"thoughtsTokenCount":0}}`, llm.Int64(0)},
+		{`{"usageMetadata":{"promptTokenCount":20}}`, nil},
+	} {
+		var reply geminiAudioReply
+		if err := json.Unmarshal([]byte(tc.raw), &reply); err != nil {
+			t.Fatal(err)
+		}
+		usage := reply.usage()
+		if usage == nil {
+			t.Fatalf("%s: missing input usage", tc.raw)
+		}
+		if tc.output != nil {
+			want64(t, tc.raw+" output", usage.OutputTokens, *tc.output)
+			want64(t, tc.raw+" reasoning", usage.ReasoningTokens, *tc.output)
+		} else if usage.OutputTokens != nil || usage.ReasoningTokens != nil {
+			t.Errorf("%s: unexpected output or reasoning tokens", tc.raw)
+		}
+	}
 }
 
 func TestGeminiAudioTranscriptionErrors(t *testing.T) {

@@ -574,7 +574,7 @@ impl<'a> Transactions<'a> {
             let mut targets = Vec::new();
             for (original, mode, c) in images {
                 targets.push(self.store_target(&state, &c, original.as_deref(), mode.as_ref())?);
-                if changed {
+                if c.after != c.before {
                     changes.push(c);
                 } else {
                     settled.push(c);
@@ -814,7 +814,7 @@ impl<'a> Transactions<'a> {
                     .ok_or_else(|| bad("a file's bytes are not base64")),
             }
         };
-        let changes = self.open(set, &pins)?;
+        let mut changes = self.open(set, &pins)?;
         let mut state = self.load()?;
         let rec = &state["sets"][set];
         if !rec.is_null() {
@@ -824,34 +824,16 @@ impl<'a> Transactions<'a> {
                 Err(bad(&format!("{set} is applied to other targets")))
             };
         }
+        for (c, kept) in changes.iter_mut().zip(carried) {
+            if !kept.is_null() {
+                c.before = decode(&kept["original"])?;
+                c.mode = Mode::from_json(&kept["original_mode"]);
+                c.after = decode(&kept["applied"])?;
+            }
+        }
         let mut targets = Vec::new();
-        for (c, kept) in changes.iter().zip(carried) {
-            let (original, original_mode, applied) = if kept.is_null() {
-                (c.before.clone(), c.mode.clone(), c.before.clone())
-            } else {
-                (
-                    decode(&kept["original"])?,
-                    Mode::from_json(&kept["original_mode"]),
-                    decode(&kept["applied"])?,
-                )
-            };
-            let put = self
-                .put_image("original", original.as_deref())
-                .and_then(|o| Ok((o, self.put_image("applied", applied.as_deref())?)));
-            let (o, a) = match put {
-                Ok(p) => p,
-                Err(e) => {
-                    self.sweep(&state);
-                    return Err(e);
-                }
-            };
-            targets.push(record(
-                &c.target.pin,
-                o,
-                original_mode.as_ref(),
-                a,
-                sha256_of(applied.as_deref()),
-            ));
+        for c in changes {
+            targets.push(self.store_target(&state, &c, c.before.as_deref(), c.mode.as_ref())?);
         }
         set_record(&mut state, set, Some(json!({"targets": targets})));
         if let Err(e) = self.save(&state) {
@@ -1288,12 +1270,16 @@ impl<'a> Transactions<'a> {
                     .and_then(|pin| Ok(Target::pinned(&pin)?.pin.sha256 == pin.sha256))
                     .unwrap_or(false)
             };
-            let settled = intent["settled"].as_array();
+            let settled = intent["settled"]
+                .as_array()
+                .map(Vec::as_slice)
+                .unwrap_or_default();
             let finished = committed
                 || now.iter().zip(files).all(|((_, t), f)| {
                     t.as_ref()
                         .is_some_and(|t| json!(t.pin.sha256) == f["after"])
-                }) && settled.into_iter().flatten().all(as_read);
+                }) && settled.iter().all(as_read)
+                    && unpinned_targets_match(intent, files, settled);
             let outcome = if finished {
                 if !committed {
                     finish(&mut state, intent, &id);
@@ -1441,9 +1427,30 @@ fn set_of<'a>(file: &'a Value, intent: &'a Value) -> &'a str {
         .unwrap_or_default()
 }
 
+fn recorded_sets(intent: &Value) -> impl Iterator<Item = &Value> {
+    std::iter::once(intent).chain(intent["also"].as_array().into_iter().flatten())
+}
+
+fn unpinned_targets_match(intent: &Value, files: &[Value], settled: &[Value]) -> bool {
+    if intent["op"] != "apply" {
+        return true;
+    }
+    let pins = files.iter().map(|f| &f["pin"]).chain(settled);
+    recorded_sets(intent)
+        .flat_map(|r| r["record"]["targets"].as_array().into_iter().flatten())
+        .filter(|t| !pins.clone().any(|p| p["target"] == t["target"]))
+        .all(|t| {
+            let Some(path) = t["target"].as_str() else {
+                return false;
+            };
+            Target::resolve(&Selection::File(path.into())).is_ok_and(|now| {
+                now.pin.target == Path::new(path) && json!(now.pin.sha256) == t["applied_sha256"]
+            })
+        })
+}
+
 fn finish(state: &mut Value, intent: &Value, journal: &Value) {
-    let also = intent["also"].as_array().into_iter().flatten();
-    for of in std::iter::once(intent).chain(also) {
+    for of in recorded_sets(intent) {
         if let Some(rec) = of.get("record") {
             let set = of["set"].as_str().unwrap_or_default();
             record_set(state, set, (!rec.is_null()).then(|| rec.clone()));

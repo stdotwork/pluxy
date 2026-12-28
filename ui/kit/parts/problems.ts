@@ -17,6 +17,7 @@ export interface Problem {
 const PER_PROVIDER: ReadonlySet<SharedCause> = new Set(["stopped", "paused"]);
 
 const ORDER: readonly SharedCause[] = [
+  "safe_mode",
   "missing",
   "off",
   "stopped",

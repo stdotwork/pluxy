@@ -1002,6 +1002,10 @@ fn the_setups_background_choice_waits_while_another_pluxy_holds_the_slot_and_run
         tell: true,
     };
     assert_eq!(c.apply_install_choices().unwrap(), waiting);
+    let notices = c.take_notices();
+    assert_eq!(notices.len(), 1, "the setup should explain why it waits");
+    assert!(notices[0].contains(&elsewhere.display().to_string()));
+    assert!(notices[0].contains("Remove it"));
     assert!(
         !sd.lock().unwrap().verbs().contains(&"install"),
         "{:?}",
@@ -1020,6 +1024,7 @@ fn the_setups_background_choice_waits_while_another_pluxy_holds_the_slot_and_run
         },
         "the choice is told once"
     );
+    assert!(c.take_notices().is_empty());
     assert_eq!(
         c.background_query().background_row(),
         background::View::Taken {

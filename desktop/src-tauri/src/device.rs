@@ -2051,6 +2051,8 @@ fn ranked<'a>(releases: &'a [IndexRelease], platform: &str) -> Vec<&'a IndexRele
 pub struct Offer {
     pub id: String,
     pub versions: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bundled_sha256: Option<String>,
     pub trust: Trust,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub refused: Option<String>,
@@ -2103,7 +2105,16 @@ pub fn offers(dirs: &Dirs, roots: &dyn Roots) -> Result<Vec<RegistryView>, Strin
                             }
                         });
                         let (trust, refused) = checked.unwrap_or((Trust::Unverified, None));
+                        let bundled_sha256 = releases
+                            .first()
+                            .filter(|_| {
+                                trust == Trust::Bundled
+                                    && dirs.bundled.as_ref().is_some_and(|b| b.url() == r.url)
+                            })
+                            .map(|x| x.artifacts[&platform].sha256.to_ascii_lowercase())
+                            .filter(|sha| crate::artifact::decode_hex::<32>(sha).is_ok());
                         Offer {
+                            bundled_sha256,
                             refused,
                             trust,
                             versions: releases.iter().map(|x| x.version.clone()).collect(),

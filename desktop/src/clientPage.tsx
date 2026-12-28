@@ -1538,7 +1538,7 @@ export function FileKeyBackups(props: {
           <h3>{t("backups")}</h3>
           <Backups
             pkg={s.pkg}
-            pins={async () => s.preview?.targets}
+            targets={s.preview.targets}
             disabled={!s.writable}
             onBusy={s.setOutside}
             onChange={s.load}

@@ -39,6 +39,7 @@ import {
 import type { Windows } from "../kit/parts/hooks";
 import { expireWindows, forgetWindows } from "../kit/parts/hooks";
 import { accountStatus } from "../kit/parts/status";
+import { PrivacyContext, privacyMasks } from "../kit/privacy";
 import { createRefreshHub, RefreshContext } from "../kit/refresh";
 import { clockText, formatTime } from "../kit/time";
 import { type Kit, KitContext } from "../kit/ui";
@@ -848,6 +849,8 @@ describe("the page", () => {
     expect(link("#/devices/study")).toContain("Account needs sign-in");
     expect(link("#/devices/guest")).toContain("Not connected yet");
     expect(link("#/devices?show=attention")).toContain("2 need attention");
+    expect(link("#/devices?show=never")).toContain("1 not connected yet");
+    expect(link("#/devices?show=offline")).toBeUndefined();
     expect(link("#/devices?view=list")).toContain("All 10 computers");
     expect(page.text()).toContain("9 of 10 online");
     expect(page.calls).not.toContain("GET /link/computers");
@@ -869,6 +872,22 @@ describe("the page", () => {
     expect(page.text()).toContain("Adding provider");
     expect(page.text()).not.toContain("Account needs sign-in");
     expect(all(page.root, "a").some((a) => attr(a, "href") === "#/devices?show=attention")).toBe(false);
+  });
+
+  test("Overview keeps the suffix for a masked name shared with a computer outside the first six", async () => {
+    const devices = [
+      { ...desk, id: "1abcde", name: "Marions-Pine", providers: [{ id: codex, state: "needs_ok" }] },
+      ...Array.from({ length: 4 }, (_, i) => ({ ...desk, id: `quiet${i}`, name: `Desktop ${i}` })),
+      { ...desk, id: "2abcde", name: "Marions-Alpine" },
+    ];
+    const page = await mount([good], { devices: () => ({ ...alone, devices }) }, () => (
+      <PrivacyContext.Provider value={privacyMasks(true)}>
+        <HomePage />
+      </PrivacyContext.Provider>
+    ));
+    const link = (id: string) => all(page.root, "a").find((a) => attr(a, "href") === `#/devices/${id}`);
+    expect(link("2abcde")).toBeUndefined();
+    expect(link("1abcde")?.textContent).toContain("Ma***ne · 1abcde");
   });
 
   test("a large home keeps running computers in view and leaves offline activity in the past", async () => {
@@ -899,6 +918,9 @@ describe("the page", () => {
     expect(links().some((a) => a.textContent.includes("Laptop"))).toBe(false);
     expect(links().some((a) => a.textContent.includes("Kitchen"))).toBe(true);
     expect(links().find((a) => a.textContent.includes("Studio"))?.textContent).toContain("No usage report");
+    expect(
+      all(page.root, "a").find((a) => attr(a, "href") === "#/devices?show=offline")?.textContent,
+    ).toContain("1 offline");
     expect(page.text()).not.toContain("On Kitchen");
     expect(page.text()).not.toContain("1 request running");
     expect(all(page.root, "a").find((a) => attr(a, "href") === "#/devices?view=list")?.textContent).toContain(

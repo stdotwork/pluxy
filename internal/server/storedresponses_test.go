@@ -151,14 +151,17 @@ func TestGeneratePinsByPreviousResponse(t *testing.T) {
 	}
 
 	onB := stored(`{"model":"gpt-test","input":"hi"}`)
-	for _, path := range []string{"/v1/responses", "/v1/responses/compact", "/v1/responses/input_tokens", "/responses"} {
-		if w := postEndpoint(h, path, next(onB), nil); w.Code != http.StatusOK {
-			t.Fatalf("%s continuing b's response: %d %s", path, w.Code, w.Body)
+	for _, field := range []string{"previous_response_id", `previous\u005fresponse_id`} {
+		body := strings.Replace(next(onB), "previous_response_id", field, 1)
+		for _, path := range []string{"/v1/responses", "/v1/responses/compact", "/v1/responses/input_tokens", "/responses"} {
+			if w := postEndpoint(h, path, body, nil); w.Code != http.StatusOK {
+				t.Fatalf("%s continuing b's response with %s: %d %s", path, field, w.Code, w.Body)
+			}
+			onlyTried(t, u, path+" continuing b's response with "+field, "b")
 		}
-		onlyTried(t, u, path+" continuing b's response", "b")
+		postEndpoint(h, "/v1/responses", body, map[string]string{PinHeader: state.PublicID("a")})
+		onlyTried(t, u, "a continuation the client pinned to a with "+field, "a")
 	}
-	postEndpoint(h, "/v1/responses", next(onB), map[string]string{PinHeader: state.PublicID("a")})
-	onlyTried(t, u, "a continuation the client pinned to a", "a")
 
 	for _, tc := range []struct{ name, body string }{
 		{"store false", `{"model":"gpt-test","input":"hi","store":false}`},
@@ -259,14 +262,16 @@ func TestAContinuationNoAccountHasStaysOffOtherExtensions(t *testing.T) {
 		}
 		src := &swapSource{}
 		src.g.Store(&Generation{Config: &Config{ClientKeys: []string{"k"}}, Router: router, Attempt: u.generate, Endpoint: u.endpoint})
-		w := postEndpoint(NewHandler(src, nil), path, `{"model":"gpt-test","previous_response_id":"resp_nowhere","input":"more"}`, nil)
-		tried, _ := u.take()
-		if w.Code == http.StatusOK || !slices.Equal(tried, []string{"a"}) {
-			t.Errorf("%s: %d %s after %v, want a's not-here error and no call to the other extension's account", path, w.Code, w.Body, tried)
-			continue
-		}
-		if _, _, code := openAIError(t, w.Body.String()); code != "previous_response_not_found" {
-			t.Errorf("%s: %d %s, want the upstream's previous_response_not_found", path, w.Code, w.Body)
+		for _, field := range []string{"previous_response_id", `previous\u005fresponse_id`} {
+			w := postEndpoint(NewHandler(src, nil), path, `{"model":"gpt-test","`+field+`":"resp_nowhere","input":"more"}`, nil)
+			tried, _ := u.take()
+			if w.Code == http.StatusOK || !slices.Equal(tried, []string{"a"}) {
+				t.Errorf("%s with %s: %d %s after %v, want a's not-here error and no call to the other extension's account", path, field, w.Code, w.Body, tried)
+				continue
+			}
+			if _, _, code := openAIError(t, w.Body.String()); code != "previous_response_not_found" {
+				t.Errorf("%s with %s: %d %s, want the upstream's previous_response_not_found", path, field, w.Code, w.Body)
+			}
 		}
 	}
 }

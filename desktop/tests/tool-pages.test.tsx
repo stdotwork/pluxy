@@ -1348,6 +1348,178 @@ const op = (ch: ReturnType<typeof channel>, name: string) =>
 const cancels = (ch: ReturnType<typeof channel>) =>
   ch.calls.filter((c) => c.cmd === "program_cancel").map((c) => c.args.ticket);
 
+function copyChoice(page: Mounted, id: string) {
+  const copy = all(page.root, "input").find((i) => i.getAttribute("type") === "radio" && i.value === id);
+  if (!copy) throw new Error("no saved copy listed");
+  return copy;
+}
+
+async function pickCopy(page: Mounted, id: string) {
+  const copy = copyChoice(page, id);
+  expect(copy.disabled).toBe(false);
+  await act(async () => {
+    copy.dispatchEvent(new Event("change"));
+  });
+  await settle();
+}
+
+describe("saved copies", () => {
+  const preview = pi("not-configured");
+  const copy = (id: string, created: number, targets = preview.targets) => ({
+    id,
+    created,
+    files: targets.map(({ selected, target }) => ({ selected, target, path: null, exists: true, size: 9 })),
+  });
+  const first = copy("first", 1_790_000_000_000);
+  const second = copy("second", 1_780_000_000_000);
+  const diff = (version: typeof first, field?: string) => ({
+    backup: version.id,
+    same: !field,
+    files: version.files.map(({ target }, i) => ({
+      target,
+      exists: true,
+      now_exists: true,
+      same: !field || i !== 2,
+      readable: true,
+      changes: field && i === 2 ? [{ path: [field], restore: "changes" }] : [],
+      more: 0,
+    })),
+  });
+  async function copies(ops: ChannelOptions["ops"]) {
+    const ch = channel({ ops: { "backup-list": () => ({ backups: [first, second], keep: 10 }), ...ops } });
+    const page = await mount(() => <PiPage />, ch.invoke);
+    ch.pending()?.answer(preview);
+    await settle();
+    await page.open(MORE);
+    await pickCopy(page, first.id);
+    return { ch, page };
+  }
+
+  test("a late comparison cannot replace a newer comparison of the same copy or its error", async () => {
+    const slow = later();
+    let reads = 0;
+    const { page } = await copies({
+      "backup-diff": ({ backup }) => {
+        if (backup === second.id) return new Error("Cannot read second copy");
+        return ++reads === 1 ? slow.promise : diff(first, "currentField");
+      },
+    });
+    await pickCopy(page, second.id);
+    expect(page.text()).toContain("Cannot read second copy");
+    expect(page.canPress("Restore")).toBe(false);
+    await pickCopy(page, first.id);
+    slow.give(diff(first, "staleField"));
+    await settle();
+    expect(page.text()).toContain("currentField");
+    expect(page.text()).not.toContain("staleField");
+    expect(page.text()).not.toContain("Cannot read second copy");
+    expect(page.canPress("Restore")).toBe(true);
+  });
+
+  test("switching during a comparison restores only the displayed copy and checks it again", async () => {
+    const slow = later();
+    const restore = later();
+    let restored = false;
+    const { ch, page } = await copies({
+      "backup-diff": ({ backup }) => {
+        if (backup === first.id) return slow.promise;
+        return diff(second, restored ? undefined : "secondField");
+      },
+      "backup-restore": () => restore.promise,
+    });
+    const firstTicket = op(ch, "backup-diff")?.args.ticket;
+    await pickCopy(page, second.id);
+    expect(page.text()).toContain("secondField");
+    expect(typeof firstTicket).toBe("string");
+    expect(cancels(ch)).toEqual([firstTicket]);
+    await page.click("Restore");
+    expect(op(ch, "backup-restore")?.args.input).toEqual({ backup: second.id, targets: preview.targets });
+    expect(copyChoice(page, first.id).disabled).toBe(true);
+    restored = true;
+    restore.give({ outcome: "restored", changed: true });
+    await settle();
+    ch.pending()?.answer(preview);
+    slow.give(new Error("Cannot read first copy"));
+    await settle();
+    expect(page.text()).not.toContain("Cannot read first copy");
+    expect(page.text()).toContain("The files are already the same as this copy.");
+    expect(page.canPress("Restore")).toBe(false);
+    expect(copyChoice(page, first.id).disabled).toBe(false);
+  });
+
+  test("creating and deleting during comparisons never brings back an older selection", async () => {
+    const slow = later();
+    const making = later();
+    const deleting = later();
+    const third = copy("third", 1_800_000_000_000);
+    let backups = [first, second];
+    const { ch, page } = await copies({
+      "backup-list": () => ({ backups, keep: 10 }),
+      "backup-diff": ({ backup }) => (backup === third.id ? diff(third, "thirdField") : slow.promise),
+      "backup-create": () => making.promise,
+      "backup-delete": () => deleting.promise,
+    });
+    await page.click("Create backup");
+    expect(copyChoice(page, second.id).disabled).toBe(true);
+    backups = [third, first, second];
+    making.give({ backup: third.id, deleted: [] });
+    await settle();
+    expect(page.text()).toContain("thirdField");
+    await pickCopy(page, second.id);
+    await page.click("Delete");
+    expect(copyChoice(page, first.id).disabled).toBe(true);
+    expect(op(ch, "backup-delete")?.args.input).toEqual({ backup: second.id });
+    backups = [third, first];
+    deleting.give({ deleted: second.id });
+    await settle();
+    slow.give(new Error("Missing copy"));
+    await settle();
+    expect(page.hasButton("Restore")).toBe(false);
+    await pickCopy(page, third.id);
+    expect(page.text()).toContain("thirdField");
+    expect(page.text()).not.toContain("Missing copy");
+  });
+
+  test("a failed restore belongs only to the selected copy", async () => {
+    const { page } = await copies({
+      "backup-diff": ({ backup }) => diff(backup === first.id ? first : second, "model"),
+      "backup-restore": () => new Error("Could not restore first copy"),
+    });
+    await page.click("Restore");
+    expect(page.text()).toContain("Could not restore first copy");
+    await pickCopy(page, second.id);
+    expect(page.text()).not.toContain("Could not restore first copy");
+    expect(page.canPress("Restore")).toBe(true);
+  });
+
+  test("a different model file prevents Restore even when the other two targets match", async () => {
+    const other = copy("first", first.created, [
+      ...preview.targets.slice(0, 2),
+      ...pin("/other/pluxy-models.json"),
+    ]);
+    const { page } = await copies({
+      "backup-list": () => ({ backups: [other], keep: 10 }),
+      "backup-diff": () => diff(other, "otherField"),
+    });
+    expect(page.text()).toContain("/other/pluxy-models.json");
+    expect(page.canPress("Restore")).toBe(false);
+    expect(page.text()).toContain("This copy is for different files.");
+    expect(page.canPress("Delete")).toBe(true);
+  });
+
+  test("Pi's linked folder help names each file sent for preview", async () => {
+    const ch = channel();
+    const page = await mount(() => <PiPage />, ch.invoke);
+    ch.pending()?.answer(preview);
+    await settle();
+    await page.open(MORE);
+    await page.pick("Linked files");
+    await page.info("Folder");
+    for (const file of ["pluxy.json", "settings.json", "pluxy-models.json"])
+      expect(page.text()).toContain(file);
+  });
+});
+
 describe("a write goes only to the file the page shows", () => {
   for (const tool of TOOLS) {
     test(`${tool.name}: while Connect's key window is open, the file choice is locked and the write goes to the file read`, async () => {
@@ -1561,14 +1733,7 @@ describe("privacy mode", () => {
       ch.reads[0]?.answer(tool.read("not-configured"));
       await settle();
       await page.open(MORE);
-      const copy = all(page.root, "input").find(
-        (i) => i.getAttribute("type") === "radio" && i.value === "b1",
-      );
-      if (!copy) throw new Error("no saved copy listed");
-      await act(async () => {
-        copy.dispatchEvent(new Event("change"));
-      });
-      await settle();
+      await pickCopy(page, "b1");
       await page.click("Create backup");
       const backups = all(page.root, "div").find((d) => d.getAttribute("class") === "backups");
       expect(backups?.textContent).toContain("…/tool/settings.json");

@@ -20,7 +20,7 @@ import {
   useStart,
   useToolSetup,
 } from "./clientPage";
-import { CLIENT, PACKAGE, pluginNewer, selectionFor, validModel, type Where } from "./piForm";
+import { CLIENT, FILES, PACKAGE, pluginNewer, selectionFor, validModel, type Where } from "./piForm";
 
 const t = strings("pi", {
   title: "Pi",
@@ -30,7 +30,7 @@ const t = strings("pi", {
   rootHint:
     "A full path, such as the folder PI_CODING_AGENT_DIR names; the folder may be a link (as chezmoi can make).",
   linksHint:
-    "A full path to the folder holding pluxy.json and settings.json as links (as stow makes); each link is followed and kept.",
+    "Enter the full path to the folder for {files}. pluxy follows any links and keeps them in place.",
   legacy: "settings.json lists a copy of the plugin an older app installed from npm.",
   legacyNote:
     "pluxy puts its own reviewed copy in its place; Disconnect and Restore backup put the old one back.",
@@ -224,7 +224,7 @@ export function PiPage() {
               {where !== "default" && (
                 <Text
                   label={t("root")}
-                  hint={where === "links" ? t("linksHint") : t("rootHint")}
+                  hint={where === "links" ? t("linksHint", { files: FILES.join(", ") }) : t("rootHint")}
                   value={folder}
                   onInput={setFolder}
                   disabled={s.locked}

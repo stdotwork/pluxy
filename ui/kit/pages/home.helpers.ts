@@ -26,7 +26,7 @@ import { servingKind } from "./routing.helpers";
 const t = strings("home.logic", {
   safeMode: "pluxy is in safe mode.",
   safeModeNote:
-    "No provider runs in safe mode, so every request fails. Restart pluxy without safe mode to serve again.",
+    "No provider can answer requests. To leave safe mode, stop pluxy and start it again without -safe-mode.",
   needsYou: { one: "{count} account needs you.", other: "{count} accounts need you." },
   nothingServing: "No account is ready.",
   nothingServingNote: "Requests from your coding tools fail until an account serves again.",

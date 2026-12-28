@@ -589,11 +589,14 @@ SOFTWARE.
 The typeface Inter, from <https://github.com/rsms/inter>, the default theme's body face
 (`font.body`). `ui/kit/fonts/` holds one of its font files,
 `inter-latin-wght-normal.woff2`: the Latin subset of Inter's variable font (weights 100 to 900, normal
-style), copied byte for byte from the Fontsource package `@fontsource-variable/inter` 5.3.0
+style), from the Fontsource package `@fontsource-variable/inter` 5.3.0
 (<https://fontsource.org>), its `files/inter-latin-wght-normal.woff2`. The font's own name table gives
 its version as 4.001 (`Version 4.001;git-66647c0bb`); the package's metadata names Google Fonts' build
-v20. The kit's build embeds it in the built stylesheet of the panel and the desktop app. It is under the
-SIL Open Font License 1.1, not MIT. Licence text, from the package's `LICENSE`:
+v20. The web panel and desktop app use a copy without PostScript glyph names. To reproduce this
+change for either font, open the original WOFF2 with `TTFont(path, recalcTimestamp=False)` in
+fontTools 4.69.1 with Brotli 1.2.1, set `font["post"].formatType = 3` and save with `font.save(output)`.
+
+The font remains under the SIL Open Font License 1.1. The package's `LICENSE` follows.
 
 ~~~text
 Copyright 2016 The Inter Project Authors (https://github.com/rsms/inter) Inter-Italic[opsz,wght].ttf: Copyright 2016 The Inter Project Authors (https://github.com/rsms/inter)
@@ -696,11 +699,12 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 The typeface JetBrains Mono, from <https://github.com/JetBrains/JetBrainsMono>, the first face of the
 monospaced stack (`font.mono`). `ui/kit/fonts/` holds one of its font files,
 `jetbrains-mono-latin-wght-normal.woff2`: the Latin subset of JetBrains Mono's variable font (weights
-100 to 800, normal style), copied byte for byte from the Fontsource package
+100 to 800, normal style), from the Fontsource package
 `@fontsource-variable/jetbrains-mono` 5.3.1 (<https://fontsource.org>), its
 `files/jetbrains-mono-latin-wght-normal.woff2`; the package's metadata names Google Fonts' build v24.
-The kit's build embeds it in the built stylesheet of the panel and the desktop app. It is under the
-SIL Open Font License 1.1, not MIT. Licence text, from the package's `LICENSE`:
+The web panel and desktop app use a copy without PostScript glyph names, prepared as described
+[for Inter](#rsmsinter). The font remains under the SIL Open Font License 1.1. The package's
+`LICENSE` follows.
 
 ~~~text
 Copyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono) JetBrainsMono-Italic[wght].ttf: Copyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono)

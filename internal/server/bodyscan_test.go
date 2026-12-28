@@ -27,7 +27,7 @@ func namedResourcesByWholeBodySearch(format string, body []byte) []binding {
 	}
 	responses := format == llm.FormatOpenAIResponses || format == llm.FormatOpenAIResponsesCompact || format == llm.FormatOpenAIResponsesInputTokens
 	var refs []binding
-	if responses && bytes.Contains(body, []byte(`"previous_response_id"`)) {
+	if responses && jsonscan.MayHold(body, "previous_response_id") {
 		var req struct {
 			PreviousResponseID string `json:"previous_response_id"`
 		}

@@ -121,7 +121,7 @@ export interface PictureProps {
   tellsReset: boolean;
   fallbacks: boolean;
   place: (changes: Placing[], moved: string) => Promise<unknown>;
-  setWeight: (id: string, weight: number | null) => Promise<unknown>;
+  setWeight: (account: Account, weight: number | null) => Promise<unknown>;
   usePaid: (model: string, provider: string) => Promise<unknown>;
   callers: readonly Caller[];
   caller?: Caller;
@@ -160,7 +160,7 @@ function useFocusBack() {
   return { root, want };
 }
 
-function Weight(props: { account: Account; name: string; save: (weight: number | null) => void }) {
+function Weight(props: { account: Account; name: string; save: PictureProps["setWeight"] }) {
   const { account: a } = props;
   const [text, setText] = useState<string>();
   const input = useRef<HTMLInputElement>(null);
@@ -169,14 +169,16 @@ function Weight(props: { account: Account; name: string; save: (weight: number |
   useEffect(() => {
     if (editing) input.current?.focus();
   }, [editing]);
-  const open = useRef(false);
+  const open = useRef<Account | undefined>(undefined);
   const finish = (save: boolean) => {
     if (text === undefined || !open.current) return;
-    open.current = false;
+    const base =
+      a.settings_revision && a.settings_revision === open.current.settings_revision ? a : open.current;
+    open.current = undefined;
     const next = text.trim() === "" ? null : Number(text);
     setText(undefined);
-    if (save && (next === null || (Number.isInteger(next) && next >= 0)) && next !== (a.weight ?? null))
-      props.save(next);
+    if (save && (next === null || (Number.isInteger(next) && next >= 0)) && next !== (base.weight ?? null))
+      void props.save(base, next);
   };
   const byKey = (save: boolean) => {
     finish(save);
@@ -188,7 +190,7 @@ function Weight(props: { account: Account; name: string; save: (weight: number |
         label={t("weightOf", { name: props.name })}
         buttonRef={button}
         onClick={() => {
-          open.current = true;
+          open.current = a;
           setText(a.weight === undefined ? "" : String(a.weight));
         }}
       >
@@ -387,9 +389,7 @@ function Row(
       )}
       <span class="rp-act" data-wide={fix && !limit ? "" : undefined}>
         {a && fix && <FixButton account={a} fix={fix} name={name} quiet run={props.run} />}
-        {yours && plan.strategy === "weighted" && (
-          <Weight account={a} name={name} save={(weight) => void props.setWeight(a.id, weight)} />
-        )}
+        {yours && plan.strategy === "weighted" && <Weight account={a} name={name} save={props.setWeight} />}
         {yours && <Arrows account={a} name={name} moves={moves} place={props.place} />}
         {moves && a?.source === "config" && (
           <a

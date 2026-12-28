@@ -325,6 +325,13 @@
     border-top: var(--px-shape-border) solid var(--px-color-border);
   }
 
+  .backups-file .facts > div {
+    display: flex;
+    flex-wrap: wrap;
+    row-gap: var(--s);
+    overflow-wrap: anywhere;
+  }
+
   .backups-actions {
     display: flex;
     flex-wrap: wrap;

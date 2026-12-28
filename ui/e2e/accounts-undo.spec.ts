@@ -309,3 +309,37 @@ test("Undo of a rename leaves a more recent name intact", async ({ page }) => {
   expect((await read()).label).toBe("New office");
   expect((await core.mgmt("PATCH", path, { label: before.label })).status).toBe(200);
 });
+
+for (const step of ["Use first", "Undo"] as const)
+  test(`${step} leaves a newer priority intact`, async ({ page }) => {
+    const path = "/accounts/work-max";
+    const read = async () => (await core.mgmt<{ account: Account }>("GET", path)).body.account;
+    const previous = await read();
+    await openPanel(page, core);
+    await signIn(page, core);
+    await goTo(page, "Accounts");
+    const first = async () => {
+      await page.getByRole("button", { name: "More for Work", exact: true }).click();
+      await page.getByRole("menuitem", { name: "Use first", exact: true }).click();
+    };
+    if (step === "Undo") {
+      await first();
+      await expect(notice(page, "Work is used first")).toBeVisible();
+    }
+    await page.route(
+      `**/v0/management${path}`,
+      async (route) => {
+        if (route.request().method() === "PATCH")
+          expect((await core.mgmt("PATCH", path, { priority: 608 })).status).toBe(200);
+        await route.continue();
+      },
+      { times: 1 },
+    );
+    const reply = page.waitForResponse((r) => r.url().endsWith(path) && r.request().method() === "PATCH");
+    if (step === "Undo") await undo(page).click();
+    else await first();
+    expect((await reply).status()).toBe(409);
+    expect((await read()).priority).toBe(608);
+    await expect(notices(page)).toContainText("Could not change Work");
+    expect((await core.mgmt("PATCH", path, { priority: previous.priority ?? null })).status).toBe(200);
+  });

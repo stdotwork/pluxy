@@ -507,6 +507,19 @@ pub enum InstallChoicesApplied {
     Waiting { config: Option<String>, tell: bool },
 }
 
+fn background_waits(config: Option<&str>) -> String {
+    let reason =
+        "Setup asked to keep pluxy running in the background, but another pluxy already runs there";
+    match config.filter(|path| !path.trim().is_empty()) {
+        Some(path) => format!(
+            "{reason} with the config {path}. To replace it with this pluxy, open Settings › Where pluxy runs and press Remove it."
+        ),
+        None => format!(
+            "{reason}. The app could not identify the other service's config, so it will leave that service alone."
+        ),
+    }
+}
+
 const MISSING: &str =
     "No core is installed yet: install one from the core source, or adopt a core program.";
 
@@ -2080,6 +2093,9 @@ impl Connection {
                 choices.told = true;
                 let bytes = serde_json::to_vec(&choices).map_err(|e| e.to_string())?;
                 write_private(&path, &bytes).map_err(|e| e.to_string())?;
+                let text = background_waits(config.as_deref());
+                eprintln!("pluxy-app: {text}");
+                self.notices.push(text);
             }
             return Ok(InstallChoicesApplied::Waiting { config, tell });
         }
@@ -3622,7 +3638,7 @@ impl Connection {
         self.settings.mode
     }
 
-    pub(crate) fn take_keyring_notices(&mut self) -> Vec<String> {
+    pub(crate) fn take_notices(&mut self) -> Vec<String> {
         std::mem::take(&mut self.notices)
     }
 
@@ -7360,7 +7376,7 @@ mod tests {
         assert!(saved.keyring_removals.is_empty());
         let v = c.view();
         assert!(v.signed_in && v.remembered && v.key_file.is_none());
-        assert!(c.take_keyring_notices().is_empty());
+        assert!(c.take_notices().is_empty());
         drop(c);
         let c = open_keyring(&dirs, &keyring);
         assert_eq!(c.key.as_ref().map(ManagementKey::current), Some(key));
@@ -7390,7 +7406,7 @@ mod tests {
         assert_eq!(v.key_file, Some(dirs.settings().display().to_string()));
         assert_eq!(v.key_refused, None);
         assert_eq!(
-            c.take_keyring_notices(),
+            c.take_notices(),
             [format!(
                 "The app keeps this management key in {}, a file only you can read, because this computer has no keyring the app can use.",
                 dirs.settings().display()
@@ -7648,22 +7664,22 @@ mod tests {
         c.change(local(&other)).unwrap();
         assert_eq!(keyring.entry_for(&account), Some(key.clone()));
         assert_eq!(removals(&dirs), std::slice::from_ref(&account));
-        let notices = c.take_keyring_notices();
+        let notices = c.take_notices();
         assert_eq!(
             notices,
             [format!("The app could not remove the management key it kept for {base} from this computer's keyring (the keyring is locked). It tries again the next time it can use the keyring.")]
         );
-        assert!(c.take_keyring_notices().is_empty());
+        assert!(c.take_notices().is_empty());
 
         c.enter_key(Some(local(&other)), &key, true).unwrap();
         assert_eq!(removals(&dirs), std::slice::from_ref(&account));
-        assert!(c.take_keyring_notices().is_empty());
+        assert!(c.take_notices().is_empty());
 
         keyring.refuse_erase_with(None);
         c.enter_key(Some(local(&other)), &key, true).unwrap();
         assert_eq!(keyring.accounts(), [format!("local:{other}")]);
         assert!(removals(&dirs).is_empty());
-        assert!(c.take_keyring_notices().is_empty());
+        assert!(c.take_notices().is_empty());
         fs::remove_dir_all(dir).unwrap();
     }
 
@@ -7682,7 +7698,7 @@ mod tests {
         assert!(c.view().signed_in);
         assert_eq!(keyring.entry_for(&account), Some(key.clone()));
         assert_eq!(removals(&dirs), std::slice::from_ref(&account));
-        assert_eq!(c.take_keyring_notices().len(), 1);
+        assert_eq!(c.take_notices().len(), 1);
         fs::remove_dir_all(dir).unwrap();
     }
 
@@ -7712,7 +7728,7 @@ mod tests {
         let saved = Settings::load(&dirs.settings()).unwrap();
         assert_eq!(saved.key.as_deref(), Some(new.as_str()));
         assert_eq!(removals(&dirs), std::slice::from_ref(&account));
-        assert_eq!(c.take_keyring_notices().len(), 1);
+        assert_eq!(c.take_notices().len(), 1);
         fs::remove_dir_all(dir).unwrap();
     }
 
@@ -7911,7 +7927,7 @@ mod tests {
         keyring.refuse_erase_with(Some(KeyringRefusal::Locked("the keyring is locked".into())));
         let mut c = open_keyring(&dirs, &keyring);
         assert_eq!(removals(&dirs).len(), 2);
-        assert!(c.take_keyring_notices().is_empty());
+        assert!(c.take_notices().is_empty());
         drop(c);
         keyring.refuse_erase_with(None);
         let _c = open_keyring(&dirs, &keyring);
@@ -7975,7 +7991,7 @@ mod tests {
 
         c.enter_key(Some(local(&base)), &key, false).unwrap();
         assert!(keyring.accounts().is_empty(), "{:?}", keyring.accounts());
-        assert!(c.take_keyring_notices().is_empty());
+        assert!(c.take_notices().is_empty());
 
         c.enter_key(Some(local(&base)), &key, true).unwrap();
         let _ = c.change(Change {
@@ -8385,7 +8401,7 @@ mod tests {
         assert_eq!(l.home_entry(), Some(l.home_key.clone()));
         assert_eq!(removals(&l.dirs), [format!("home:{}", l.home)]);
         assert_eq!(
-            l.conn.grab().take_keyring_notices(),
+            l.conn.grab().take_notices(),
             [format!("The app could not remove the management key it kept for {} from this computer's keyring (the keyring is locked). It tries again the next time it can use the keyring.", l.home)]
         );
         l.keyring.refuse_erase_with(None);
@@ -8457,7 +8473,7 @@ mod tests {
             assert_eq!(mode & 0o777, 0o600);
         }
         assert_eq!(
-            l.conn.grab().take_keyring_notices(),
+            l.conn.grab().take_notices(),
             [format!(
                 "The app keeps your home's management key in {}, a file only you can read, because this computer has no keyring the app can use.",
                 l.dirs.settings().display()
@@ -8612,7 +8628,7 @@ mod tests {
             view.home.is_none(),
             "your home view went on after its sign-out"
         );
-        assert!(l.conn.grab().take_keyring_notices().is_empty());
+        assert!(l.conn.grab().take_notices().is_empty());
         assert_eq!(l.home_entry(), Some(l.home_key.clone()));
         assert!(l.saved().home.unwrap().keyring);
         l.keyring.refuse_erase_with(None);
@@ -8631,7 +8647,7 @@ mod tests {
         assert!(view.home.is_none() && view.signed_in);
         assert!(l.conn.grab().home.is_none());
         assert_eq!(removals(&l.dirs), [format!("home:{}", l.home)]);
-        assert_eq!(l.conn.grab().take_keyring_notices().len(), 1);
+        assert_eq!(l.conn.grab().take_notices().len(), 1);
         assert!(!l.saved().home.unwrap().keeps_key());
     }
 

@@ -15,15 +15,14 @@ const t = strings("deviceProviders", {
     other: "{name} is adding the {count} providers its accounts need.",
   },
   lacks: {
-    one: "{name} cannot use these accounts yet, because it does not have their provider.",
-    other: "{name} cannot use the accounts of {count} providers yet, because it does not have them.",
+    one: "{name} needs this provider for accounts from home.",
+    other: "{name} needs these {count} providers for accounts from home.",
   },
   queued: "Waiting its turn",
   installing: "Installing…",
   failed: "Failed. Tries again {time}",
   failedNow: "Failed. Trying again",
-  needsOk: "Needs an OK on that computer",
-  needsOkHere: "Needs your OK",
+  needsOk: "Needs approval",
   needsUpdate: "Needs a newer pluxy there",
   needsUpdateHere: "Needs a newer pluxy here",
   unavailable: "Not in the extension lists",
@@ -34,15 +33,15 @@ const t = strings("deviceProviders", {
   notRunning: "Installed, but it does not run",
   missing: "Missing",
   okThere:
-    "pluxy cannot tell who made {providers}, so someone at {name} has to look first: in Devices there, or with:",
+    "On {name}, open Devices and choose “{review}” to review unverified providers. Or run this on {name}.",
   tryNow: "Try again now",
   asked: "{name} is trying again.",
   review: "Look at them and install",
   reading: "Reading what they ask for…",
   update: "Update pluxy",
   extensions: "Open Extensions",
-  away: "It adds them by itself when it is online again.",
-  old: "It keeps trying to add them by itself. To add them now, run this on {name}:",
+  away: "Last reported missing on {name}. Check here when it is online again.",
+  old: "To install manually, run this on {name}.",
 });
 
 function stateWord(p: MissingProvider, here: boolean) {
@@ -56,7 +55,7 @@ function stateWord(p: MissingProvider, here: boolean) {
         ? rich(t("failed"), { time: <Time value={p.retry_at} /> })
         : t("failedNow");
     case "needs_ok":
-      return t(here ? "needsOkHere" : "needsOk");
+      return t("needsOk");
     case "needs_update":
       return t(here ? "needsUpdateHere" : "needsUpdate");
     case "unavailable":
@@ -74,11 +73,6 @@ const EXPLAINED = new Set(["failed", "not_running"]);
 const RETRY = new Set(["failed", "unavailable"]);
 
 const titleOf = (p: MissingProvider) => p.title || providerName(p.id);
-const namesOf = (providers: readonly MissingProvider[], state: string) =>
-  providers
-    .filter((p) => p.state === state)
-    .map(titleOf)
-    .join(", ");
 
 export function MissingProviders(props: {
   name: string;
@@ -91,10 +85,11 @@ export function MissingProviders(props: {
   if (problem?.kind !== "missing" && problem?.kind !== "adding") return null;
   const providers: MissingProvider[] = problem.details ?? problem.providers.map((id) => ({ id, state: "" }));
   const count = providers.length;
+  const unavailable = providers.filter((p) => p.state === "unavailable");
   const here = props.device === undefined;
   return (
     <div class="notice dprov" data-tone={problem.kind === "adding" ? "muted" : "warn"} role="status">
-      <p>{t(problem.kind === "adding" ? "adding" : "lacks", { name, count })}</p>
+      <p>{t(!props.online ? "away" : problem.kind === "adding" ? "adding" : "lacks", { name, count })}</p>
       <ul class="dprov-list">
         {providers.map((p) => (
           <li key={p.id}>
@@ -105,12 +100,10 @@ export function MissingProviders(props: {
           </li>
         ))}
       </ul>
-      {props.online && problem.details?.some((p) => p.state === "unavailable") && (
-        <p>{t("nowhere", { name, providers: namesOf(problem.details, "unavailable") })}</p>
+      {props.online && unavailable.length > 0 && (
+        <p>{t("nowhere", { name, providers: unavailable.map(titleOf).join(", ") })}</p>
       )}
-      {!props.online ? (
-        <p>{t("away")}</p>
-      ) : !problem.details ? (
+      {!props.online ? null : !problem.details ? (
         <>
           <p>{t("old", { name })}</p>
           <CommandLine command={problem.providers.map((id) => `pluxy ext install ${id}`).join(" && ")} />
@@ -149,7 +142,7 @@ function AskThere(props: {
     <>
       {props.providers.some((p) => p.state === "needs_ok") && (
         <>
-          <p>{t("okThere", { name: props.name, providers: namesOf(props.providers, "needs_ok") })}</p>
+          <p>{t("okThere", { name: props.name, review: t("review") })}</p>
           <CommandLine command="pluxy link providers" />
         </>
       )}

@@ -251,7 +251,7 @@ fn optional_column<'a>(columns: &HashSet<String>, column: &'a str, fallback: &'a
 
 fn millis_expression(column: &str) -> String {
     format!(
-        "CASE WHEN {column} IS NULL THEN NULL WHEN ABS({column}) < 100000000000 THEN CAST({column} * 1000 AS INTEGER) ELSE CAST({column} AS INTEGER) END"
+        "CASE WHEN {column} IS NULL THEN NULL WHEN ABS(CAST({column} AS REAL)) < 100000000000 THEN CAST({column} * 1000 AS INTEGER) ELSE CAST({column} AS INTEGER) END"
     )
 }
 
@@ -448,7 +448,7 @@ pub fn parse_timestamp_ms(value: &str) -> Option<i64> {
         return None;
     }
     if let Ok(v) = value.parse::<i64>() {
-        return Some(if v.abs() < 100_000_000_000 {
+        return Some(if v.unsigned_abs() < 100_000_000_000 {
             v.saturating_mul(1000)
         } else {
             v
@@ -569,6 +569,20 @@ fn database_ids(path: &Path) -> Result<HashSet<String>, String> {
     Ok(ids)
 }
 
+fn thread_timestamp(columns: &HashSet<String>) -> String {
+    if columns.contains("updated_at_ms") {
+        "updated_at_ms".to_string()
+    } else if columns.contains("updated_at") {
+        millis_expression("updated_at")
+    } else if columns.contains("created_at_ms") {
+        "created_at_ms".to_string()
+    } else if columns.contains("created_at") {
+        millis_expression("created_at")
+    } else {
+        "NULL".to_string()
+    }
+}
+
 fn thread_rows(connection: &Connection, path: &Path, limit: usize) -> Result<Vec<Summary>, String> {
     let columns = table_columns(connection, "threads")?;
     if !columns.contains("id") {
@@ -582,17 +596,7 @@ fn thread_rows(connection: &Connection, path: &Path, limit: usize) -> Result<Vec
     let cwd = optional_column(&columns, "cwd", "''");
     let provider = optional_column(&columns, "model_provider", "''");
     let archived = optional_column(&columns, "archived", "0");
-    let updated = if columns.contains("updated_at_ms") {
-        "updated_at_ms".to_string()
-    } else if columns.contains("updated_at") {
-        millis_expression("updated_at")
-    } else if columns.contains("created_at_ms") {
-        "created_at_ms".to_string()
-    } else if columns.contains("created_at") {
-        millis_expression("created_at")
-    } else {
-        "NULL".to_string()
-    };
+    let updated = thread_timestamp(&columns);
     let failed =
         |e: rusqlite::Error| format!("Failed to read session database {}: {e}", path.display());
     let mut statement = connection
@@ -1002,11 +1006,7 @@ pub fn detail(
             optional_column(&columns, "model", "''"),
             optional_column(&columns, "archived", "0"),
             optional_column(&columns, "rollout_path", "''"),
-            optional_column(
-                &columns,
-                "updated_at_ms",
-                optional_column(&columns, "updated_at", "NULL")
-            ),
+            thread_timestamp(&columns),
         );
         let Ok(mut statement) = c.prepare(&query) else {
             continue;
@@ -1036,13 +1036,7 @@ pub fn detail(
                 rollout = validated_rollout(codex_home, Path::new(&v));
             }
         }
-        if let Ok(Some(v)) = row.get::<_, Option<i64>>(6) {
-            updated_ms = Some(if v < 100_000_000_000 {
-                v.saturating_mul(1000)
-            } else {
-                v
-            });
-        }
+        updated_ms = row.get::<_, i64>(6).ok();
         break;
     }
     if rollout.is_none() {
@@ -1218,15 +1212,18 @@ pub fn detail(
         "total": total,
         "next_offset": null,
     });
-    let mut size = reply.to_string().len() + used;
-    while messages.len() > 1 && size > MAX_DETAIL {
+    loop {
+        let next = offset + messages.len();
+        reply["next_offset"] = json!((next < total && !messages.is_empty()).then_some(next));
+        let commas = messages.len().saturating_sub(1);
+        if messages.len() <= 1 || reply.to_string().len() + used + commas <= MAX_DETAIL {
+            break;
+        }
         if let Some(m) = messages.pop() {
-            size -= m.to_json().to_string().len();
+            used -= m.to_json().to_string().len();
         }
     }
-    let next = offset + messages.len();
     reply["messages"] = messages.iter().map(Message::to_json).collect();
-    reply["next_offset"] = json!((next < total && !messages.is_empty()).then_some(next));
     Ok(reply)
 }
 

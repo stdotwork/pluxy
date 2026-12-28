@@ -95,6 +95,8 @@ const t = strings("shell", {
   viewerManage: "Managing pluxy is done on the computer it runs on.",
   viewerOwner: "I run pluxy on that computer",
   safeAddress: "Page blank or unreadable? Add ?safe to the end of the address.",
+  yourHome: "Your home",
+  linkedComputer: "Linked computer",
   tabHome: "Home",
   tabDevice: "Device",
   namesHidden: "Names hidden",
@@ -441,8 +443,8 @@ function frameHead(route: Route, privacy: PrivacyState): FrameHead {
   }
 }
 
-function deviceTitle(name: string, hidden: boolean): string {
-  return !hidden && /^[\p{L}\p{N}\p{M} _.'’()-]{1,64}$/u.test(name) ? name : t("tabDevice");
+function visibleDeviceName(name: string, hidden: boolean): string {
+  return !hidden && /^[\p{L}\p{N}\p{M} _.'’()-]{1,64}$/u.test(name) ? name : "";
 }
 
 function titleOf(route: Route): string {
@@ -740,8 +742,9 @@ export function Shell(props: {
   const brand = props.brand ?? "pluxy";
   const shownTitle = route ? titleOf(route) : "";
   const title = route && signedIn ? `${shownTitle} · ${brand}` : brand;
-  const computer =
-    link?.state === "linked" ? deviceTitle(link.name, privacyOn) : hasDevices ? t("tabHome") : "";
+  const linked = link?.state === "linked";
+  const device = linked ? visibleDeviceName(link.name, privacyOn) : "";
+  const computer = linked ? device || t("tabDevice") : hasDevices ? t("tabHome") : "";
   const tabPage = route?.kind === "extension" ? pageTitle("extensions") : shownTitle;
   const tabTitle =
     !signedIn || !route || props.surface === "app"
@@ -977,7 +980,17 @@ export function Shell(props: {
                   ) : undefined
                 ) : undefined
               }
-              end={<NamesHiddenButton privacy={privacy} />}
+              end={
+                <>
+                  {computer && (
+                    <span class="label" style={{ overflowWrap: "anywhere" }}>
+                      {linked ? t("linkedComputer") : t("yourHome")}
+                      {device && ` · ${device}`}
+                    </span>
+                  )}
+                  <NamesHiddenButton privacy={privacy} />
+                </>
+              }
               refresh={settingsRefresh}
             >
               <Fragment key={`${settingsOpen.section.id}/${settingsOpen.view.id}`}>

@@ -365,7 +365,10 @@ Everything applies at once except:
   Stop core first.
 
 `pluxy serve -safe-mode` starts core without extensions, so you can repair a config or a package that
-stops core from working.
+stops core from working. To leave safe mode, stop core with Ctrl-C in its terminal and run the same
+command without `-safe-mode`. Keep any other options, such as `-config`. If a service starts core with
+`-safe-mode`, remove the flag from its startup command and restart the service. `pluxy restart` keeps
+safe mode on.
 
 ## config.yaml with CLIProxyAPI key names
 

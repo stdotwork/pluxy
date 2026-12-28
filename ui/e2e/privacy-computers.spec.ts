@@ -150,8 +150,11 @@ test("browser tabs name the linked computer until names are hidden or the sessio
   await expect(page).toHaveTitle("Requests · Device · pluxy");
   await goTo(page, "General");
   await expect(page).toHaveTitle("General · Device · pluxy");
+  await expect(settingsModal(page).getByText("Linked computer", { exact: true })).toBeVisible();
+  await expect(settingsModal(page)).not.toContainText(HERE);
   await page.getByRole("switch", { name: "Hide names" }).uncheck();
   await expect(page).toHaveTitle(`General · ${HERE} · pluxy`);
+  await expect(settingsModal(page)).toContainText(HERE);
   await page.getByRole("button", { name: "Sign out", exact: true }).click();
   await page.getByRole("button", { name: "Yes, sign out", exact: true }).click();
   await expect(page).toHaveTitle("pluxy");
@@ -247,7 +250,7 @@ test("no page of a linked device names its home or itself while names are hidden
 
   await open(page, "#/devices/home");
   await expect(
-    page.getByText("Ma***op cannot use the accounts of 2 providers", { exact: false }),
+    page.getByText("Ma***op needs these 2 providers for accounts from home", { exact: false }),
   ).toBeVisible();
   const details = page.getByLabel("Details: Ma***er");
   await expect(details).toContainText("http://Ma***er.tail.lab:7589");
@@ -324,6 +327,11 @@ test("the form that links to a home names no computer while names are hidden", a
 
 test("a home's pages name no computer while names are hidden, and tell two alike apart", async ({ page }) => {
   const first = await asHome(page);
+  first.status = {
+    reported_at: now(),
+    accounts: [{ source: "login", id: "marions-account", name: "Marions-Work", state: "needs_login" }],
+    packages: [],
+  };
   const group = (name: string, label: string) => ({ name, label, total_requests: 3, failure_count: 0 });
   await page.route("**/v0/management/usage?*", async (route) => {
     const response = await route.fetch();
@@ -363,8 +371,11 @@ test("a home's pages name no computer while names are hidden, and tell two alike
   await map.locator(`[data-node="${id("1abcde")}"]`).click();
   const details = page.getByLabel("Details: Ma***ne · 1abcde");
   await expect(details).toContainText("Ma***ne.tail.lab");
-  await expect(details).toContainText("Ma***ne · 1abcde cannot use the accounts of 2 providers");
-  await expect(details).toContainText("someone at Ma***ne · 1abcde has to look first");
+  await expect(details).toContainText("Ma***ne · 1abcde needs these 2 providers for accounts from home");
+  await expect(details).toContainText(
+    "On Ma***ne · 1abcde, open Devices and choose “Look at them and install”",
+  );
+  await expect(details).toContainText("On Ma***ne · 1abcde, open Accounts");
   await details.getByRole("button", { name: "Unlink", exact: true }).click();
   await expect(details.getByText("Unlink Ma***ne · 1abcde?", { exact: false })).toBeVisible();
   await expectHidden(page);

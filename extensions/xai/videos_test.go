@@ -274,6 +274,28 @@ func openAIRESTCall(t *testing.T, ext *host.Extension, account protocol.Account,
 	}
 }
 
+func TestOpenAIVideoImagePrecedence(t *testing.T) {
+	for _, tc := range []struct{ fields, image string }{
+		{`"image":{"url":"native"}`, `{"url":"native"}`},
+		{`"input_reference":{"image_url":"reference","file_id":"file-1"}`, `{"url":"reference"}`},
+		{`"input_reference":{"file_id":"file-1"}`, `{"file_id":"file-1"}`},
+		{`"image":{"url":"native"},"input_reference":{"image_url":"reference"}`, `{"url":"native"}`},
+		{`"input_reference":{"file_id":"file-1"},"image":{"image_url":"native"}`, `{"url":"native"}`},
+	} {
+		in := llm.OpenAIREST{Body: json.RawMessage(`{"prompt":"check",` + tc.fields + `}`)}
+		for range 32 {
+			body, _, _, _, _, err := buildOpenAIVideoCreate(in, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			sameJSON(t, tc.fields, body, `{"prompt":"check","model":"grok-imagine-video","image":`+tc.image+`}`)
+			if t.Failed() {
+				return
+			}
+		}
+	}
+}
+
 func TestOpenAIVideos(t *testing.T) {
 	fake := xaitest.New(t)
 	fake.VideoPending = 1

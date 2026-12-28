@@ -37,7 +37,7 @@ func (o *overview) problems() []problem {
 	add := func(p problem) { out = append(out, p) }
 	s := o.status
 	if s.SafeMode {
-		add(problem{tone: bad, title: "Safe mode is on", why: "No provider runs, so every request fails.", fix: []string{"restart"}, about: "starts it normally"})
+		add(problem{tone: bad, title: "Safe mode is on", why: "No provider can answer requests. To leave safe mode, stop pluxy and start it again without -safe-mode. If a service starts pluxy, remove the flag from its command first."})
 	}
 	if s.Desired.Error != "" {
 		add(problem{tone: bad, title: "The settings file has a mistake", why: s.Desired.Error + ". pluxy keeps using the settings from before.", fix: []string{"config", "history"}, about: "shows the versions to go back to"})

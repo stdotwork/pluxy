@@ -587,13 +587,14 @@ export function HomePage() {
     providers,
     now,
   });
-  const context = { now, running, unchecked: statusFailed, packages };
-  const shared = sharedProblems(
-    grouped.groups.needs.map((a) => ({ account: a, name: a.id, status: accountStatus(a, context) })),
-  );
+  const context = { now, running, unchecked: statusFailed, packages, safeMode: status.data?.safe_mode };
+  const attention = grouped.groups.needs
+    .map((a) => ({ account: a, name: a.id, status: accountStatus(a, context) }))
+    .filter((line) => line.status.kind !== "safe_mode");
+  const shared = sharedProblems(attention);
   const saidOnce = groupedIds(shared);
   const needs = accountProblems(
-    grouped.groups.needs.filter((a) => !saidOnce.has(a.id)),
+    attention.filter((line) => !saidOnce.has(line.account.id)).map((line) => line.account),
     context,
   );
   const down = new Set(outages.map((o) => o.provider));

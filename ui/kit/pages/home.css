@@ -258,6 +258,10 @@
     text-overflow: ellipsis;
   }
 
+  :root[data-privacy="on"] .hc-machine strong {
+    white-space: normal;
+  }
+
   .hc-machine {
     display: flex;
   }

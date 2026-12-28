@@ -176,11 +176,11 @@ func (r *geminiAudioReply) usage() *llm.Usage {
 	}
 	u := &llm.Usage{
 		InputTokens:       r.UsageMetadata.PromptTokenCount,
-		OutputTokens:      r.UsageMetadata.CandidatesTokenCount,
+		OutputTokens:      generatedTokens(r.UsageMetadata.CandidatesTokenCount, r.UsageMetadata.ThoughtsTokenCount),
 		CachedInputTokens: r.UsageMetadata.CachedContentTokenCount,
 		ReasoningTokens:   r.UsageMetadata.ThoughtsTokenCount,
 	}
-	if u.InputTokens == nil && u.OutputTokens == nil && u.CachedInputTokens == nil && u.ReasoningTokens == nil {
+	if u.InputTokens == nil && u.OutputTokens == nil && u.CachedInputTokens == nil {
 		return nil
 	}
 	return u

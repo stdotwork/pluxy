@@ -17,9 +17,13 @@ const t = strings("deviceHealth", {
   offline: "Before disconnect",
   unknown: "Report timing unknown",
   here: "Open account at home",
+  checkHome: "Check Accounts at home",
   test: "Test from home",
   cost: "A test checks the account from home. It can use quota or cost money.",
   there: "Managed on {name}",
+  atHome: "Managed at home",
+  signIn: "On {name}, open Accounts. Sign in again or update this account’s API key.",
+  key: "Update the key in pluxy’s settings file on {name}.",
   result: "From home · {result}",
   accounts: { one: "1 account", other: "{count} accounts" },
   extensions: { one: "1 extension", other: "{count} extensions" },
@@ -32,12 +36,14 @@ const t = strings("deviceHealth", {
 
 export function DeviceHealth({
   device,
+  name,
   status: s,
   rows,
   failed,
   reload,
 }: {
   device: Device;
+  name: string;
   status: DeviceStatus;
   rows: readonly LentRow[];
   failed: boolean;
@@ -46,6 +52,8 @@ export function DeviceHealth({
   const tests = useTests(reload);
   const accounts = new Map(rows.filter((r) => r.lent).map((r) => [r.id, r.account]));
   const now = Date.now();
+  const timing = reportTiming(device);
+  const privacy = usePrivacy();
   const reports = s.accounts.map((a) => {
     const home = a.source === "home" ? accounts.get(a.id) : undefined;
     const own =
@@ -57,7 +65,14 @@ export function DeviceHealth({
         : undefined;
     const status = own && accountStatus(own, { now });
     const action = status?.fix;
-    const fix = action?.kind === "link" && action.primary ? action : undefined;
+    const signIn =
+      timing === "current" && !a.disabled && (a.state === "needs_login" || a.state === "reauth_required");
+    const fix =
+      action?.kind === "link" && action.primary
+        ? action
+        : signIn && a.source === "home" && !own
+          ? { href: "#/accounts", label: t("checkHome") }
+          : undefined;
     const test =
       own &&
       !a.disabled &&
@@ -66,13 +81,15 @@ export function DeviceHealth({
       canTest(own, status)
         ? own
         : undefined;
-    return { a, own, fix, test, result: tests.results.get(a.id) };
+    const help =
+      signIn && (a.source === "login" || a.source === "config")
+        ? t(a.source === "config" ? "key" : "signIn", { name })
+        : undefined;
+    return { a, own, fix, test, help, result: tests.results.get(a.id) };
   });
-  const privacy = usePrivacy();
   const more = (s.more_accounts ?? 0) + (s.more_packages ?? 0);
   const faults = reportFaults(device);
   const expand = faults.accounts + faults.extensions > 0;
-  const timing = reportTiming(device);
   return (
     <Section title={t("title")} end={<Time value={s.reported_at} />}>
       {timing !== "current" && <p class="dpane-quiet">{t(timing)}</p>}
@@ -87,7 +104,7 @@ export function DeviceHealth({
                   ? t("configured")
                   : timing === "previous" || timing === "offline"
                     ? t("wasDisconnected")
-                    : t("reconnect", { name: privacy.id(device.name) })}
+                    : t("reconnect", { name })}
               </span>
             </li>
           ))}
@@ -100,7 +117,7 @@ export function DeviceHealth({
           </summary>
           {reports.some((r) => r.test) && <p class="dpane-quiet">{t("cost")}</p>}
           <ul class="dpane-list">
-            {reports.map(({ a, own, fix, test, result }) => (
+            {reports.map(({ a, own, fix, test, help, result }) => (
               <li key={a.id} class="device-report-row">
                 {a.extension && <ProviderMark extension={a.extension} size="small" />}
                 <span class="dpane-main">
@@ -111,9 +128,8 @@ export function DeviceHealth({
                   ) : (
                     privacy.id(a.label || a.name || a.id)
                   )}
-                  {a.source !== "home" && (
-                    <span class="device-why">{t("there", { name: privacy.id(device.name) })}</span>
-                  )}
+                  {own && fix && <span class="device-why">{t("atHome")}</span>}
+                  {a.source !== "home" && !help && <span class="device-why">{t("there", { name })}</span>}
                   {!a.disabled && a.reason && a.state !== "ok" && !privacy.on && (
                     <span class="device-why">{a.reason}</span>
                   )}
@@ -125,6 +141,7 @@ export function DeviceHealth({
                 >
                   {stateText(a.disabled ? "disabled" : a.state, "account")}
                 </span>
+                {help && <div class="device-check">{help}</div>}
                 {fix && (
                   <div class="device-check">
                     <a href={fix.href}>{fix.label}</a>

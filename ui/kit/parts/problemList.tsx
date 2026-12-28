@@ -13,6 +13,8 @@ const t = strings("parts.problems", {
   heading: "Problems several accounts share",
   accounts: { one: "{count} account", other: "{count} accounts" },
   list: "{list} and {last}",
+  safe_mode: "Paused in safe mode",
+  safe_modeText: "To use these {accounts}, stop pluxy and start it again without -safe-mode.",
   missing: "This computer does not have {providers}",
   missingText: "{accounts} can't be used here until pluxy installs what they need.",
   off: "{providers} turned off",
@@ -155,7 +157,7 @@ function ProblemRow(props: { problem: Problem; now: number; run: RunFix }) {
           <LinkButton size="small" href={link}>
             {t("seeWhy")}
           </LinkButton>
-        ) : problem.cause === "installing" ? null : (
+        ) : problem.cause === "installing" || problem.cause === "safe_mode" ? null : (
           <LinkButton size="small" href={DEVICES_ADDRESS}>
             {t("openDevices")}
           </LinkButton>
