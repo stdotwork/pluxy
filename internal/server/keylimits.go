@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/stdotwork/pluxy/internal/route"
+	"github.com/stdotwork/pluxy/internal/usage"
 	"github.com/stdotwork/pluxy/sdk/llm"
 )
 
@@ -69,6 +70,7 @@ type heldKey struct {
 	ids        []string
 	tools      []string
 	own, homes KeyLimit
+	homeKey    usage.Key
 }
 
 func (k heldKey) endsAt() *time.Time {
@@ -91,6 +93,9 @@ func (k *heldKey) addOwn(c *Config, id string) {
 }
 
 func (k *heldKey) addShared(s SharedKey) {
+	if len(k.ids) != 0 {
+		k.homeKey = usage.Key{ID: s.ID, Label: s.Label}
+	}
 	k.ids, k.homes, k.tools = append(k.ids, s.ID), s.Limit, append(k.tools, s.Tools...)
 }
 
@@ -133,8 +138,20 @@ func (c *Config) CallerWithKey(id string) (caller route.Caller, endsAt *time.Tim
 }
 
 func (g *Generation) callerOf(r *http.Request) route.Caller {
+	return g.meteredCaller(r, nil)
+}
+
+func (g *Generation) meteredCaller(r *http.Request, m *meter) route.Caller {
 	if g.Config == nil {
 		return route.Caller{}
 	}
-	return g.Config.CallerOf(clientToken(r, true))
+	k := g.Config.keyOf(clientToken(r, true))
+	if m != nil {
+		m.ev.HomeKey = nil
+		if k.homeKey.ID != "" {
+			home := k.homeKey
+			m.ev.HomeKey = &home
+		}
+	}
+	return k.caller()
 }

@@ -46,6 +46,10 @@ func (s *spending) drop(device, id string) bool {
 }
 
 func (c *Core) holdSpend(device string, q link.SpendRequest) bool {
+	return c.holdSpendForKeys(device, q, []string{q.Key})
+}
+
+func (c *Core) holdSpendForKeys(device string, q link.SpendRequest, keys []string) bool {
 	s := &c.spending
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -55,13 +59,13 @@ func (c *Core) holdSpend(device string, q link.SpendRequest) bool {
 		}
 		return true
 	}
-	if q.USD < 0 || math.IsNaN(q.USD) || math.IsInf(q.USD, 0) || q.USD > 1e6 || len(q.Account) > 512 || len(q.Key) > 256 {
+	if q.USD < 0 || math.IsNaN(q.USD) || math.IsInf(q.USD, 0) || q.USD > 1e6 || len(q.Account) > 512 || slices.ContainsFunc(keys, func(id string) bool { return len(id) > 256 }) {
 		return false
 	}
 	now := time.Now()
 	matched := false
 	for _, r := range s.saved.Limits {
-		if r.Action != "stop" || r.By == "key" && r.ID != q.Key || r.By == "account" && r.ID != q.Account {
+		if r.Action != "stop" || r.By == "key" && !slices.Contains(keys, r.ID) || r.By == "account" && r.ID != q.Account {
 			continue
 		}
 		matched = true
@@ -84,7 +88,15 @@ func (c *Core) holdSpend(device string, q link.SpendRequest) bool {
 	}
 	start, _ := spendPeriod(now, "month")
 	s.saved.Holds = slices.DeleteFunc(s.saved.Holds, func(h spendHold) bool { return h.Start.Before(start) })
-	s.saved.Holds = append(s.saved.Holds, spendHold{ID: q.ID, Device: device, Account: q.Account, Key: q.Key, USD: q.USD, Start: now.UTC()})
+	hold := spendHold{ID: q.ID, Device: device, Account: q.Account, USD: q.USD, Start: now.UTC()}
+	if len(keys) == 0 {
+		keys = []string{""}
+	}
+	for _, key := range keys {
+		hold.Key = key
+		s.saved.Holds = append(s.saved.Holds, hold)
+		hold.Account = ""
+	}
 	if s.write(s.saved) != nil {
 		s.drop(device, q.ID)
 		return false
@@ -104,7 +116,8 @@ func (c *Core) reserveSpend(ctx context.Context, a *route.Account, keys []string
 		origin = c.LinkGeneration()
 	}
 	local, remote := false, false
-	ownKey, homeKey := "", ""
+	var ownKeys []string
+	homeKey := ""
 	homeAccount := ""
 	if a.Lent {
 		homeAccount = cmp.Or(a.HomeID, a.ID)
@@ -116,8 +129,8 @@ func (c *Core) reserveSpend(ctx context.Context, a *route.Account, keys []string
 		if r.By == "account" && r.ID == a.ID {
 			local = true
 		}
-		if r.By == "key" && slices.Contains(keys, r.ID) {
-			ownKey = r.ID
+		if r.By == "key" && slices.Contains(keys, r.ID) && !slices.Contains(ownKeys, r.ID) {
+			ownKeys = append(ownKeys, r.ID)
 			local = true
 		}
 	}
@@ -151,7 +164,7 @@ func (c *Core) reserveSpend(ctx context.Context, a *route.Account, keys []string
 			c.node.ReserveSpend(c.bgCtx, origin, q)
 		}
 	}
-	if local && !c.holdSpend("", link.SpendRequest{ID: id, Key: ownKey, Account: a.ID, USD: usd}) {
+	if local && !c.holdSpendForKeys("", link.SpendRequest{ID: id, Account: a.ID, USD: usd}, ownKeys) {
 		return "", nil, "The estimated cost exceeds the spend limit after pending requests. Check Usage."
 	}
 	if remote && !c.node.ReserveSpend(ctx, origin, link.SpendRequest{ID: id, Account: homeAccount, Key: homeKey, USD: usd}) {
