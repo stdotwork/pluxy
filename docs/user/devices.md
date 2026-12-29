@@ -146,6 +146,15 @@ shows recent activity. Sharing includes computers that haven’t sent a request.
 your home shares it with each one. **Last report** shows what that computer reported, even if
 the selection has changed since then.
 
+In this example, the home shares Design plan with all three computers. Desk reported it
+ready. Someone turned it off on StudioBook. Lab went offline, so its last report describes
+the account before it disconnected.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../assets/screens/sharing-dark.webp">
+  <img alt="Sharing shows one computer reporting ready and two to check. Select StudioBook or Lab to open its details." src="../assets/screens/sharing-light.webp" width="100%">
+</picture>
+
 Choose **To check** to find selected computers without a confirmed ready report. For example,
 a computer may be offline, missing a provider or running an older pluxy. A partial report can
 leave out accounts. Select a computer to check its details or change its access. Choose
