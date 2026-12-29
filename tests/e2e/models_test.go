@@ -42,7 +42,7 @@ func TestServiceModelNamesReachEveryAccount(t *testing.T) {
 		t.Fatalf("starting the device login: status %d, %+v", code, l.Login)
 	}
 	srv.ApproveDevice(l.Login.Prompt.UserCode)
-	waitLogin(t, base, l)
+	waitLogin(t, base, l, 100*time.Millisecond)
 
 	l = loginReply{}
 	if code := manage(t, base, "POST", "/accounts", map[string]any{
@@ -51,7 +51,7 @@ func TestServiceModelNamesReachEveryAccount(t *testing.T) {
 	}, &l); code != http.StatusAccepted {
 		t.Fatalf("starting the API key login: status %d, %+v", code, l.Login)
 	}
-	waitLogin(t, base, l)
+	waitLogin(t, base, l, 100*time.Millisecond)
 
 	want := []string{"k/one", "s/one"}
 	var got []string
@@ -137,21 +137,6 @@ func TestManagementModels(t *testing.T) {
 	}
 	if served := listModels(t, base); !slices.Equal(ids, served) {
 		t.Errorf("management lists %v, GET /v1/models lists %v", ids, served)
-	}
-}
-
-func waitLogin(t *testing.T, base string, l loginReply) {
-	t.Helper()
-	deadline := time.Now().Add(15 * time.Second)
-	for l.Login.State == "pending" {
-		if time.Now().After(deadline) {
-			t.Fatal("the login did not finish")
-		}
-		time.Sleep(100 * time.Millisecond)
-		manage(t, base, "GET", "/logins/"+l.Login.ID, nil, &l)
-	}
-	if l.Login.State != "done" {
-		t.Fatalf("login ended %s: %+v", l.Login.State, l.Login.Error)
 	}
 }
 
@@ -578,7 +563,7 @@ func TestTheModelsOfATurnedOffAccountAreNeverABadGateway(t *testing.T) {
 	}, &l); code != http.StatusAccepted {
 		t.Fatalf("starting the API key login: status %d, %+v", code, l.Login)
 	}
-	waitLogin(t, base, l)
+	waitLogin(t, base, l, 100*time.Millisecond)
 	if code, body := mcall(t, base, managementKey, http.MethodPatch, "/accounts/key", map[string]any{"disabled": true}); code != http.StatusOK {
 		t.Fatalf("turning it off: %d %s", code, body)
 	}

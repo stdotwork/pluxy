@@ -291,24 +291,7 @@ func TestOutboundProxyLoginAndRefresh(t *testing.T) {
 			"accounts": []any{},
 		},
 	})
-	var l loginReply
-	settings := map[string]any{"base_url": via + "/backend-api/codex", "auth_base_url": via}
-	if code := manage(t, base, "POST", "/accounts", map[string]any{"id": "chatgpt", "method": "device", "settings": settings}, &l); code != http.StatusAccepted ||
-		l.Login.Prompt == nil || l.Login.Prompt.UserCode == "" {
-		t.Fatalf("starting the login: status %d, %+v", code, l.Login)
-	}
-	srv.ApproveDevice(l.Login.Prompt.UserCode)
-	deadline := time.Now().Add(15 * time.Second)
-	for l.Login.State == "pending" {
-		if time.Now().After(deadline) {
-			t.Fatal("the login did not finish")
-		}
-		time.Sleep(100 * time.Millisecond)
-		manage(t, base, "GET", "/logins/"+l.Login.ID, nil, &l)
-	}
-	if l.Login.State != "done" {
-		t.Fatalf("login ended %s: %+v", l.Login.State, l.Login.Error)
-	}
+	codexDeviceLogin(t, base, via, srv)
 	if code := manage(t, base, "POST", "/accounts/chatgpt/refresh", nil, nil); code != http.StatusOK {
 		t.Fatalf("refresh: status %d", code)
 	}

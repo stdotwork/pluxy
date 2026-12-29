@@ -30,27 +30,13 @@ func TestContextOverflowReachesEachClient(t *testing.T) {
 	for _, u := range upstreams {
 		t.Run(u.name, func(t *testing.T) {
 			var calls atomic.Int64
-			up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			base := overflowCore(t, u.dir, u.model, func(w http.ResponseWriter, r *http.Request) {
 				if b, _ := io.ReadAll(r.Body); strings.Contains(string(b), overflowPrompt) {
 					calls.Add(1)
 				}
 				w.Header().Set("Content-Type", "application/json")
 				w.WriteHeader(http.StatusBadRequest)
 				_, _ = io.WriteString(w, u.reply)
-			}))
-			t.Cleanup(up.Close)
-			base, _, _ := runCoreArgs(t, map[string]any{
-				"listen":         "127.0.0.1:0",
-				"client_keys":    []string{clientKey},
-				"management_key": managementKeyHash,
-				"extension": map[string]any{
-					"manifest": filepath.Join(binDir, u.dir, "pluxy-extension.json"),
-					"accounts": []any{map[string]any{
-						"id": "overflow-1", "models": []string{u.model},
-						"settings":   map[string]any{"base_url": up.URL},
-						"credential": map[string]any{"kind": "api_key", "api_key": "sk-overflow-test"},
-					}},
-				},
 			})
 			clients := []struct {
 				name, path, body string
@@ -62,20 +48,9 @@ func TestContextOverflowReachesEachClient(t *testing.T) {
 				{"gemini", "/v1beta/models/" + u.model + ":generateContent", `{"contents":[{"role":"user","parts":[{"text":"` + overflowPrompt + `"}]}]}`, wantOverflowGemini},
 			}
 			for i, c := range clients {
-				ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-				req, _ := http.NewRequestWithContext(ctx, http.MethodPost, base+c.path, strings.NewReader(c.body))
-				req.Header.Set("Content-Type", "application/json")
-				req.Header.Set("Authorization", "Bearer "+clientKey)
-				resp, err := http.DefaultClient.Do(req)
-				if err != nil {
-					cancel()
-					t.Fatal(err)
-				}
-				b, _ := io.ReadAll(resp.Body)
-				resp.Body.Close()
-				cancel()
-				if msg := c.check(resp.StatusCode, b); msg != "" {
-					t.Errorf("%s client: %s: %d %s", c.name, msg, resp.StatusCode, b)
+				status, b := overflowPost(t, base, c.path, c.body)
+				if msg := c.check(status, b); msg != "" {
+					t.Errorf("%s client: %s: %d %s", c.name, msg, status, b)
 				}
 				if got := calls.Load(); got != int64(i+1) {
 					t.Errorf("after the %s request the upstream saw %d requests, want %d", c.name, got, i+1)
@@ -146,43 +121,18 @@ func wantOverflowGemini(status int, body []byte) string {
 func TestContextOverflowInStreamBlocksNothing(t *testing.T) {
 	t.Parallel()
 	var calls atomic.Int64
-	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	base := overflowCore(t, "", "gpt-a40", func(w http.ResponseWriter, r *http.Request) {
 		if b, _ := io.ReadAll(r.Body); strings.Contains(string(b), overflowPrompt) {
 			calls.Add(1)
 		}
 		w.Header().Set("Content-Type", "text/event-stream")
 		_, _ = io.WriteString(w, `data: {"error":{"message":"This model's maximum context length is 8192 tokens.","code":null}}`+"\n\n")
-	}))
-	t.Cleanup(up.Close)
-	base, _, _ := runCoreArgs(t, map[string]any{
-		"listen":         "127.0.0.1:0",
-		"client_keys":    []string{clientKey},
-		"management_key": managementKeyHash,
-		"extension": map[string]any{
-			"manifest": filepath.Join(binDir, "", "pluxy-extension.json"),
-			"accounts": []any{map[string]any{
-				"id": "overflow-1", "models": []string{"gpt-a40"},
-				"settings":   map[string]any{"base_url": up.URL},
-				"credential": map[string]any{"kind": "api_key", "api_key": "sk-overflow-test"},
-			}},
-		},
 	})
 	body := `{"model":"gpt-a40","stream":true,"messages":[{"role":"user","content":"` + overflowPrompt + `"}]}`
 	for i := 1; i <= 2; i++ {
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		req, _ := http.NewRequestWithContext(ctx, http.MethodPost, base+"/v1/chat/completions", strings.NewReader(body))
-		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set("Authorization", "Bearer "+clientKey)
-		resp, err := http.DefaultClient.Do(req)
-		if err != nil {
-			cancel()
-			t.Fatal(err)
-		}
-		b, _ := io.ReadAll(resp.Body)
-		resp.Body.Close()
-		cancel()
+		status, b := overflowPost(t, base, "/v1/chat/completions", body)
 		if !strings.Contains(string(b), "context_length_exceeded") {
-			t.Errorf("request %d: %d %s, want code context_length_exceeded", i, resp.StatusCode, b)
+			t.Errorf("request %d: %d %s, want code context_length_exceeded", i, status, b)
 		}
 		if got := calls.Load(); got != int64(i) {
 			t.Errorf("after request %d the upstream saw %d requests", i, got)

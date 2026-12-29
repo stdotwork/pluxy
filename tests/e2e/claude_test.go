@@ -32,17 +32,7 @@ func startClaudeCore(t *testing.T) string {
 
 func subscriptionLogin(t *testing.T, base string, srv *claudetest.Server, id string) {
 	t.Helper()
-	var l struct {
-		Login struct {
-			ID     string `json:"id"`
-			State  string `json:"state"`
-			Prompt *struct {
-				Kind string `json:"kind"`
-				URL  string `json:"url"`
-			} `json:"prompt"`
-			Error *struct{ Code, Message string } `json:"error"`
-		} `json:"login"`
-	}
+	var l loginReply
 	if code := manage(t, base, "POST", "/accounts", map[string]any{
 		"id": id, "method": "subscription", "settings": srv.Settings(""),
 	}, &l); code != http.StatusAccepted || l.Login.Prompt == nil || l.Login.Prompt.Kind != "browser" || l.Login.Prompt.URL == "" {
@@ -54,17 +44,7 @@ func subscriptionLogin(t *testing.T, base string, srv *claudetest.Server, id str
 	}, nil); code/100 != 2 {
 		t.Fatalf("sending the redirect address: status %d", code)
 	}
-	deadline := time.Now().Add(15 * time.Second)
-	for l.Login.State == "pending" {
-		if time.Now().After(deadline) {
-			t.Fatal("the login did not finish")
-		}
-		time.Sleep(50 * time.Millisecond)
-		manage(t, base, "GET", "/logins/"+l.Login.ID, nil, &l)
-	}
-	if l.Login.State != "done" {
-		t.Fatalf("login ended %s: %+v", l.Login.State, l.Login.Error)
-	}
+	waitLogin(t, base, l, 50*time.Millisecond)
 }
 
 const claudeCodeBody = `{"model":"claude-opus-4-6","max_tokens":1024,` +
@@ -182,29 +162,13 @@ func TestClaudeSetupToken(t *testing.T) {
 	srv := claudetest.New(t)
 	base := startClaudeCore(t)
 	token := srv.SetupToken()
-	var l struct {
-		Login struct {
-			ID    string                          `json:"id"`
-			State string                          `json:"state"`
-			Error *struct{ Code, Message string } `json:"error"`
-		} `json:"login"`
-	}
+	var l loginReply
 	if code := manage(t, base, "POST", "/accounts", map[string]any{
 		"id": "setup", "method": "setup_token", "settings": srv.Settings(""), "input": map[string]string{"setup_token": token},
 	}, &l); code != http.StatusAccepted {
 		t.Fatalf("starting the login: status %d, %+v", code, l.Login)
 	}
-	deadline := time.Now().Add(15 * time.Second)
-	for l.Login.State == "pending" {
-		if time.Now().After(deadline) {
-			t.Fatal("the login did not finish")
-		}
-		time.Sleep(50 * time.Millisecond)
-		manage(t, base, "GET", "/logins/"+l.Login.ID, nil, &l)
-	}
-	if l.Login.State != "done" {
-		t.Fatalf("login ended %s: %+v", l.Login.State, l.Login.Error)
-	}
+	waitLogin(t, base, l, 50*time.Millisecond)
 
 	if code, body := postClaudeCode(t, base); code != http.StatusOK {
 		t.Fatalf("Claude Code request: status %d: %s", code, body)

@@ -164,15 +164,5 @@ func deviceLoginAt(t *testing.T, base, baseURL string, srv *oauthtest.Server, id
 		t.Fatalf("starting the login: status %d, %+v", code, l.Login)
 	}
 	srv.ApproveDevice(l.Login.Prompt.UserCode)
-	deadline := time.Now().Add(15 * time.Second)
-	for l.Login.State == "pending" {
-		if time.Now().After(deadline) {
-			t.Fatal("the login did not finish")
-		}
-		time.Sleep(100 * time.Millisecond)
-		manage(t, base, "GET", "/logins/"+l.Login.ID, nil, &l)
-	}
-	if l.Login.State != "done" {
-		t.Fatalf("login ended %s: %+v", l.Login.State, l.Login.Error)
-	}
+	waitLogin(t, base, l, 100*time.Millisecond)
 }
