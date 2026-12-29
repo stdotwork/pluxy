@@ -127,8 +127,11 @@ func deviceCommands() []command {
 			summary: "a linked device, named by its name or ID: its own accounts and packages and their state, as it last reported them",
 			run:     runDeviceShow},
 		{words: "device accounts", aliases: []string{"devices accounts"}, args: []string{"device", "all|none|ids"}, routes: []string{"GET /devices", "PATCH /devices/{id}"},
-			summary: "choose which accounts a device gets: all (the default), none, or only these account IDs (id,id); one it loses is removed there",
-			run:     runDeviceAccounts},
+			summary: "choose accounts for one computer and take it out of its group (it keeps its tool key choices). Use all to include future accounts, none to share no accounts, or a comma-separated list of account IDs. The computer removes accounts it loses.",
+			flags: func(fs *flag.FlagSet, o *opts) {
+				fs.BoolVar(&o.yes, "yes", false, "leave the group without asking")
+			},
+			run: runDeviceAccounts},
 		{words: "device rename", aliases: []string{"devices rename"}, args: []string{"device", "name"}, routes: []string{"GET /devices", "PATCH /devices/{id}"},
 			summary: "give a linked device, named by its name or ID, another name; no two computers of a home have the same one",
 			run:     runDeviceRename},
@@ -560,6 +563,16 @@ func chosenLimit(choice string) management.DeviceLimit {
 	return management.DeviceLimit{LimitedTo: &ids}
 }
 
+func deviceChoice(ids *[]string, kind string) string {
+	if ids == nil {
+		return "all, including future " + kind
+	}
+	if len(*ids) == 0 {
+		return "none"
+	}
+	return "only " + strings.Join(*ids, ", ")
+}
+
 func runDeviceAccounts(x *invocation) error {
 	var r management.DevicesReply
 	if _, err := x.client.Call(x.ctx, http.MethodGet, "/devices", nil, nil, &r); err != nil {
@@ -571,12 +584,27 @@ func runDeviceAccounts(x *invocation) error {
 	}
 	var d management.DeviceLimited
 	change := management.DeviceAccess{DeviceLimit: chosenLimit(x.args[1]), AccessRevision: found.AccessRevision}
+	if found.Group != "" && x.prompts() && !x.opts.yes {
+		x.eprintf("%s will leave the group %s.\n", x.errCell(found.Name), x.errCell(found.Group))
+		x.eprintf("Accounts now: %s\n", x.errCell(deviceChoice(found.LimitedTo, "accounts")))
+		x.eprintf("Accounts after saving: %s\n", x.errCell(deviceChoice(change.LimitedTo, "accounts")))
+		x.eprintf("Home tool keys (unchanged): %s\n", x.errCell(deviceChoice(found.ClientKeyIDs, "keys")))
+		if !confirm(x.stdin, x.stderr, "Leave the group and save? [y/N]: ") {
+			x.eprintf("Nothing changed.\n")
+			return nil
+		}
+	}
 	return x.call(http.MethodPatch, management.DevicePath(found.ID), nil, change, &d, func() {
-		x.printf("%s\n", deviceGets(x, d.Device))
+		if found.Group != "" {
+			x.printf("%s left the group %s\n", x.cell(d.Device.Name), x.cell(found.Group))
+		}
+		x.printf("Home tool keys (unchanged): %s\n", x.cell(deviceChoice(d.Device.ClientKeyIDs, "keys")))
 		if d.Device.LimitedTo == nil {
+			x.printf("%s, including future accounts\n", deviceGets(x, d.Device))
 			return
 		}
-		x.printf("an account added later is not among them until you name it here too\n")
+		x.printf("%s\n", deviceGets(x, d.Device))
+		x.printf("New accounts stay off until you choose them.\n")
 		if !d.Device.Online {
 			x.printf("it is offline now, so an account it had stays there until it connects again\n")
 		}

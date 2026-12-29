@@ -137,7 +137,21 @@ func reportTime(d management.Device) string {
 func (o *overview) deviceDetail(d management.Device, width int) []line {
 	now := o.deviceConnection(d, width)
 	head := line{swatch(slotOf("computer", d.ID), "● "), {text: d.Name, tone: strong}, {text: "  "}}
-	out := []line{append(head, now...).cut(width), nil}
+	out := append(append(head, now...).wrap(width), nil, toned(strong, "Saved at home"))
+	accounts := "all, including future accounts"
+	if d.LimitedTo != nil {
+		accounts = o.homeAccess(d)
+	}
+	access := [][2]string{
+		{"Group", d.Group},
+		{"Accounts", accounts},
+		{"Tool keys", deviceChoice(d.ClientKeyIDs, "keys")},
+	}
+	out = append(out, factLines(access, width)...)
+	if d.Group != "" {
+		out = append(out, toned(quiet, "With pluxy device accounts, this computer leaves the group and keeps its tool key choices.").wrap(width)...)
+	}
+	out = append(out, nil)
 	if len(d.MissingProviders) > 0 {
 		var titles []string
 		for _, p := range d.MissingProviders {
@@ -194,7 +208,7 @@ func (o *overview) deviceDetail(d management.Device, width int) []line {
 			out = append(append(out, problemLines(broken, width)...), nil)
 		}
 	}
-	facts := [][2]string{{"Group", d.Group}, {"Home access", o.homeAccess(d)}, {"System", osName(d.OS)}, {"pluxy", d.Version}, {"Address", d.Address}}
+	facts := [][2]string{{"System", osName(d.OS)}, {"pluxy", d.Version}, {"Address", d.Address}}
 	if d.Requests != nil {
 		facts = append(facts, [2]string{"Today", countOf(int(d.Requests.Today), "request", "requests")})
 	}
@@ -207,8 +221,11 @@ func (o *overview) deviceDetail(d management.Device, width int) []line {
 	}
 	facts = append(facts, [2]string{"ID", d.ID})
 	out = append(append(out, factLines(facts, width)...), nil)
-	name := quoteArg(d.Name)
-	return append(out, hint("", "pluxy device accounts "+name+" all", "pluxy device rename "+name+" <name>", "pluxy device remove "+name).wrap(width)...)
+	if d.Group != "" {
+		out = append(out, hint("Whole group   ", "pluxy device group --help").wrap(width)...)
+	}
+	out = append(out, hint("One computer  ", "pluxy device accounts --help").wrap(width)...)
+	return append(out, hint("More          ", "pluxy device --help").wrap(width)...)
 }
 
 func (o *overview) linkLines(s management.LinkStatus, width int) []line {
