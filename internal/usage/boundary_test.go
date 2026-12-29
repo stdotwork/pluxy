@@ -389,6 +389,11 @@ func TestCalendarReusesOnlyUnchangedHours(t *testing.T) {
 			!slices.Equal(got.Clock, []ClockHour{{Weekday: 3, Hour: 23, Requests: 2}}) {
 			t.Fatalf("device usage: %s, %v, %v, %v", got.DayBasis, got.Series, got.Split, got.Clock)
 		}
+		chart := s.SummarizeDetail(device, 24*time.Hour, 0, Detail{Zone: zone, Calendar: true, OmitGroups: true})
+		if chart.DayBasis != basis || !slices.Equal(chart.Series, got.Series) || chart.Totals != got.Totals ||
+			len(chart.Devices) != 0 || len(chart.Models) != 0 {
+			t.Fatalf("device chart: %s, %v, %v, %v", chart.DayBasis, chart.Series, chart.Devices, chart.Models)
+		}
 	}
 	checkDevice("local", 2)
 	s.keepDays.Store(1)

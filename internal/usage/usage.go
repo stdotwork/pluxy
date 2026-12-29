@@ -577,11 +577,12 @@ const (
 var dimensions = [5]Dimension{ByModel, ByProvider, ByAccount, ByKey, ByDevice}
 
 type Detail struct {
-	Calendar bool
-	Split    Dimension
-	Flows    bool
-	Clock    bool
-	Zone     *time.Location
+	OmitGroups bool
+	Calendar   bool
+	Split      Dimension
+	Flows      bool
+	Clock      bool
+	Zone       *time.Location
 }
 
 const maxSplit = 24
@@ -739,7 +740,7 @@ func (s *Store) summarize(f Filter, bucket time.Duration, buckets int, detail De
 		window = resolveWindow(f, nowUTC, oldest, bucket, buckets, detail.Zone)
 	}
 	state := summaryState{Series: make([]Bucket, len(window.starts)), window: window,
-		groups: [5]map[string]*Group{{}, {}, {}, {}, {}}, detail: newDetailState(detail)}
+		groups: [5]map[string]*Group{{}, {}, {}, {}, {}}, omitGroups: detail.OmitGroups, detail: newDetailState(detail)}
 	for i, start := range window.starts {
 		state.Series[i].Start = start.UTC()
 	}
@@ -767,11 +768,13 @@ func (s *Store) summarize(f Filter, bucket time.Duration, buckets int, detail De
 			}
 			state.Totals.addRow(r)
 			names := [5]string{r.Model, r.Provider, r.Account, r.KeyID, r.Device}
-			for g, name := range names {
-				if name == "" {
-					continue
+			if !state.omitGroups {
+				for g, name := range names {
+					if name == "" {
+						continue
+					}
+					state.groupFor(g, name, r.Provider, r.DeviceName).addRow(r)
 				}
-				state.groupFor(g, name, r.Provider, r.DeviceName).addRow(r)
 			}
 			b := hour.bucket
 			if r.afterMidnight {
@@ -781,8 +784,10 @@ func (s *Store) summarize(f Filter, bucket time.Duration, buckets int, detail De
 		}
 	}
 
-	for device, name := range today.deviceNames {
-		state.groups[4][device].Label = name
+	if !state.omitGroups {
+		for device, name := range today.deviceNames {
+			state.groups[4][device].Label = name
+		}
 	}
 	for i := range todayEvents {
 		if e := &todayEvents[i]; f.match(e) {
@@ -827,11 +832,12 @@ func (s *Store) summarize(f Filter, bucket time.Duration, buckets int, detail De
 
 type summaryState struct {
 	Totals
-	Series    []Bucket
-	window    seriesWindow
-	groups    [5]map[string]*Group
-	lastGroup [5]*Group
-	detail    detailState
+	Series     []Bucket
+	window     seriesWindow
+	groups     [5]map[string]*Group
+	lastGroup  [5]*Group
+	omitGroups bool
+	detail     detailState
 }
 
 type reportHour struct {
@@ -883,11 +889,13 @@ func (state *summaryState) groupFor(g int, name, provider, device string) *Group
 func (state *summaryState) addEvent(e *Event) {
 	state.Totals.add(e)
 	names := [5]string{e.Model, e.Provider, e.Account, e.KeyID, e.Device}
-	for g, name := range names {
-		if name == "" {
-			continue
+	if !state.omitGroups {
+		for g, name := range names {
+			if name == "" {
+				continue
+			}
+			state.groupFor(g, name, e.Provider, e.DeviceName).add(e)
 		}
-		state.groupFor(g, name, e.Provider, e.DeviceName).add(e)
 	}
 	state.addDetail(names, state.window.at(e.Timestamp), state.detail.clockAt(e.Timestamp), e.bucket())
 }
