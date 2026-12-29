@@ -62,8 +62,8 @@ func (c *Core) startLink() {
 		c.creds.SetSharing(linked)
 		c.lender.poke()
 	})
-	c.node.OnHomeChange(func(home string) {
-		c.setLeaseHome(home)
+	c.node.OnHomeChange(func(home, leaseLink string) {
+		c.setLeaseHome(home, leaseLink)
 		if home != "" {
 			c.linkEndsFirstRun()
 		}
@@ -154,8 +154,8 @@ func (c *Core) linkEndsFirstRun() {
 	}
 }
 
-func (c *Core) setLeaseHome(home string) {
-	if err := c.creds.SetLeaseHome(home); err != nil {
+func (c *Core) setLeaseHome(home, leaseLink string) {
+	if err := c.creds.SetLeaseLink(home, leaseLink); err != nil {
 		log.Printf("error: link: removing the accounts lent by a home this pluxy is no longer linked to: %v", err)
 	}
 }

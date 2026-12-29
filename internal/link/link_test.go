@@ -1146,7 +1146,7 @@ func TestTheDeviceSaysWhichHomeItIsLinkedTo(t *testing.T) {
 			p := newPair(t)
 			var mu sync.Mutex
 			var homes []string
-			p.node.OnHomeChange(func(home string) {
+			p.node.OnHomeChange(func(home, _ string) {
 				mu.Lock()
 				defer mu.Unlock()
 				homes = append(homes, home)

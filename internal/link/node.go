@@ -70,14 +70,15 @@ func (e *HomeError) Unwrap() error { return e.Cause }
 type homeLink struct {
 	AllowUpdates bool `json:"allow_updates,omitempty"`
 
-	HomeID   string    `json:"home_id"`
-	HomeName string    `json:"home_name"`
-	Name     string    `json:"name"`
-	Address  string    `json:"address"`
-	Token    string    `json:"token"`
-	CoreID   string    `json:"core_id"`
-	Match    string    `json:"match"`
-	LinkedAt time.Time `json:"linked_at"`
+	HomeID    string    `json:"home_id"`
+	LeaseLink string    `json:"lease_link,omitempty"`
+	HomeName  string    `json:"home_name"`
+	Name      string    `json:"name"`
+	Address   string    `json:"address"`
+	Token     string    `json:"token"`
+	CoreID    string    `json:"core_id"`
+	Match     string    `json:"match"`
+	LinkedAt  time.Time `json:"linked_at"`
 
 	Addresses     []knownAddress `json:"addresses,omitempty"`
 	OnHomeNetwork bool           `json:"on_home_network,omitempty"`
@@ -144,7 +145,7 @@ type Node struct {
 	cancelConn     context.CancelFunc
 	cancelSearch   context.CancelCauseFunc
 	tryFirst       string
-	onHome         func(home string)
+	onHome         func(home, leaseLink string)
 	onLeases       func(home string, accounts []json.RawMessage, keep []string)
 	online         *peer
 	missing        []management.MissingProvider
@@ -245,12 +246,12 @@ func (f linkFile) switchTo(l *homeLink) error {
 	return nil
 }
 
-func LinkedHome(path string) string {
+func LinkedHome(path string) (home, leaseLink string) {
 	var l homeLink
 	if b, err := newLinkFile(path).Peek(); err == nil {
 		_ = json.Unmarshal(b, &l)
 	}
-	return l.HomeID
+	return l.HomeID, l.LeaseLink
 }
 
 func (n *Node) loadEnded() *management.LinkEnded {
@@ -276,7 +277,7 @@ var endings = []string{management.EndedUnlinkedByHome, management.EndedUnlinked,
 
 func (n *Node) SetIsHome(f func() error) { n.isHome = f }
 
-func (n *Node) OnHomeChange(f func(home string)) {
+func (n *Node) OnHomeChange(f func(home, leaseLink string)) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	n.onHome = f
@@ -691,7 +692,7 @@ func (n *Node) approved(a *attempt, ans answer, others []string) (management.Lin
 		return management.LinkStatus{}, &HomeError{Code: "unexpected", Message: "your home did not send a valid approval for this link"}
 	}
 	l := &homeLink{HomeID: a.home.CoreID, HomeName: cmpOr(clean(ans.Name), a.home.Name), Address: a.home.Address, Token: ans.Token,
-		Name: a.name, CoreID: n.self.CoreID, Match: a.match, LinkedAt: second(n.now())}
+		Name: a.name, CoreID: n.self.CoreID, Match: a.match, LinkedAt: second(n.now()), LeaseLink: randomText(16)}
 	l.knowsItsAddress()
 	l.alsoAt(others)
 	n.mu.Lock()
@@ -720,7 +721,7 @@ func (n *Node) approved(a *attempt, ans answer, others []string) (management.Lin
 	n.setEnded(nil)
 	n.link = l
 	if n.onHome != nil {
-		n.onHome(l.HomeID)
+		n.onHome(l.HomeID, l.LeaseLink)
 	}
 	n.usage.load(l.HomeID)
 	log.Printf("link: linked to %s (%s)", l.HomeName, l.Address)
@@ -847,7 +848,7 @@ func (n *Node) dropLocked(l *homeLink, ended management.LinkEnded) error {
 	ended.At, ended.Home = second(n.now()), &home
 	n.setEnded(&ended)
 	if n.onHome != nil {
-		n.onHome("")
+		n.onHome("", "")
 	}
 	n.changed()
 	log.Printf("link: unlinked from %s: %s", l.HomeName, ended.Message)

@@ -151,7 +151,7 @@ func TestSwitchCanRetryTheSameCodeAfterTheNewLinkCouldNotBeSaved(t *testing.T) {
 		t.Fatal("failed save changed the old home or its data")
 	}
 	s, err = n.Switch(t.Context(), rev, code, "")
-	if err != nil || s.Home == nil || s.Home.CoreID != otherID || s.Update.Allowed || LinkedHome(path) != otherID {
+	if saved, _ := LinkedHome(path); err != nil || s.Home == nil || s.Home.CoreID != otherID || s.Update.Allowed || saved != otherID {
 		t.Fatalf("retry = %+v, %v", s, err)
 	}
 	report([]management.DeviceAccount{{ID: "late", Source: "home", State: "ok"}})
@@ -221,7 +221,7 @@ func TestSwitchRefusesAnInvalidApprovalAndCanRetryALostReply(t *testing.T) {
 		if _, err := p.node.Switch(t.Context(), rev, code, ""); err == nil || strings.Contains(err.Error(), code) {
 			t.Fatalf("%s: want a refusal without the code", reason)
 		}
-		if s := p.node.Status(); s.SwitchRevision != rev || LinkedHome(p.node.file.Path()) != homeID {
+		if saved, _ := LinkedHome(p.node.file.Path()); p.node.Status().SwitchRevision != rev || saved != homeID {
 			t.Fatalf("%s: lost the old link", reason)
 		}
 	}

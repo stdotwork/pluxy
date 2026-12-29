@@ -12,9 +12,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stdotwork/pluxy/internal/cred"
 	"github.com/stdotwork/pluxy/internal/events"
 	"github.com/stdotwork/pluxy/internal/link"
 	"github.com/stdotwork/pluxy/management"
+	"github.com/stdotwork/pluxy/sdk/protocol"
 )
 
 func startLinkCore(t *testing.T) *Core {
@@ -318,21 +320,27 @@ func TestADeviceThatAsksToLinkIsAnnounced(t *testing.T) {
 	}
 }
 
-func disconnectedPair(t *testing.T) (*Core, *Core) {
+func offlineJoinCode(t *testing.T, home *Core, accounts *[]string) string {
 	t.Helper()
-	setTestHome(t)
-	home, device := startLinkCore(t), startLinkCore(t)
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET "+link.WellKnown, home.ServeDescriptor)
 	mux.Handle("POST "+link.Prefix, home.LinkHandler(home.Management()))
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
-	code, err := home.home.NewCode(1, 0, []string{srv.URL}, nil)
+	code, err := home.home.NewCode(1, 0, []string{srv.URL}, accounts)
 	if err != nil {
 		t.Fatal(err)
 	}
+	return code.Join
+}
+
+func disconnectedPair(t *testing.T) (*Core, *Core) {
+	t.Helper()
+	setTestHome(t)
+	home, device := startLinkCore(t), startLinkCore(t)
+	code := offlineJoinCode(t, home, nil)
 	h := device.Management()
-	if rec := manageCall(t, h, http.MethodPost, "/link", `{"address":"`+code.Join+`"}`); rec.Code != http.StatusOK {
+	if rec := manageCall(t, h, http.MethodPost, "/link", `{"address":"`+code+`"}`); rec.Code != http.StatusOK {
 		t.Fatalf("join = %d", rec.Code)
 	}
 	waitFor(t, "joined but offline", func() bool { return linkOf(t, device).Connection == management.ConnectionOffline })
@@ -363,5 +371,52 @@ func TestSwitchUnlinksOnlyTheOfflineLinkShownToThePanel(t *testing.T) {
 	}
 	if rec := manageCall(t, h, http.MethodDelete, "/link", ""); rec.Code != http.StatusOK || linkOf(t, device).State != management.LinkNone {
 		t.Fatalf("manual unlink = %d, want unlinked", rec.Code)
+	}
+}
+
+func TestSwitchBackDoesNotRestoreLeasesFromThePreviousLink(t *testing.T) {
+	home, device := disconnectedPair(t)
+	other := startLinkCore(t)
+	lease := cred.Record{ID: "work", Extension: "test/sign-in", Credential: protocol.Credential{
+		Kind: protocol.CredentialOAuth, AccessToken: newKey(), ExpiresAt: time.Now().Add(time.Hour).Unix(),
+	}}
+	if _, err := device.creds.PutLeased(home.CoreID(), lease); err != nil {
+		t.Fatal(err)
+	}
+	dir := device.Config().CredentialsDir
+	if err := os.Rename(dir, dir+".held"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(dir, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, next := range []*Core{other, home} {
+		code := offlineJoinCode(t, next, &[]string{})
+		path := "/link/switch/" + linkOf(t, device).SwitchRevision
+		if rec := manageCall(t, device.Management(), http.MethodPost, path, `{"address":"`+code+`"}`); rec.Code != http.StatusOK {
+			t.Fatalf("switch = %d", rec.Code)
+		}
+		if _, ok := device.creds.Record(lease.ID); ok {
+			t.Error("the old lease was kept when its file could not be removed")
+		}
+		waitFor(t, "joined but offline", func() bool { return linkOf(t, device).Connection == management.ConnectionOffline })
+	}
+	device.Stop()
+	if err := os.Remove(dir); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(dir+".held", dir); err != nil {
+		t.Fatal(err)
+	}
+	restarted, err := Start(device.opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(restarted.Stop)
+	if s := linkOf(t, restarted); s.Home == nil || s.Home.CoreID != home.CoreID() {
+		t.Fatal("the saved link did not lead back to the original home")
+	}
+	if rec := manageCall(t, restarted.Management(), http.MethodGet, "/accounts/work", ""); rec.Code != http.StatusNotFound {
+		t.Fatalf("old account after restart = %d, want 404", rec.Code)
 	}
 }

@@ -96,6 +96,7 @@ type Manager struct {
 	accepting          sync.Mutex
 	leaseMu            sync.Mutex
 	leaseHome          string
+	leaseLink          string
 	shareWake          chan struct{}
 	askHome            func(id string) bool
 	nudgeHome          func()
@@ -1351,7 +1352,8 @@ func (m *Manager) putLeased(home string, r Record) (Record, error) {
 				if r.Disabled && !sameLeaseOwner(*u, r) {
 					u.Disabled, u.OffUntil = true, r.OffUntil
 				}
-				u.Home, u.HomeID, u.Credential, u.Account, u.Identity = home, r.HomeID, r.Credential, a, maps.Clone(r.Identity)
+				u.Home, u.LeaseLink, u.HomeID = home, m.leaseLink, r.HomeID
+				u.Credential, u.Account, u.Identity = r.Credential, a, maps.Clone(r.Identity)
 				u.Label, u.Named, u.ProviderLabel, u.PublicID = r.Label, r.Named, r.ProviderLabel, r.PublicID
 				u.State, u.Reason, u.Renewing = StateActive, "", nil
 			})
@@ -1378,7 +1380,7 @@ func (m *Manager) putLeased(home string, r Record) (Record, error) {
 			return Record{}, idTakenError(r.ID)
 		}
 		rec := r
-		rec.Home, rec.Account, rec.Identity = home, a, maps.Clone(r.Identity)
+		rec.Home, rec.LeaseLink, rec.Account, rec.Identity = home, m.leaseLink, a, maps.Clone(r.Identity)
 		rec.State, rec.Reason, rec.Renewing = StateActive, "", nil
 		next, err := m.store.Create(rec)
 		if err == nil {
@@ -1422,11 +1424,15 @@ func checkLease(r Record) error {
 }
 
 func (m *Manager) SetLeaseHome(home string) error {
+	return m.SetLeaseLink(home, "")
+}
+
+func (m *Manager) SetLeaseLink(home, leaseLink string) error {
 	m.leaseMu.Lock()
 	defer m.leaseMu.Unlock()
-	m.leaseHome = home
+	m.leaseHome, m.leaseLink = home, leaseLink
 	var errs []error
-	if err := m.store.KeepIDsOnlyOf(home); err != nil {
+	if err := m.store.keepIDsOnlyOf(home, leaseLink); err != nil {
 		errs = append(errs, err)
 	}
 	if home != "" {
@@ -1440,10 +1446,14 @@ func (m *Manager) SetLeaseHome(home string) error {
 				errs = append(errs, err)
 			}
 		}
-		if r.Home == "" || r.Home == home {
+		if r.Home == "" || r.Home == home && r.LeaseLink == leaseLink {
 			continue
 		}
-		if err := m.remove(r.ID); err != nil && !errors.Is(err, ErrNotFound) {
+		removed, err := m.store.retireLease(r)
+		if removed {
+			m.forget(r.ID)
+		}
+		if err != nil {
 			errs = append(errs, err)
 		}
 	}
