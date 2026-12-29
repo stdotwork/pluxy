@@ -104,14 +104,24 @@ export function useDevicesVisit(link: LinkStatus | undefined, hidden: boolean) {
 
   useLayoutEffect(() => {
     const from = history.state?.devicesFrom;
+    const origin = history.state?.devicesOrigin;
     const read = () => {
       const change = closing.current;
       closing.current = undefined;
       if (!devicesPage.test(location.hash)) return;
+      const next = readVisit();
       if (core && address.pick && from && (history.state?.devicesOrigin === from || location.hash === from))
         go({ ...change, pick: undefined }, "replace");
+      else if (
+        core &&
+        origin &&
+        history.state?.devicesFrom === origin &&
+        next.saved?.core === core &&
+        next.address.pick
+      )
+        go({ pick: next.address.pick }, "replace");
       else if (!history.state?.devices && location.hash === devicesHash(address)) go({}, "replace");
-      else setEntry(readVisit());
+      else setEntry(next);
     };
     window.addEventListener("hashchange", read);
     return () => window.removeEventListener("hashchange", read);
