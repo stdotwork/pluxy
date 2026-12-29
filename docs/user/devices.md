@@ -29,8 +29,10 @@ ChatGPT account. Each of the three linked computers has one request in progress.
 
 1. On your home, open **Devices** and choose **Add a computer**. If asked, choose how the second
    computer will reach your home. By default, the join code shares every account your home can
-   lend, including ones you add later. To limit access, choose **Only some accounts**, untick
-   any you don’t want to share and select **Make the command**.
+   lend, including ones you add later. To limit access, choose **Only some accounts**. The boxes
+   start unchecked. Tick the accounts to share and select **Make the command**. To link before
+   adding any accounts, leave the boxes unchecked and look for **It gives no accounts**.
+   You can [share accounts later](#choose-accounts-for-one-computer).
    Copy the `pluxy link` command and keep it private.
 2. On the second computer, open **Setup** and choose **Use accounts from another computer**.
    Paste the command or just the code in **Join code or address** and choose **Link**.
@@ -312,9 +314,10 @@ An address is `http://host:port`, `https://host[:port]`, or a bare `host[:port]`
 on port 7589. Both computers then show a **match phrase**, such as `amber-otter-maple`.
 Check that the phrases match before approving.
 
-On your home, open **Overview** or **Devices**. To share specific accounts, select **Only chosen**
-and tick the accounts to share. Check the summary before choosing **Approve**. In this example,
-the computer gets Spare. Studio and any accounts you add later stay off.
+On your home, open **Overview** or **Devices**. To share specific accounts, select **Only chosen**.
+For a new computer, the boxes start unchecked. Tick the accounts to share and check the summary
+before choosing **Approve**. In this example, the computer gets Spare. Studio and any accounts
+you add later stay off.
 
 <img alt="Only chosen is selected. Spare is checked and Studio is unchecked." src="../assets/screens/approve-computer.webp" width="538">
 

@@ -464,7 +464,7 @@ export function HomePage() {
   const { setup, keys, packages, settings, readSettings, readPackages, readSetup } = useOnce();
   const outages = round.outages.data ?? [];
   const devices = useLoad("devices", api.devices);
-  const approvals = useApprovals(devices.data?.requests);
+  const approvals = useApprovals(devices.data?.requests, round.accounts.data);
   const link = useLoad("link", api.linkStatus);
   const { traffic, staleAt, countSoon } = useTrafficRead();
   useCoreEvents([DEVICES_CHANGED, DEVICE_ASKED, LINK_CHANGED], (signal) => {

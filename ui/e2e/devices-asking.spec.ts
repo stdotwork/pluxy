@@ -78,7 +78,8 @@ for (const [width, place] of [
     }
     await expect(group).toHaveText("No group");
     await guest.getByText("Only chosen", { exact: true }).click();
-    await guest.getByRole("checkbox").first().uncheck();
+    await expect(guest.getByRole("checkbox", { checked: true })).toHaveCount(0);
+    await guest.getByRole("checkbox").first().check();
     if (place === "Devices") {
       await page.setViewportSize({ width: 320, height: 900 });
       const accounts = guest.getByRole("region", { name: "Accounts it may use" });
@@ -90,7 +91,7 @@ for (const [width, place] of [
     await expect(guest).toContainText("including new keys and guest keys");
     await expect(guest.getByRole("checkbox")).toHaveCount(0);
     await choose("No group");
-    await expect(guest.getByRole("checkbox").first()).not.toBeChecked();
+    await expect(guest.getByRole("checkbox").first()).toBeChecked();
     await choose("Studio");
     await save(false);
     await expect(approve).toBeDisabled();

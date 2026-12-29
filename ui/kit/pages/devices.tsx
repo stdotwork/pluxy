@@ -156,7 +156,7 @@ export function DevicesPage() {
   }, [formAsked]);
 
   const saved = state.data;
-  const approvals = useApprovals(saved?.devices.requests);
+  const approvals = useApprovals(saved?.devices.requests, accounts.data?.accounts);
   const view =
     stale && saved?.link.state === "linked"
       ? {
