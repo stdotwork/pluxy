@@ -737,13 +737,21 @@ func (s *Store) summarize(f Filter, bucket time.Duration, buckets int, detail De
 		if err != nil {
 			continue
 		}
-		edge := boundaries[ds.Day]
+		var edge *boundaryDay
+		if detail.Calendar {
+			edge = boundaries[ds.Day]
+		}
+		var hour reportHour
 		for i := range ds.Rows {
 			r := &ds.Rows[i]
-			hourStart := dayStart.Add(time.Duration(r.Hour) * time.Hour)
-			hourEnd := hourStart.Add(time.Hour)
-			if !f.matchSummaryRow(r, hourStart, hourEnd) {
+			if i == 0 || r.Hour != ds.Rows[i-1].Hour {
+				hour = state.reportHour(&f, dayStart, r.Hour, edge, ds.Day == todayDay)
+			}
+			if !hour.matches || !f.matchSummaryFields(r) {
 				continue
+			}
+			if hour.approximate {
+				dayBasis = "approximate"
 			}
 			state.Totals.addRow(r)
 			names := [5]string{r.Model, r.Provider, r.Account, r.KeyID, r.Device}
@@ -753,25 +761,11 @@ func (s *Store) summarize(f Filter, bucket time.Duration, buckets int, detail De
 				}
 				state.groupFor(g, name, r.Provider, r.DeviceName).addRow(r)
 			}
-			part := r.bucket()
-			state.detail.addFlow(names, part)
-			state.detail.addClock(hourStart, part)
-			at := hourStart
-			if detail.Calendar && edge != nil && edge.includes(r.Hour) {
-				if edge.info == nil && ds.Day != todayDay {
-					dayBasis = "approximate"
-				} else if cut := edge.clipped.midnight(r.Hour); r.afterMidnight && !cut.IsZero() {
-					at = cut
-				}
+			b := hour.bucket
+			if r.afterMidnight {
+				b = hour.afterMidnight
 			}
-			b := window.at(at)
-			if b < 0 && hourEnd.After(window.starts[0]) {
-				b = 0
-			}
-			if b >= 0 && b < len(state.Series) {
-				state.Series[b].add(part)
-				state.detail.addSplit(names, b, part)
-			}
+			state.addDetail(names, b, hour.clock, r.bucket())
 		}
 	}
 
@@ -821,20 +815,52 @@ func (s *Store) summarize(f Filter, bucket time.Duration, buckets int, detail De
 
 type summaryState struct {
 	Totals
-	Series []Bucket
-	window seriesWindow
-	groups [5]map[string]*Group
-	detail detailState
+	Series    []Bucket
+	window    seriesWindow
+	groups    [5]map[string]*Group
+	lastGroup [5]*Group
+	detail    detailState
+}
+
+type reportHour struct {
+	matches, approximate  bool
+	bucket, afterMidnight int
+	clock                 *Bucket
+}
+
+func (state *summaryState) reportHour(f *Filter, day time.Time, hour int, edge *boundaryDay, today bool) reportHour {
+	start := day.Add(time.Duration(hour) * time.Hour)
+	end := start.Add(time.Hour)
+	if !f.matchSummaryHour(start, end) {
+		return reportHour{}
+	}
+	b := state.window.at(start)
+	if b < 0 && end.After(state.window.starts[0]) {
+		b = 0
+	}
+	h := reportHour{matches: true, bucket: b, afterMidnight: b, clock: state.detail.clockAt(start)}
+	if edge != nil && edge.includes(hour) {
+		if edge.info == nil && !today {
+			h.approximate = true
+		} else if cut := edge.clipped.midnight(hour); !cut.IsZero() {
+			h.afterMidnight = state.window.at(cut)
+		}
+	}
+	return h
 }
 
 func (state *summaryState) groupFor(g int, name, provider, device string) *Group {
-	grp := state.groups[g][name]
-	if grp == nil {
-		grp = &Group{Name: name}
-		if g == 2 {
-			grp.Provider = provider
+	grp := state.lastGroup[g]
+	if grp == nil || grp.Name != name {
+		grp = state.groups[g][name]
+		if grp == nil {
+			grp = &Group{Name: name}
+			if g == 2 {
+				grp.Provider = provider
+			}
+			state.groups[g][name] = grp
 		}
-		state.groups[g][name] = grp
+		state.lastGroup[g] = grp
 	}
 	if g == 4 && device != "" {
 		grp.Label = device
@@ -851,23 +877,35 @@ func (state *summaryState) addEvent(e *Event) {
 		}
 		state.groupFor(g, name, e.Provider, e.DeviceName).add(e)
 	}
-	part := e.bucket()
+	state.addDetail(names, state.window.at(e.Timestamp), state.detail.clockAt(e.Timestamp), e.bucket())
+}
+
+func (state *summaryState) addDetail(names [5]string, b int, clock *Bucket, part Bucket) {
 	state.detail.addFlow(names, part)
-	state.detail.addClock(e.Timestamp, part)
-	if b := state.window.at(e.Timestamp); b >= 0 && b < len(state.Series) {
+	if clock != nil {
+		clock.add(part)
+	}
+	if b >= 0 && b < len(state.Series) {
 		state.Series[b].add(part)
 		state.detail.addSplit(names, b, part)
 	}
 }
 
 func (f Filter) matchSummaryRow(r *summaryRow, hourStart, hourEnd time.Time) bool {
+	return f.matchSummaryHour(hourStart, hourEnd) && f.matchSummaryFields(r)
+}
+
+func (f *Filter) matchSummaryHour(hourStart, hourEnd time.Time) bool {
 	return len(f.ErrorCodes) == 0 &&
 		(f.Since.IsZero() || hourEnd.After(f.Since)) &&
-		(f.Until.IsZero() || hourStart.Before(f.Until)) &&
-		(f.Model == "" || f.Model == r.Model) &&
+		(f.Until.IsZero() || hourStart.Before(f.Until)) && f.WeekHour.holds(hourStart)
+}
+
+func (f *Filter) matchSummaryFields(r *summaryRow) bool {
+	return (f.Model == "" || f.Model == r.Model) &&
 		(f.Provider == "" || f.Provider == r.Provider) &&
 		(f.Account == "" || f.Account == r.Account) &&
 		(f.KeyID == "" || f.KeyID == r.KeyID) &&
-		f.matchDevice(r.Device, r.DeviceName) && f.WeekHour.holds(hourStart) &&
+		f.matchDevice(r.Device, r.DeviceName) &&
 		(f.Failed == nil || *f.Failed == r.Failed)
 }

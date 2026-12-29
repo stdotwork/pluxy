@@ -65,11 +65,12 @@ func (d *detailState) addFlow(names [5]string, part Bucket) {
 	flow.Tokens += part.Tokens
 }
 
-func (d *detailState) addClock(at time.Time, part Bucket) {
-	if d.clock != nil {
-		at = at.Truncate(time.Hour).In(d.zone)
-		d.clock[at.Weekday()][at.Hour()].add(part)
+func (d *detailState) clockAt(at time.Time) *Bucket {
+	if d.clock == nil {
+		return nil
 	}
+	at = at.Truncate(time.Hour).In(d.zone)
+	return &d.clock[at.Weekday()][at.Hour()]
 }
 
 func (d *detailState) clockList() []ClockHour {
