@@ -41,7 +41,7 @@ import { groupAccounts } from "./home.helpers";
 import { BecomeHome, HomeCare, MoveHome, type NextCode, SignInAgain, StillHere } from "./homeFlow";
 import { count } from "./hourly";
 import { LinkedEmpty } from "./linkedEmpty";
-import { LinkRequests } from "./linkRequests";
+import { LinkRequests, useApprovalDrafts } from "./linkRequests";
 import { SettingGroup } from "./settingGroup";
 import { pageTitle } from "./titles";
 import { type DevicesView, linkSession, useDevices, useSiblings, useTraffic } from "./useComputers";
@@ -154,6 +154,7 @@ export function DevicesPage() {
   }, [formAsked]);
 
   const saved = state.data;
+  const drafts = useApprovalDrafts(saved?.devices.requests);
   const view =
     stale && saved?.link.state === "linked"
       ? {
@@ -226,6 +227,15 @@ export function DevicesPage() {
       ? 0
       : groupAccounts(accounts.data.accounts ?? [], runningExtensions(status.data)).counts.serving;
   const accountRows = network ? ownAccounts(network).filter((r) => r.account?.source === "login") : [];
+  const requests = view && !stale && (
+    <LinkRequests
+      devices={view.devices}
+      drafts={drafts}
+      rows={accountRows}
+      reload={state.reload}
+      follow={!adding}
+    />
+  );
   const offered = new Map(view?.devices.accounts.map((row) => [row.id, row]));
   for (const { id, source } of accounts.data?.accounts ?? []) {
     if (source === "login" && !offered.has(id)) offered.set(id, { id, lent: false });
@@ -519,12 +529,12 @@ export function DevicesPage() {
                   how={adding.how}
                   title={adding.title}
                 >
-                  {!stale && <LinkRequests devices={view.devices} rows={accountRows} reload={state.reload} />}
+                  {requests}
                 </AddComputer>
               ) : (
                 !stale && (
                   <div class="devices-side devices-incoming">
-                    <LinkRequests devices={view.devices} rows={accountRows} reload={state.reload} follow />
+                    {requests}
                     <LinkingGroup devices={view.devices} reload={state.reload} />
                   </div>
                 )

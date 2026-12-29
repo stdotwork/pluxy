@@ -1343,6 +1343,42 @@ test("a computer that asks gets every account, unless some are chosen before App
   expect(approvals(w)).toEqual([{ limited_to: ["acc-1"] }]);
 });
 
+for (const adding of [false, true]) {
+  test(`a failed refresh keeps the approval choice in ${adding ? "Add a computer" : "Devices"}`, async () => {
+    let read = 200;
+    const w = world({ ...asking({ requests: [] }), devicesRead: async () => read });
+    const m = await w.mount();
+    if (adding) await w.click(add(m.root));
+    w.state.devices = { ...w.state.devices, requests: [request] };
+    await w.emit("device.asked");
+    await change(radio(m.root, "chosen"));
+    await change(ticks(m.root)[1], false);
+    read = 503;
+    await w.emit("devices.changed");
+    expect(buttonWith(m.root, "Approve")).toBeUndefined();
+    expect(buttonWith(m.root, "Decline")).toBeUndefined();
+    expect(approvals(w)).toEqual([]);
+    read = 200;
+    await w.emit("devices.changed");
+    await w.click(button(m.root, "Approve"));
+    expect(approvals(w)).toEqual([{ limited_to: ["acc-1"] }]);
+  });
+}
+
+test("opening and closing Add a computer keeps choices with their original request", async () => {
+  const w = world(asking());
+  const m = await w.mount();
+  await change(radio(m.root, "chosen"));
+  await change(ticks(m.root)[1], false);
+  await w.click(add(m.root));
+  expect(ticks(m.root).map((x) => x.checked)).toEqual([true, false]);
+  await w.click(closeSide(m.root));
+  expect(ticks(m.root).map((x) => x.checked)).toEqual([true, false]);
+  w.state.devices = { ...w.state.devices, requests: [{ ...request, id: "replacement" }] };
+  await w.emit("devices.changed");
+  expect(radio(m.root, "all")?.checked).toBe(true);
+});
+
 test("a computer that asks again shows the accounts it was given before, and keeps them", async () => {
   const back = { ...laptop, id: request.core_id, name: "desk", limited_to: ["acc-2"] };
   const replacement = {
@@ -3124,9 +3160,26 @@ test("even one linked computer can get a group with its own choice of tool keys"
   const small = world({ devices: home(deviceN(1)) });
   const m = await small.mount();
   await small.click(button(m.root, "New group"));
+  expect(button(m.root, "Save group").disabled).toBeTruthy();
+  expect(m.text()).not.toContain("Dissolve group");
   expect(m.text()).toContain("Accounts for this group");
   expect(m.text()).toContain("Tool keys from home");
   expect(m.text()).toContain("Only checked accounts");
+});
+
+test("group creation waits for fresh devices and only an existing group can be dissolved", async () => {
+  let read = 200;
+  const w = world({ devices: home(laptop, deviceN(2, { group: "Office" })), devicesRead: async () => read });
+  const m = await w.mount();
+  read = 503;
+  await w.emit("devices.changed");
+  expect(m.text()).not.toContain("New group");
+  read = 200;
+  await w.emit("devices.changed");
+  expect(m.text()).toContain("New group");
+  await w.click(button(m.root, "Office · 1"));
+  await change(ticks(m.root)[0], false);
+  expect(button(m.root, "Dissolve group").disabled).toBeFalsy();
 });
 
 test("group access changes identify offline members until they reconnect", async () => {

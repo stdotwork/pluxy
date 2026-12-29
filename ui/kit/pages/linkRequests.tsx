@@ -1,4 +1,4 @@
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import type { ApprovalGroup, Device, DevicesReply, LinkRequest } from "../api/devices";
 import { Button, Select } from "../base";
 import { Icon } from "../icons";
@@ -42,7 +42,22 @@ const t = strings("linkRequests", {
   done: "Done",
 });
 
+interface ApprovalDraft {
+  revision: string;
+  picked?: string[] | null;
+  previous?: string[];
+}
+
+export function useApprovalDrafts(requests?: readonly LinkRequest[]) {
+  const drafts = useRef(new Map<string, ApprovalDraft>()).current;
+  useEffect(() => {
+    for (const id of drafts.keys()) if (!requests?.some((r) => r.id === id)) drafts.delete(id);
+  }, [requests]);
+  return drafts;
+}
+
 export function LinkRequests(props: {
+  drafts?: Map<string, ApprovalDraft>;
   devices: DevicesReply;
   rows: readonly LentRow[];
   reload: () => void;
@@ -76,6 +91,7 @@ export function LinkRequests(props: {
             <RequestRow
               key={r.id}
               request={r}
+              drafts={props.drafts}
               groups={props.devices.approval_groups ?? []}
               groupName={groupName}
               replacing={devices.find((d) => d.id === r.core_id)}
@@ -100,6 +116,7 @@ export function LinkRequests(props: {
 }
 
 function RequestRow(props: {
+  drafts?: Map<string, ApprovalDraft>;
   request: LinkRequest;
   groups: ApprovalGroup[];
   groupName: (name: string) => string;
@@ -111,7 +128,12 @@ function RequestRow(props: {
   const { api } = useKit();
   const p = usePrivacy();
   const { request: r, groups } = props;
-  const [revision, setRevision] = useState("");
+  const [draft, setDraft] = useState<ApprovalDraft>(() => props.drafts?.get(r.id) ?? { revision: "" });
+  const { revision, picked, previous } = draft;
+  const change = (next: ApprovalDraft) => {
+    props.drafts?.set(r.id, next);
+    setDraft(next);
+  };
   const group = groups.find((g) => g.revision === revision);
   const stale = revision !== "" && !group;
   const showGroups = groups.length > 0 || stale;
@@ -121,8 +143,6 @@ function RequestRow(props: {
     ...row,
     name: row.name === row.id ? p.id(row.id) : `${p.id(row.name)} (${p.id(row.id)})`,
   }));
-  const [picked, setPicked] = useState<string[] | null>();
-  const [previous, setPrevious] = useState<string[]>();
   const byId = new Map(rows.map(({ id, name }) => [id, name]));
   const chosen = picked?.filter((id) => byId.has(id) || inherited?.includes(id)) ?? picked;
   const limit = group
@@ -169,7 +189,7 @@ function RequestRow(props: {
               ]}
               onChange={(value) => {
                 clearError();
-                setRevision(value);
+                change({ ...draft, revision: value });
               }}
             />
             {stale ? (
@@ -196,10 +216,9 @@ function RequestRow(props: {
                   limit={limit}
                   start={previous ?? inherited}
                   busy={false}
-                  onChange={(accounts) => {
-                    if (accounts) setPrevious(accounts);
-                    setPicked(accounts);
-                  }}
+                  onChange={(accounts) =>
+                    change({ revision, picked: accounts, previous: accounts ?? previous })
+                  }
                 />
               )}
               {(older || names) && (
