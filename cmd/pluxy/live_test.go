@@ -52,10 +52,14 @@ func TestLiveDevicesFromHome(t *testing.T) {
 	}
 	v.press("d")
 	got := plainLines(v.body(s))
-	for _, want := range []string{"Laptop", "Studio", "offline", "15m", "Last hour", "Requests today", "7", "32", "pluxy device show"} {
+	for _, want := range []string{"Laptop", "Studio", "offline", "15m", "Last report", "1h", "Today", "7", "32", "pluxy device show"} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("device view lacks %q:\n%s", want, got)
 		}
+	}
+	wide := plainLines(v.body(screen{width: 80, height: 18}))
+	if !strings.Contains(wide, "Last hour") || !strings.Contains(wide, "Requests today") {
+		t.Errorf("device view lacks request counts at 80 columns:\n%s", wide)
 	}
 	if strings.Contains(got, "private-") {
 		t.Errorf("device view leaked private fields:\n%s", got)

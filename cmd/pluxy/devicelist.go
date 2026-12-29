@@ -6,13 +6,84 @@ import (
 	"github.com/stdotwork/pluxy/management"
 )
 
-func (o *overview) deviceConnection(d management.Device) line {
+func reportTiming(d management.Device) string {
+	switch {
+	case d.Status == nil:
+		return "no report"
+	case !d.Online:
+		return "before disconnect"
+	case d.Since == nil || d.Since.IsZero() || d.Status.ReportedAt.IsZero():
+		return "timing unknown"
+	case d.Status.ReportedAt.Before(*d.Since):
+		return "before reconnect"
+	}
+	return ""
+}
+
+func packageProblem(p management.DevicePackage) bool {
+	return p.Error != "" || p.State == "crashed" || p.State == "quarantined" || p.State == "failed"
+}
+
+func deviceReport(d management.Device) line {
+	if when := reportTiming(d); when != "" {
+		return toned(quiet, when)
+	}
+	s := d.Status
+	issues := 0
+	for _, a := range s.Accounts {
+		if a.Disabled {
+			continue
+		}
+		switch a.State {
+		case management.HealthOK, "ready", management.HealthCooling, management.HealthExhausted:
+		default:
+			issues++
+		}
+	}
+	for _, p := range s.Packages {
+		if packageProblem(p) {
+			issues++
+		}
+	}
+	for _, tool := range s.Tools {
+		if tool.State == management.ClientStateNeedsUpdate {
+			issues++
+		}
+	}
+	if issues != 0 {
+		return toned(warn, plural(int64(issues), "issue"))
+	}
+	total := len(s.Accounts) + s.MoreAccounts
+	if total == 0 {
+		return toned(warn, "no accounts")
+	}
+	return text(plural(int64(total), "account"))
+}
+
+func (o *overview) homeAccess(d management.Device) string {
+	if d.LimitedTo == nil {
+		return "all"
+	}
+	if len(*d.LimitedTo) == 0 {
+		return "none"
+	}
+	return "only " + o.accountNames(*d.LimitedTo)
+}
+
+func deviceName(d management.Device, width int) line {
+	if width < 48 {
+		return text(d.Name)
+	}
+	return line{swatch(slotOf("computer", d.ID), "● "), {text: d.Name}}
+}
+
+func (o *overview) deviceConnection(d management.Device, width int) line {
 	if d.Online {
 		return toned(good, "online")
 	}
 	state := toned(quiet, "offline")
-	if d.LastSeen != nil {
-		state = state.say(quiet, " for "+shortSpan(o.at.Sub(*d.LastSeen)))
+	if d.LastSeen != nil && width >= 48 {
+		state = state.say(quiet, " "+shortSpan(o.at.Sub(*d.LastSeen)))
 	}
 	return state
 }
@@ -30,20 +101,20 @@ func (o *overview) deviceLines(r management.DevicesReply, width int) []line {
 	if len(r.Devices) == 0 {
 		out = append(out, toned(plainTone, "No other computer is linked to this pluxy. A linked computer uses the accounts here.").wrap(width)...)
 	} else {
-		cols := []column{{head: "Computer", min: 12}, {head: "Now", min: 12}, {head: "Today", right: true, drop: 1}, {head: "Uses", min: 14, wraps: true}, {head: "System", drop: 2}, {head: "pluxy", drop: 3}, {head: "Address", drop: 4}}
+		cols := []column{
+			{head: "Computer", min: 12}, {head: "Now", min: 14}, {head: "Last report"},
+			{head: "Home access", min: 13, wraps: true, drop: 1}, {head: "Today", right: true, drop: 2},
+			{head: "System", drop: 3}, {head: "pluxy", drop: 4}, {head: "Address", drop: 5},
+		}
 		var rows [][]line
 		var notes []problem
 		for _, d := range r.Devices {
-			now := o.deviceConnection(d)
-			uses := "every account"
-			if d.LimitedTo != nil {
-				uses = cmpOr(o.accountNames(*d.LimitedTo), "no account")
-			}
+			now := o.deviceConnection(d, width)
 			today := ""
 			if d.Requests != nil {
 				today = countOf(int(d.Requests.Today), "request", "requests")
 			}
-			rows = append(rows, []line{{swatch(slotOf("computer", d.ID), "● "), {text: d.Name}}, now, text(today), text(uses), toned(quiet, osName(d.OS)), toned(quiet, d.Version), toned(quiet, d.Address)})
+			rows = append(rows, []line{deviceName(d, width), now, deviceReport(d), text(o.homeAccess(d)), text(today), toned(quiet, osName(d.OS)), toned(quiet, d.Version), toned(quiet, d.Address)})
 			if len(d.MissingProviders) > 0 {
 				var titles []string
 				for _, p := range d.MissingProviders {
