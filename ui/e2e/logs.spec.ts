@@ -37,6 +37,10 @@ test.beforeEach(async () => {
       return r.body.login.state;
     })
     .toBe("done");
+  trace = await failAtAccount();
+});
+
+async function failAtAccount() {
   const failed = await fetch(`${core.base}/v1/chat/completions`, {
     method: "POST",
     headers: { Authorization: `Bearer ${core.clientKey}`, "Content-Type": "application/json" },
@@ -46,10 +50,11 @@ test.beforeEach(async () => {
     }),
   });
   expect(failed.status).toBe(500);
-  trace = failed.headers.get("X-CPA-TRACE-ID") as string;
-  expect(trace).toBeTruthy();
+  const id = failed.headers.get("X-CPA-TRACE-ID");
+  if (!id) throw new Error("missing trace ID");
   await failed.text();
-});
+  return id;
+}
 
 const pluxyLog = (page: Page) => page.getByRole("region", { name: "pluxy's log", exact: true });
 const tab = (page: Page, name: string) => page.getByRole("tab", { name, exact: true });
@@ -293,6 +298,7 @@ test("a trace with no log says what pluxy keeps and where to switch more on", as
 test("Find request after a missing log keeps the trace without sending you back to that log", async ({
   page,
 }) => {
+  for (let n = 1; n < 7; n++) await failAtAccount();
   const refused = await fetch(`${core.base}/v1/chat/completions`, {
     method: "POST",
     headers: { Authorization: `Bearer ${core.clientKey}`, "Content-Type": "application/json" },
@@ -305,6 +311,13 @@ test("Find request after a missing log keeps the trace without sending you back 
   await page.setViewportSize({ width: 390, height: 844 });
   await openPanel(page, core, "/panel/#/failed-requests");
   await signIn(page, core);
+  const rows = page.locator('[data-part="item"]');
+  await expect(rows.nth(6)).toBeVisible();
+  const saved = rows.filter({ hasText: trace }).getByRole("button");
+  await saved.press("Enter");
+  await expect(page.getByRole("region", { name: `Log of ${trace}` })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(saved).toBeFocused();
   await page.getByLabel("Trace ID", { exact: true }).fill(id);
   await page.getByRole("button", { name: "Open", exact: true }).click();
   const find = page.getByRole("link", { name: "Find request" });
@@ -328,11 +341,19 @@ test("a request log with long lines scrolls inside its frame", async ({ page }) 
     body: JSON.stringify({ model: "fake-model", messages: [{ role: "user", content: "long ".repeat(200) }] }),
   });
   expect(answered.status).toBe(200);
-  const id = answered.headers.get("X-CPA-TRACE-ID") as string;
+  const id = answered.headers.get("X-CPA-TRACE-ID");
+  if (!id) throw new Error("missing trace ID");
   await answered.text();
-  expect((await core.mgmt("PATCH", "/settings", { logs: { request_log: false } })).status).toBe(200);
   await openPanel(page, core, `/panel/#/requests?trace=${id}`);
   await signIn(page, core);
+  const shortcut = page.getByRole("link", { name: id });
+  await shortcut.press("Enter");
+  await expect(page.getByRole("region", { name: `Log of ${id}` })).toBeVisible();
+  await page.goBack();
+  await expect(shortcut).toBeFocused();
+  await expect(shortcut).toBeInViewport();
+  expect((await core.mgmt("PATCH", "/settings", { logs: { request_log: false } })).status).toBe(200);
+  await expect(shortcut).toHaveCount(0);
   await page.getByRole("link", { name: "Check for a log" }).click();
   await expect(page.getByRole("complementary", { name: `Details: ${id}` })).toContainText(
     "=== REQUEST INFO ===",

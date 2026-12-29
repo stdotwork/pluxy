@@ -243,7 +243,7 @@ export function RequestsPage() {
   const settings = useLoad("settings", api.coreSettings);
   const summary = useLoad("usage", () => api.usage("since=30d&bucket=24h"));
   const naming = useNaming(accounts.data?.accounts);
-  const requestLog = settings.data?.logs.request_log;
+  const requestLog = settings.phase === "loading" ? memory.requestLog : settings.data?.logs.request_log;
   const [list, setList] = useState(() => restoredList(memory, 0));
   const [failure, setFailure] = useState<{ error: string; retry: "refresh" | "catchUp" | "showOlder" }>();
   const [reading, setReading] = useState(true);
@@ -290,7 +290,7 @@ export function RequestsPage() {
     nearby ? [] : (currentDevices ?? []),
     filters.device,
     filters.until ? Date.parse(filters.until) : undefined,
-  ).filter((d) => filters.device || !otherFilters || shown?.rows.some((e) => e.device === d.id));
+  ).filter((d) => !otherFilters || shown?.rows.some((e) => e.device === d.id));
   const deviceNames = activityComputerNames(currentDevices, summary.data?.devices, p);
   const here = useLocalComputer(deviceNames.size > 0 || !!filters.device || (!!local && !nearby));
   const computer = local ? here : opened?.device;
@@ -573,10 +573,11 @@ export function RequestsPage() {
   const focusPane = () => root.current?.querySelector<HTMLElement>('[data-part="detail"]')?.focus();
   const rowOf = (seq: number) =>
     root.current?.querySelector<HTMLElement>(`[data-seq="${seq}"] .req-open`) ?? undefined;
-  const logLink = (href: string | undefined) => {
-    if (href === undefined) return undefined;
+  const isTrace = (link: Element) => !!link.closest('[data-part="trace-id"]');
+  const logLink = (from: KeptView["leftBy"]) => {
+    if (!from) return undefined;
     const links = root.current?.querySelectorAll<HTMLElement>('[data-part="detail"] a') ?? [];
-    return [...links].reverse().find((a) => a.getAttribute("href") === href);
+    return [...links].find((a) => a.getAttribute("href") === from.href && isTrace(a) === from.trace);
   };
   const frame = () => root.current?.closest<HTMLElement>("[data-pane]") ?? undefined;
   const scrollToListTop = (at: number | undefined) => {
@@ -616,7 +617,7 @@ export function RequestsPage() {
     else if (scroller && memory.pane?.seq === open) scroller.scrollTop = memory.pane.scroll;
     const leftBy = open === undefined ? undefined : logLink(memory.leftBy);
     memory.leftBy = undefined;
-    if (leftBy) leftBy.focus({ preventScroll: true });
+    if (leftBy) focusFirst([leftBy], "nearest");
     else if (open !== undefined && !listHides()) rowOf(open)?.focus({ preventScroll: true });
     restoring.current = false;
   }, [visit.view, listTop]);
@@ -637,8 +638,8 @@ export function RequestsPage() {
   const noteLogOpened = (e: MouseEvent) => {
     const link = e.target instanceof Element ? e.target.closest("a") : null;
     const href = link?.getAttribute("href") ?? "";
-    memory.leftBy = href.startsWith(TRACE_LOG_ADDRESS) ? href : undefined;
-    if (memory.leftBy) leaveForLog(memory.leftBy);
+    memory.leftBy = link && href.startsWith(TRACE_LOG_ADDRESS) ? { href, trace: isTrace(link) } : undefined;
+    if (memory.leftBy) leaveForLog(href);
   };
 
   const readScroll = () => {
@@ -656,7 +657,7 @@ export function RequestsPage() {
   }, [memory, listTop, open]);
 
   useLayoutEffect(() => {
-    Object.assign(memory, { list, expanded, held: newest.current, failed: failedSeen });
+    Object.assign(memory, { list, expanded, held: newest.current, failed: failedSeen, requestLog });
   });
 
   useEffect(() => {

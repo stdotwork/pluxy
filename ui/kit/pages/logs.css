@@ -358,7 +358,7 @@
     overflow-wrap: anywhere;
   }
   @media (max-width: 720px) {
-    [data-page="failed-requests"] .master[data-open] .master-list:has([data-part="empty"]) {
+    [data-page="failed-requests"] .master[data-open] .master-list {
       display: none;
     }
   }

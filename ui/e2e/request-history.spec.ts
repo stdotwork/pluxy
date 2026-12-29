@@ -111,7 +111,7 @@ for (const shape of SHAPES) {
     expect(await top(page)).toBe(at);
   });
 
-  test(`on ${shape.name}, Back from a request's log returns to the request and its filters, with focus where Back from an account puts it`, async ({
+  test(`on ${shape.name}, Back from a request's log returns to the request and its filters, with focus on the link that opened the log`, async ({
     page,
   }) => {
     await page.setViewportSize(shape);
@@ -122,22 +122,25 @@ for (const shape of SHAPES) {
     const request = inRun(page).nth(1).getByRole("button");
     await request.click();
     const opened = hash(page);
-    const log = detail(page).locator('.facts a[href^="#/failed-requests/"]');
-    await paneStill(page);
-    await log.evaluate((el) => el.scrollIntoView({ block: "center" }));
+    const trace = detail(page).locator('.facts a[href^="#/failed-requests/"]');
+    const check = detail(page).getByRole("link", { name: "Check for a log" });
     const logText = page.getByRole("region", { name: /^Log of/ });
-    for (const leave of [
-      () => detail(page).getByRole("button", { name: "Close" }).click(),
-      () => page.goBack(),
-    ]) {
-      await log.click();
-      await expect(logText).toBeVisible();
-      await leave();
-      await expect(providerError(page)).toHaveAttribute("aria-pressed", "true");
-      expect(hash(page)).toBe(opened);
-      await expect(detail(page)).toContainText("server-error");
-      await expect(log).toBeFocused();
-      await expect(log).toBeInViewport();
+    for (const link of [trace, check]) {
+      await paneStill(page);
+      await link.evaluate((el) => el.scrollIntoView({ block: "center" }));
+      for (const [activate, leave] of [
+        [() => link.click(), () => detail(page).getByRole("button", { name: "Close" }).click()],
+        [() => link.press("Enter"), () => page.goBack()],
+      ] as const) {
+        await activate();
+        await expect(logText).toBeVisible();
+        await leave();
+        await expect(providerError(page)).toHaveAttribute("aria-pressed", "true");
+        expect(hash(page)).toBe(opened);
+        await expect(detail(page)).toContainText("server-error");
+        await expect(link).toBeFocused();
+        await expect(link).toBeInViewport();
+      }
     }
   });
 

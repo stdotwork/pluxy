@@ -39,7 +39,8 @@ export interface KeptView {
   failed?: { key: string; events: UsageEvent[] };
   listTop?: number;
   pane?: { seq: number; scroll: number };
-  leftBy?: string;
+  leftBy?: { href: string; trace: boolean };
+  requestLog?: boolean;
 }
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null;
