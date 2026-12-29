@@ -30,7 +30,9 @@ ChatGPT account. Each of the three linked computers has one request in progress.
 1. On your home, open **Devices** and choose **Add a computer**. If asked, choose how the second
    computer will reach your home. By default, the join code shares every account your home can
    lend, including ones you add later. To limit access, choose **Only some accounts**. The boxes
-   start unchecked. Tick the accounts to share and select **Make the command**.
+   start unchecked. Tick the accounts to share and select **Make the command**. To link before
+   adding any accounts, leave the boxes unchecked and look for **It gives no accounts**.
+   You can [share accounts later](#choose-accounts-for-one-computer).
    Copy the `pluxy link` command and keep it private.
 2. On the second computer, open **Setup** and choose **Use accounts from another computer**.
    Paste the command or just the code in **Join code or address** and choose **Link**.

@@ -280,7 +280,6 @@ export function AddComputer(props: {
             asking={devices.linking.open}
             os={props.os}
             choose={setOptions}
-            anyAccounts={props.rows.length > 0}
             renew={renew}
             busy={busy}
             error={error}
@@ -372,7 +371,6 @@ function Command(props: {
   asking: boolean;
   os?: string;
   choose: (options: "several" | "accounts") => void;
-  anyAccounts: boolean;
   renew: () => Promise<void>;
   busy: boolean;
   error?: string;
@@ -415,7 +413,7 @@ function Command(props: {
             {t("several")}
           </Button>
         )}
-        {one && props.anyAccounts && (
+        {one && (
           <Button variant="ghost" onClick={() => props.choose("accounts")}>
             {t("someAccounts")}
           </Button>
@@ -528,6 +526,7 @@ function Options(props: {
   const [lasts, setLasts] = useState<Lasts>("3600");
   const [limited, setLimited] = useState(props.choose === "accounts");
   const [accounts, setAccounts] = useState<string[]>([]);
+  const known = limited ? accounts.filter((id) => rows.some((r) => r.id === id)) : undefined;
   const [bad, setBad] = useState(false);
   const submit = async (e: Event) => {
     e.preventDefault();
@@ -535,8 +534,7 @@ function Options(props: {
     const wrong = !Number.isInteger(count) || count < 1 || count > MOST_COMPUTERS;
     setBad(wrong);
     if (wrong) return;
-    const known = accounts.filter((id) => rows.some((r) => r.id === id));
-    await props.make({ computers: count, seconds: Number(lasts), ...(limited && { limited_to: known }) });
+    await props.make({ computers: count, seconds: Number(lasts), ...(known && { limited_to: known }) });
   };
   return (
     <form class="devices-add-form" noValidate onSubmit={submit}>
@@ -563,23 +561,22 @@ function Options(props: {
           onChange={setLasts}
         />
       </div>
-      {rows.length > 0 && (
-        <div class="field" data-part="accounts">
-          <span class="label" aria-hidden="true">
-            {accessTitle()}
-          </span>
-          <AccountChoice
-            rows={rows}
-            limit={limited ? accounts : undefined}
-            start={accounts}
-            busy={false}
-            onChange={(next) => {
-              setLimited(next !== null);
-              if (next) setAccounts(next);
-            }}
-          />
-        </div>
-      )}
+      <div class="field" data-part="accounts">
+        <span class="label" aria-hidden="true">
+          {accessTitle()}
+        </span>
+        <AccountChoice
+          rows={rows}
+          limit={known}
+          start={accounts}
+          busy={props.busy}
+          onChange={(next) => {
+            setLimited(next !== null);
+            if (next) setAccounts(next);
+          }}
+        />
+        {known?.length === 0 && <strong>{t("givesNone")}</strong>}
+      </div>
       {bad && <Notice tone="danger">{t("badComputers")}</Notice>}
       {props.error && <Notice tone="danger">{props.error}</Notice>}
       <div class="actions">

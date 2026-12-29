@@ -52,8 +52,12 @@ for (const width of [390, 1280]) {
   });
 }
 
-for (const width of [390, 1280]) {
-  test(`a join code is made for only the chosen accounts at ${width}px wide`, async ({ page }) => {
+for (const [width, count] of [
+  [320, 0],
+  [390, 1],
+  [1280, 1],
+] as const) {
+  test(`a join code grants ${count} chosen accounts at ${width}px wide`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     await openPanel(page, core);
     await signIn(page, core);
@@ -68,14 +72,18 @@ for (const width of [390, 1280]) {
     await expect(dialog.getByRole("radio", { name: "Only chosen" })).toBeFocused();
     const boxes = dialog.getByRole("checkbox");
     await expect(dialog.getByRole("checkbox", { checked: true })).toHaveCount(0);
-    await boxes.first().check();
+    await expect(dialog.getByText("It gives no accounts.")).toBeVisible();
+    if (count) await boxes.first().check();
     expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
     await dialog.getByRole("button", { name: "Make the command" }).click();
-    await expect(dialog.getByText("It gives one account only.")).toBeVisible();
+    await expect(dialog.getByText(/^This join code links one computer/)).toBeVisible();
+    await expect(
+      dialog.getByText(count ? "It gives one account only." : "It gives no accounts."),
+    ).toBeVisible();
     const { body } = await core.mgmt<{ codes: { limited_to?: string[] }[] }>("GET", "/devices");
-    expect(body.codes.map((c) => c.limited_to?.length)).toEqual([1]);
+    expect(body.codes.map((c) => c.limited_to?.length)).toEqual([count]);
     await dialog.getByRole("button", { name: "Close", exact: true }).click();
-    await expect(page.getByText("Only one account")).toBeVisible();
+    await expect(page.getByText(count ? "Only one account" : "No accounts", { exact: true })).toBeVisible();
     await core.mgmt("DELETE", "/devices/linking");
   });
 }

@@ -737,8 +737,22 @@ test("a join code for chosen accounts says how many it gives, and lists it", asy
   expect(m.text()).toContain("Only one account");
 });
 
-test("a code for several computers can share no accounts", async () => {
-  const w = world({ devices: standalone(), accounts: [codexAccount] });
+test("a home without sign-ins can exclude future accounts from a new join code", async () => {
+  const w = world({ devices: standalone(), accounts: [] });
+  const m = await w.mount();
+  await w.click(add(m.root));
+  await w.click(button(m.root, "Only some accounts"));
+  const form = first(m.root, "form");
+  expect(radio(form, "chosen")?.checked).toBe(true);
+  expect(form.textContent).toContain("It gives no accounts.");
+  await w.submit(form);
+  expect(posts(w, "/devices/codes")[1]).toMatchObject({ computers: 1, limited_to: [] });
+  expect(inDialog(m.root)).toContain("It gives no accounts.");
+});
+
+test("a code for several computers keeps the limit when the last account disappears", async () => {
+  const opts = { devices: standalone(), accounts: [codexAccount] };
+  const w = world(opts);
   const m = await w.mount();
   await w.click(add(m.root));
   await w.click(button(m.root, "Several computers"));
@@ -747,6 +761,12 @@ test("a code for several computers can share no accounts", async () => {
   expect(radio(dialog, "all")?.checked).toBe(true);
   await change(radio(dialog, "chosen"));
   expect(ticks(dialog).map((i) => i.checked)).toEqual([false]);
+  await change(ticks(dialog)[0]);
+  opts.accounts = [];
+  await w.emit("account.changed");
+  expect(ticks(dialog)).toHaveLength(0);
+  expect(radio(dialog, "chosen")?.checked).toBe(true);
+  expect(dialog.textContent).toContain("It gives no accounts.");
   await w.submit(first(dialog, "form"));
   expect(posts(w, "/devices/codes")[1]).toMatchObject({ computers: 2, limited_to: [] });
 });
