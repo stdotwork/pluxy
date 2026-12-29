@@ -506,6 +506,24 @@ test("a change core refuses is said, not hidden", async () => {
       ? { status: 400, error: { code: "invalid_request", message: "mode is not valid" } }
       : undefined;
   themes.set({ appearance: "light" });
-  await until(() => themes.problem !== undefined);
-  expect(themes.problem).toContain("mode is not valid");
+  await until(() => themes.appearanceSave?.error !== undefined);
+  expect(themes.appearanceSave?.error).toContain("mode is not valid");
+  expect(themes.problem).toBeUndefined();
+});
+
+test("a failed appearance write can recover when core first stores this window's choices", async () => {
+  const s = setup();
+  const themes = s.state();
+  const call = s.host.call;
+  s.host.call = async (method, path, body) => {
+    if (method === "PATCH" && path === "/appearance") throw new Error("connection lost");
+    return call(method, path, body);
+  };
+  themes.set({ appearance: "dark" });
+  await until(() => themes.appearanceSave?.error !== undefined);
+  expect(themes.appearanceSave?.error).toContain("cannot reach pluxy");
+  s.host.call = call;
+  await themes.refresh();
+  expect(s.core.appearance.mode).toBe("dark");
+  expect(themes.appearanceSave?.error).toBeUndefined();
 });

@@ -18,7 +18,7 @@ import {
 } from "../theme/contract";
 import { themeTierLook } from "../theme/engine";
 import { readThemeTexts } from "../theme/importFiles";
-import type { AddFailure, Listed } from "../theme/state";
+import type { AddFailure, AppearanceField, Listed } from "../theme/state";
 import {
   Button,
   type Choice,
@@ -67,6 +67,7 @@ const t = strings("themes", {
   theme: "Theme",
   themeAbout:
     "pluxy keeps the theme, light or dark, plan badges, density and layout, so every panel and app window connected to it looks the same. Only your CSS stays on this device.",
+  notSaved: "Could not save appearance changes. {error}",
   notRead: "Could not load pluxy's themes: {error}.",
   currentUnusable: "{name} cannot be used: {error}. Pick another theme or remove it.",
   notTurnedOn: "Could not turn on {name}: {error}.",
@@ -211,16 +212,43 @@ interface Acts {
   onProblem: (problem: string) => void;
 }
 
-function QuickRow(props: {
+function AppearanceError({ error }: { error: string }) {
+  const { themes } = useKit();
+  return (
+    <Notice tone="danger">
+      {t("notSaved", { error })} <Button onClick={() => themes.retryAppearance()}>{tryAgainWord()}</Button>
+    </Notice>
+  );
+}
+
+function AppearanceRow(props: {
+  field: AppearanceField;
   name: string;
   about: string;
-  children: (flash: () => void) => ComponentChildren;
+  children: ComponentChildren;
 }) {
+  const { appearanceSave } = useThemeState();
+  const save = appearanceSave?.field === props.field ? appearanceSave : undefined;
   const saved = useSavedTick();
+  const previous = useRef(save);
+  useEffect(() => {
+    if (save === previous.current) return;
+    previous.current = save;
+    if (save && !save.saving && !save.error) saved.flash();
+    else saved.clear();
+  }, [save]);
   return (
-    <SettingRow name={props.name} description={props.about} saved={saved.saved}>
-      {props.children(saved.flash)}
-    </SettingRow>
+    <>
+      <SettingRow
+        name={props.name}
+        description={props.about}
+        saving={save?.saving}
+        saved={!!save && !save.error && saved.saved}
+      >
+        {props.children}
+      </SettingRow>
+      {save?.error && <AppearanceError error={save.error} />}
+    </>
   );
 }
 
@@ -259,11 +287,10 @@ function IconChoices<V extends string>(props: {
 
 function LightDark() {
   const themes = useThemeState();
-  const saved = useSavedTick();
   const theme = themes.current.theme;
   const only = theme.appearance === "both" ? undefined : theme.appearance;
   return (
-    <SettingRow name={t("appearance")} description={t("appearanceAbout")} saved={saved.saved}>
+    <AppearanceRow field="appearance" name={t("appearance")} about={t("appearanceAbout")}>
       {only ? (
         <span class="muted">{t(only === "dark" ? "onlyDark" : "onlyLight", { name: theme.name })}</span>
       ) : (
@@ -275,13 +302,10 @@ function LightDark() {
             { value: "dark", label: t("dark"), icon: "moon" },
             { value: "system", label: t("system"), icon: "computer" },
           ]}
-          onChange={(appearance) => {
-            themes.set({ appearance });
-            saved.flash();
-          }}
+          onChange={(appearance) => themes.set({ appearance })}
         />
       )}
-    </SettingRow>
+    </AppearanceRow>
   );
 }
 
@@ -359,7 +383,6 @@ function Ladder() {
 
 function PlanBadges() {
   const themes = useThemeState();
-  const saved = useSavedTick();
   const themeLook: TierLook = themeTierLook(themes.current.theme, themes.resolved.appearance) ?? "accent";
   const looks: Choice<TierLook>[] = [
     { value: "accent", label: t("accent") },
@@ -368,17 +391,14 @@ function PlanBadges() {
   ];
   return (
     <>
-      <SettingRow name={t("plansLook")} description={t("plansLookAbout")} saved={saved.saved}>
+      <AppearanceRow field="plans" name={t("plansLook")} about={t("plansLookAbout")}>
         <Choices<TierLook>
           label={t("plansLook")}
           value={themes.choices.plans ?? themeLook}
           choices={noted(looks, themeLook)}
-          onChange={(plans) => {
-            themes.set({ plans: plans === themeLook ? undefined : plans });
-            saved.flash();
-          }}
+          onChange={(plans) => themes.set({ plans: plans === themeLook ? undefined : plans })}
         />
-      </SettingRow>
+      </AppearanceRow>
       <div class="setting-piece ladder-piece">
         <Ladder />
       </div>
@@ -769,6 +789,7 @@ export function ThemesPage() {
   const [problem, setProblem] = useState<string>();
   const [addResult, setAddResult] = useState<AddResult>();
   const saved = useSave();
+  const cssSaved = useSavedTick();
   const acts: Acts = {
     onAct: () => {
       setProblem(undefined);
@@ -841,42 +862,32 @@ export function ThemesPage() {
           title={t("layout")}
           actions={<Button onClick={() => themes.resetLayout()}>{t("resetLayout")}</Button>}
         >
+          {themes.appearanceSave?.field === "layout" && themes.appearanceSave.error && (
+            <AppearanceError error={themes.appearanceSave.error} />
+          )}
           {LAYOUT_ORDER.flatMap((option) => {
             const o = layout[option];
             const row = (
-              <QuickRow key={option} name={o.label} about={o.about}>
-                {(flash) => (
-                  <Choices<string>
-                    label={o.label}
-                    value={r.layout[option]}
-                    choices={noted(
-                      o.choices as Choice<string>[],
-                      theme.layout[option] ?? o.choices[0]?.value,
-                    )}
-                    onChange={(v) => {
-                      themes.setLayout(option, v as Layout[typeof option]);
-                      flash();
-                    }}
-                  />
-                )}
-              </QuickRow>
+              <AppearanceRow key={option} field={option} name={o.label} about={o.about}>
+                <Choices<string>
+                  label={o.label}
+                  value={r.layout[option]}
+                  choices={noted(o.choices as Choice<string>[], theme.layout[option] ?? o.choices[0]?.value)}
+                  onChange={(v) => themes.setLayout(option, v as Layout[typeof option])}
+                />
+              </AppearanceRow>
             );
             return option === "width"
               ? [
                   row,
-                  <QuickRow key="density" name={t("density")} about={t("densityAbout")}>
-                    {(flash) => (
-                      <Choices
-                        label={t("density")}
-                        value={r.tokens.density}
-                        choices={noted(density(), theme.tokens.density ?? "1")}
-                        onChange={(v) => {
-                          themes.set({ density: v });
-                          flash();
-                        }}
-                      />
-                    )}
-                  </QuickRow>,
+                  <AppearanceRow key="density" field="density" name={t("density")} about={t("densityAbout")}>
+                    <Choices
+                      label={t("density")}
+                      value={r.tokens.density}
+                      choices={noted(density(), theme.tokens.density ?? "1")}
+                      onChange={(v) => themes.set({ density: v })}
+                    />
+                  </AppearanceRow>,
                 ]
               : [row];
           })}
@@ -887,18 +898,16 @@ export function ThemesPage() {
         </SettingGroup>
 
         <SettingGroup title={t("customCss")}>
-          <QuickRow name={t("customCss")} about={t("customCssAbout")}>
-            {(flash) => (
-              <Switch
-                label={t("customCss")}
-                checked={!themes.choices.safe}
-                onChange={(on) => {
-                  themes.setSafe(!on);
-                  flash();
-                }}
-              />
-            )}
-          </QuickRow>
+          <SettingRow name={t("customCss")} description={t("customCssAbout")} saved={cssSaved.saved}>
+            <Switch
+              label={t("customCss")}
+              checked={!themes.choices.safe}
+              onChange={(on) => {
+                themes.setSafe(!on);
+                cssSaved.flash();
+              }}
+            />
+          </SettingRow>
           {theme.css && (
             <p class="setting-piece muted">
               {t(themes.choices.safe ? "ownCssOff" : "ownCssOn", { name: theme.name })}
