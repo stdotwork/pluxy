@@ -2976,6 +2976,37 @@ test("a provider's details list who used it, and which accounts stay on your hom
   expect(pane(m.root).textContent).toContain("Work CodexStays here: it needs a new sign-in here");
 });
 
+test("a turned-off account keeps its request history without suggesting access or sharing", async () => {
+  const w = world({
+    devices: home(laptop),
+    traffic: dayOf(trafficOf()),
+    accounts: [{ ...codexAccount, disabled: true }],
+  });
+  const m = await w.mount();
+  const provider = nodeOf(m.root, "provider:pluxy/codex");
+  expect(attr(provider, "aria-label")).toBe("ChatGPT (Codex): 1 account turned off. 20 requests");
+  expect(m.text()).not.toContain("Account access");
+  await w.click(provider);
+  expect(pane(m.root).textContent).toContain("work laptop20");
+  expect(pane(m.root).textContent).toContain("Work CodexTurned off");
+  expect(pane(m.root).textContent).not.toContain("View sharing");
+  expect(all(pane(m.root), "a").map((a) => attr(a, "href"))).toContain("#/accounts/acc-1");
+});
+
+test("mixed provider accounts distinguish turned-off sign-ins from sharing choices", async () => {
+  const w = world({
+    devices: home(laptop),
+    accounts: [codexAccount, { ...codexAccount, id: "other", label: "Spare", disabled: true }],
+  });
+  const m = await w.mount();
+  const provider = nodeOf(m.root, "provider:pluxy/codex");
+  expect(provider.textContent).toContain("1 of 2 turned off");
+  await w.click(provider);
+  expect(pane(m.root).textContent).toContain("Work Codex1 of 1 set to receive it");
+  expect(pane(m.root).textContent).toContain("SpareTurned off");
+  expect(all(pane(m.root), "button").filter((b) => b.textContent === "View sharing")).toHaveLength(1);
+});
+
 test("provider and account details count configured recipients, including offline computers", async () => {
   const studio = { ...codexAccount, id: "studio", label: "Studio" };
   const travel = { ...codexAccount, id: "travel", label: "Travel" };
@@ -3961,11 +3992,21 @@ test("a linked computer with no accounts directs sharing to home, even with traf
   expect(m.text()).toContain("Check again in Setup");
 });
 
-test("disabled accounts on a linked computer still count as accounts", async () => {
-  const w = world({ devices: standalone(), link: linked, accounts: [{ ...codexAccount, disabled: true }] });
+test("a borrowed account turned off here stays inspectable without traffic or an access line", async () => {
+  const w = world({
+    devices: standalone(),
+    link: linked,
+    accounts: [{ ...codexAccount, source: "home", disabled: true }],
+  });
   const m = await w.mount();
   expect(m.text()).not.toContain("No provider yet");
   expect(m.text()).not.toContain("No accounts from home yet");
+  expect(m.text()).not.toContain("Account access");
+  const provider = nodeOf(m.root, "provider:pluxy/codex");
+  expect(provider.textContent).toContain("1 account turned off");
+  await w.click(provider);
+  expect(pane(m.root).textContent).toContain("Work CodexTurned off");
+  expect(all(pane(m.root), "a").map((a) => attr(a, "href"))).toContain("#/accounts/acc-1");
 });
 
 test("an older or limiting home says why no other computers are shown", async () => {

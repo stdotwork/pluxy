@@ -51,6 +51,7 @@ export interface Computer {
 export interface ProviderNode {
   id: string;
   accounts: LentRow[];
+  disabled: LentRow[];
 }
 
 export interface Network {
@@ -284,13 +285,17 @@ function providerNodes(input: NetworkInput, computers: readonly Computer[]): Pro
     if (row) list.push(row);
     nodes.set(id, list);
   };
-  for (const row of rows) if (!row.account?.disabled) add(row.extension, row);
+  for (const row of rows) add(row.extension, row);
   for (const c of computers) for (const f of flowsOf(c)) add(f.provider);
   const used = new Map<string, number>();
   for (const c of computers)
     for (const f of flowsOf(c)) used.set(f.provider, (used.get(f.provider) ?? 0) + f.requests);
   return [...nodes]
-    .map(([id, accounts]) => ({ id, accounts }))
+    .map(([id, rows]) => ({
+      id,
+      accounts: rows.filter((row) => !row.account?.disabled),
+      disabled: rows.filter((row) => row.account?.disabled),
+    }))
     .sort(
       (a, b) =>
         (used.get(b.id) ?? 0) - (used.get(a.id) ?? 0) || providerName(a.id).localeCompare(providerName(b.id)),
