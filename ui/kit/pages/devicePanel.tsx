@@ -67,6 +67,7 @@ const t = strings("devicePanel", {
   seeFailed: "See failed requests",
   seeRequests: "See its requests",
   seeUsage: "See its usage",
+  usageFor: "Usage for {account}",
   keysLeft: "{name} had keys that keep working there until you replace them where they were made:",
   about: "About",
   toolKeys: "Tool keys from home · {keys}",
@@ -545,6 +546,7 @@ export function StatusLine(props: { computer: Computer }) {
 }
 
 export function ComputerPanel(props: {
+  sharing?: LentRow;
   back: string;
   computer: Computer;
   network: Network;
@@ -620,6 +622,13 @@ export function ComputerPanel(props: {
         <>
           <NameHead computer={c} reload={props.reload} />
           <StatusLine computer={c} />
+          {props.sharing && (
+            <p class="dpane-links">
+              <a href={`#/usage?${new URLSearchParams({ account: props.sharing.id, device: c.id })}`}>
+                {t("usageFor", { account: p.id(props.sharing.name) })} <Icon name="arrowUpRight" size={13} />
+              </a>
+            </p>
+          )}
         </>
       }
     >

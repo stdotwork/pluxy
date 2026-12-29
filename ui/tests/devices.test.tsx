@@ -4979,6 +4979,27 @@ test("Sharing distinguishes a ready report from a previous connection, a partial
   expect(w.calls.filter((c) => c.path === "/devices")).toHaveLength(1);
 });
 
+test("Sharing opens usage for both the selected account and computer while the account is available", async () => {
+  const accounts = [{ ...codexAccount, id: "work+studio", label: "Studio" }, codexAccount];
+  const w = world({
+    hash: "#/devices?view=sharing",
+    accounts,
+    devices: home(laptop),
+    traffic: dayOf(),
+  });
+  const m = await w.mount();
+  const row = all(m.root, "button").find((b) => attr(b, "data-computer") === laptop.id);
+  if (!row) throw new Error("missing computer");
+  await w.click(row);
+  const usage = () => all(pane(m.root), "a").find((a) => a.textContent.includes("Usage for Studio"));
+  const link = usage();
+  if (!link) throw new Error("missing account usage link");
+  expect(attr(link, "href")).toBe(`#/usage?account=work%2Bstudio&device=${laptop.id}`);
+  accounts.shift();
+  await w.emit("account.changed");
+  expect(usage()).toBeUndefined();
+});
+
 test("a provider can open Sharing for an account even when the computer has sent no requests", async () => {
   const spare = { ...codexAccount, id: "spare", label: "Other" };
   const accounts = [codexAccount, spare];

@@ -511,6 +511,7 @@ export function DevicesPage() {
                   )}
                 </div>
                 <Picked
+                  sharing={showSharing && !previewFailed ? address.sharing.account : undefined}
                   rows={accessRows}
                   back={t(showSharing ? "backSharing" : showList ? "backList" : "backMap")}
                   onSharing={(account) => switchView("sharing", { account, filter: "all", search: "" })}
@@ -663,6 +664,7 @@ function Overview(props: { network: Network; linked: boolean; show?: (filter: Co
 }
 
 function Picked(props: {
+  sharing?: string;
   onSharing: (id: string) => void;
   rows: LentRow[];
   back: string;
@@ -717,6 +719,11 @@ function Picked(props: {
     );
   return (
     <ComputerPanel
+      sharing={
+        props.sharing && computer.device
+          ? props.rows.find((r) => r.id === props.sharing && r.account?.source === "login")
+          : undefined
+      }
       back={props.back}
       computer={computer}
       network={network}
