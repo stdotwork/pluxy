@@ -1,5 +1,6 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useId, useRef, useState } from "preact/hooks";
+import { useHosted } from "../hosted";
 import { Icon } from "../icons";
 import { usePrivacy } from "../privacy";
 import { strings } from "../strings";
@@ -9,6 +10,7 @@ import { type Outcome, useOutcome } from "./hooks";
 const t = strings("parts.settingRow", {
   saving: "Saving…",
   saved: "Saved",
+  savedOn: "Saved on {host}",
   usually: "Changed, usually {value}",
   reset: "Reset",
   resetTo: "Reset {name} to {value}",
@@ -125,6 +127,7 @@ export function SettingRow(props: {
   children: ComponentChildren;
 }) {
   const p = usePrivacy();
+  const { settingsHost } = useHosted();
   const id = useId();
   const row = useRef<HTMLDivElement>(null);
   const reset = () => {
@@ -199,7 +202,13 @@ export function SettingRow(props: {
             ) : props.saved ? (
               <>
                 <Icon name="check" size={12} />
-                {t("saved")}
+                {settingsHost ? (
+                  <span class="setting-saved-on" title={settingsHost}>
+                    {t("savedOn", { host: settingsHost })}
+                  </span>
+                ) : (
+                  t("saved")
+                )}
               </>
             ) : (
               ""

@@ -513,6 +513,7 @@ export function Shell(props: {
   extensionPage?: ExtensionPageView;
   safeAddress?: boolean;
   status?: CoreStatus;
+  settingsHost?: string;
   switcher?: Switcher;
   surface?: Surface;
   versionActions?: (mismatch: Mismatch) => ComponentChildren;
@@ -991,16 +992,8 @@ export function Shell(props: {
                   ) : undefined
                 ) : undefined
               }
-              end={
-                <>
-                  {identity && (
-                    <span class="label" style={{ overflowWrap: "anywhere" }}>
-                      {identity.label}
-                    </span>
-                  )}
-                  <NamesHiddenButton privacy={privacy} />
-                </>
-              }
+              settingsHost={props.settingsHost}
+              end={<NamesHiddenButton privacy={privacy} />}
               refresh={settingsRefresh}
             >
               <Fragment key={`${settingsOpen.section.id}/${settingsOpen.view.id}`}>

@@ -1,5 +1,5 @@
 import type { ComponentChildren } from "preact";
-import { useEffect, useId, useRef, useState } from "preact/hooks";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Info } from "../../ui/kit/base";
 import { Button as Control } from "../../ui/kit/base/button";
 import { strings } from "../../ui/kit/strings";
@@ -220,9 +220,13 @@ export function ConnectForm(props: {
   onChange: (c: Connection) => void;
   submit: string;
 }) {
-  const form = useConnect(props.connection, props.onChange);
-  const current =
-    props.connection.unreachable || props.connection.link === "tailscale_off" ? t("current") : FORM.connected;
+  const c = props.connection;
+  const form = useConnect(c, props.onChange);
+  const actions = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (form.problem) actions.current?.scrollIntoView?.({ block: "nearest" });
+  }, [form.problem]);
+  const current = c.other_core || c.unreachable || c.link === "tailscale_off" ? t("current") : FORM.connected;
   return (
     <form
       class="connect-form"
@@ -233,8 +237,8 @@ export function ConnectForm(props: {
       }}
     >
       {form.fields}
-      {form.problem && <Notice tone="danger">{form.problem}</Notice>}
-      <div class="connect-actions">
+      <div class="connect-actions" ref={actions}>
+        {form.problem && <Notice tone="danger">{form.problem}</Notice>}
         <Button
           type="submit"
           variant={form.current ? "quiet" : "primary"}

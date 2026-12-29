@@ -11,7 +11,7 @@ import { RefreshContext, type RefreshHub } from "./refresh";
 import { RefreshControl } from "./refreshControl";
 import { RefreshNotice } from "./refreshNotice";
 import { strings } from "./strings";
-import { HeadContext } from "./ui";
+import { HeadContext, useComputer } from "./ui";
 
 const t = strings("settingsModal", {
   close: "Close settings",
@@ -26,6 +26,8 @@ const t = strings("settingsModal", {
 });
 
 export const MAX_RESULTS = 12;
+
+const CORE_PAGES = new Set(["access", "logging", "changed-settings", "network", "config", "updates"]);
 
 const rowFirst = (c: Command) => (c.id.startsWith("row:") ? 0 : 1);
 
@@ -48,6 +50,7 @@ export function SettingsModal(props: {
   onClose: () => void;
   extra?: ComponentChildren;
   end?: ComponentChildren;
+  settingsHost?: string;
   refresh: RefreshHub;
   children: ComponentChildren;
 }) {
@@ -125,6 +128,8 @@ export function SettingsModal(props: {
   const section = route.section;
   const view = route.view;
   const views = section.views;
+  const settingsHost = CORE_PAGES.has(view.page.id) ? props.settingsHost : undefined;
+  const computer = [useComputer()?.label, settingsHost].filter(Boolean).join(" · ");
   const heading =
     views.length > 1 && view.id !== ""
       ? t("viewHeading", { section: section.label, view: view.label })
@@ -221,6 +226,7 @@ export function SettingsModal(props: {
         role="dialog"
         aria-modal="true"
         aria-labelledby={`${id}-title`}
+        aria-describedby={settingsHost ? `${id}-computer` : undefined}
         onKeyDown={onKey}
       >
         <nav class="sm-nav" aria-label={settingsLabel()}>
@@ -300,6 +306,15 @@ export function SettingsModal(props: {
             <div class="sm-actions" data-part="header-actions">
               <slot.Actions />
             </div>
+            {computer && (
+              <span
+                id={settingsHost ? `${id}-computer` : undefined}
+                class={settingsHost ? "label sm-host" : "label"}
+                style={{ overflowWrap: "anywhere" }}
+              >
+                {computer}
+              </span>
+            )}
             {props.end}
             {!compact && refresh}
             {!compact && close}
@@ -309,7 +324,7 @@ export function SettingsModal(props: {
             <HeadContext.Provider value={slot.head}>
               <FrameContext.Provider value={framed.slot}>
                 <RefreshContext.Provider value={props.refresh}>
-                  <HostedContext.Provider value={{ query: route.query }}>
+                  <HostedContext.Provider value={{ query: route.query, settingsHost }}>
                     {props.children}
                   </HostedContext.Provider>
                 </RefreshContext.Provider>
