@@ -331,9 +331,10 @@ func (l *lentProviders) stateOf(ext string) management.MissingProvider {
 }
 
 func (l *lentProviders) installNow(consents []management.ProviderConsent, look bool) error {
+	reporter := l.c.node.MissingReporter()
 	l.mu.Lock()
 	for _, c := range consents {
-		if f := l.failed[c.ID]; f.gate == nil || f.gate.SHA256 == "" || f.gate.SHA256 != c.SHA256 {
+		if f := l.failed[c.ID]; l.reporter != reporter || f.gate == nil || f.gate.SHA256 == "" || f.gate.SHA256 != c.SHA256 {
 			l.mu.Unlock()
 			return fmt.Errorf("%w: %s is not what this device last showed: read it again before you allow it", packages.ErrConflict, c.ID)
 		}

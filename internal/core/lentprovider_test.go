@@ -282,8 +282,18 @@ func (d delayedCancellation) RoundTrip(req *http.Request) (*http.Response, error
 }
 
 func TestSwitchDropsProvidersEvenWhenAnOldInstallFinishesLate(t *testing.T) {
+	switchDuringProviderInstall(t, "https://example.invalid/private/index.json", false)
+}
+
+func TestSwitchRejectsAProviderConfirmationFromThePreviousHome(t *testing.T) {
+	reg := newVersionedRegistry(t)
+	reg.publish("1.0.0")
+	switchDuringProviderInstall(t, reg.path, true)
+}
+
+func switchDuringProviderInstall(t *testing.T, private string, review bool) {
+	t.Helper()
 	const busy = "acme/busy"
-	const private = "https://example.invalid/private/index.json"
 	h, downloads, _ := startSlowLentDevice(t, busy)
 	transport := h.c.registryClient.Transport
 	from := packages.Source{Kind: packages.SourceURL, ID: lentPackage, URL: private}
@@ -302,6 +312,16 @@ func TestSwitchDropsProvidersEvenWhenAnOldInstallFinishesLate(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitUntil(t, "old report names its registry", func() bool { return strings.Contains(h.lacks(t).Why, private) })
+	var consent management.InstallProvidersRequest
+	if review {
+		h.expect(t, http.MethodPost, "/link/providers", nil, http.StatusAccepted)
+		waitUntil(t, "old provider ready to confirm", func() bool { return h.lacks(t).Gate != nil })
+		offer := h.lacks(t)
+		if offer.Gate.SHA256 == "" {
+			t.Fatal("old provider offered without a digest")
+		}
+		consent.Allow = []management.ProviderConsent{{ID: offer.ID, SHA256: offer.Gate.SHA256}}
+	}
 	if _, err := h.c.creds.PutLeased(atticID, cred.Record{ID: "busy", Extension: busy, Credential: token}); err != nil {
 		t.Fatal(err)
 	}
@@ -319,6 +339,9 @@ func TestSwitchDropsProvidersEvenWhenAnOldInstallFinishesLate(t *testing.T) {
 	}
 	waitUntil(t, "old download cancelled", func() bool { return downloads.seen(&downloads.cancelled, busy) })
 	waitFor(t, "online at the new home", func() bool { return linkOf(t, h.c).Connection == management.ConnectionOnline })
+	if review {
+		h.expect(t, http.MethodPost, "/link/providers", consent, http.StatusConflict)
+	}
 	raw, err := json.Marshal(lentAccount{ID: "again", Extension: lentPackage, Credential: token})
 	if err != nil {
 		t.Fatal(err)
