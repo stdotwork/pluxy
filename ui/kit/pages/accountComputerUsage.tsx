@@ -79,9 +79,11 @@ export function AccountComputerUsage({
                   {state && <span class="dpane-quiet">{state}</span>}
                 </span>
                 <span class="account-usage-volume">
-                  <span>{t("requests", { count: requests, n: requests.toLocaleString() })}</span>
+                  <span class="account-usage-count">
+                    {t("requests", { count: requests, n: requests.toLocaleString() })}
+                  </span>
                   {tokens !== undefined && (
-                    <span class="dpane-quiet" title={tokens.toLocaleString()}>
+                    <span class="dpane-quiet account-usage-count" title={tokens.toLocaleString()}>
                       {t("tokens", { count: tokens, n: shortCount(tokens) })}
                     </span>
                   )}

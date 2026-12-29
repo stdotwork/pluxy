@@ -4,7 +4,7 @@ import { Button } from "../base";
 import { Icon } from "../icons";
 import { timeTaken } from "../parts";
 import { exactMoney, money } from "../parts/cost";
-import { keepPlace } from "../scroll";
+import { keepPlace, scrollParent } from "../scroll";
 import { strings } from "../strings";
 import { TableFrame, useKit } from "../ui";
 import { type Picked, requestsHref, shortCount } from "./activity";
@@ -202,6 +202,8 @@ interface Origin {
   id: string;
   failures: boolean;
   top: number;
+  tableTop: number;
+  left: number;
 }
 
 const kept = viewCache<{ origin?: Origin }>(() => ({}));
@@ -213,26 +215,42 @@ function useBreakdown(by: Picked, groups: UsageGroup[], here?: string) {
   const [visit] = useState(() => {
     const mark = globalThis.history?.state?.usage;
     if (mark?.by !== by || typeof mark.view !== "string") return;
-    return { origin: kept(host, mark.view).origin, all: mark.all === true };
+    return { view: mark.view, origin: kept(host, mark.view).origin, all: mark.all === true };
   });
   const origin = visit?.origin;
   const index = () => groups.findIndex((g) => g.name === origin?.id);
   const [all, setAll] = useState(() => visit?.all === true || index() >= TOP);
   const waiting = origin?.id === "" && !here;
   useLayoutEffect(() => {
-    if (!origin || waiting || !body.current) return;
-    const row = body.current.rows[index()];
-    const link = row?.querySelector<HTMLElement>(origin.failures ? ".usage-failures" : ".usage-open");
-    return keepPlace(link ?? undefined, origin.top, body.current.closest(".usage"), () => {
-      if (!history.state?.usage) return;
-      const { usage: _, ...rest } = history.state;
-      history.replaceState(rest, "");
+    if (!visit || history.state?.usage?.view !== visit.view || !body.current) return;
+    const row = origin && !waiting ? body.current.rows[index()] : undefined;
+    const link = row?.querySelector<HTMLElement>(origin?.failures ? ".usage-failures" : ".usage-open");
+    const frame = body.current.closest<HTMLElement>(".table-wrap");
+    if (!frame) return;
+    return keepPlace({
+      row: link ?? undefined,
+      page: frame.closest(".usage"),
+      restore: (at) => {
+        if (!origin) return;
+        const y = () => at.getBoundingClientRect().top;
+        frame.scrollLeft = origin.left;
+        frame.scrollTop += y() - frame.getBoundingClientRect().top - origin.tableTop;
+        scrollParent(frame)?.scrollBy(0, y() - origin.top);
+        at.scrollIntoView({ block: "nearest", inline: "nearest" });
+      },
+      forget: () => {
+        if (history.state?.usage?.view !== visit.view) return;
+        const { usage: _, ...rest } = history.state;
+        history.replaceState(rest, "");
+      },
     });
   }, [waiting]);
   useLayoutEffect(() => {
     if (!expanding.current) return;
     expanding.current = false;
-    body.current?.querySelector<HTMLElement>(`tr:nth-child(n + ${TOP + 1}) :is(button,a)`)?.focus();
+    const first = body.current?.querySelector<HTMLElement>(`tr:nth-child(n + ${TOP + 1}) :is(button,a)`);
+    first?.focus({ preventScroll: true });
+    first?.scrollIntoView({ block: "center", inline: "nearest" });
   }, [all]);
   const toggle = () => {
     expanding.current = !all;
@@ -241,8 +259,17 @@ function useBreakdown(by: Picked, groups: UsageGroup[], here?: string) {
   const leave = (e: MouseEvent, id: string, failures: boolean) => {
     if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.defaultPrevented) return;
     if (!(e.currentTarget instanceof HTMLAnchorElement)) return;
+    const frame = e.currentTarget.closest<HTMLElement>(".table-wrap");
+    if (!frame) return;
     const view = newView();
-    kept(host, view).origin = { id, failures, top: e.currentTarget.getBoundingClientRect().top };
+    const top = e.currentTarget.getBoundingClientRect().top;
+    kept(host, view).origin = {
+      id,
+      failures,
+      top,
+      tableTop: top - frame.getBoundingClientRect().top,
+      left: frame.scrollLeft,
+    };
     history.replaceState({ ...history.state, usage: { by, view, all } }, "");
   };
   return { body, all, toggle, leave };

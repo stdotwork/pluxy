@@ -1,4 +1,4 @@
-import { keepPlace } from "../scroll";
+import { isInView, keepPlace, scrollParent } from "../scroll";
 
 export interface LeftAt {
   provider: string;
@@ -31,8 +31,17 @@ const rowFor = (list: HTMLElement, provider: string): HTMLElement | undefined =>
     (at) => at.dataset.provider === provider,
   );
 
+function scrollToPlace(row: HTMLElement, top: number): void {
+  scrollParent(row)?.scrollBy(0, row.getBoundingClientRect().top - top);
+  if (!isInView(row)) row.scrollIntoView({ block: "nearest" });
+}
+
 export function keepHomePlace(list: HTMLElement): () => void {
   const left = leftAt(history.state);
-  const row = left && rowFor(list, left.provider);
-  return keepPlace(row, left?.top ?? 0, list.closest(".home"), forgetPlace);
+  return keepPlace({
+    row: left && rowFor(list, left.provider),
+    page: list.closest(".home"),
+    restore: (row) => scrollToPlace(row, left?.top ?? 0),
+    forget: forgetPlace,
+  });
 }

@@ -646,8 +646,11 @@
 
   .account-usage-volume {
     color: var(--px-color-text);
-    font-variant-numeric: tabular-nums;
     text-align: end;
+  }
+
+  .account-usage-count {
+    font-variant-numeric: tabular-nums;
   }
 
   .account-week-summary strong {
