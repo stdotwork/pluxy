@@ -35,22 +35,27 @@ function holdPlace({ row, page, restore }: Place): () => void {
   return () => resized.disconnect();
 }
 
-export function keepPlace(place: Place): () => void {
-  const release = holdPlace(place);
+export function forgetOnInteraction(forget: () => void, release?: () => void): () => void {
   const listening = new AbortController();
   const on = { capture: true, passive: true, signal: listening.signal };
-  for (const moved of ["wheel", "pointerdown", "keydown", "focusin"])
-    document.addEventListener(moved, release, on);
-  document.addEventListener("click", place.forget, on);
+  if (release) {
+    for (const moved of ["wheel", "pointerdown", "keydown", "focusin"])
+      document.addEventListener(moved, release, on);
+  }
+  document.addEventListener("click", forget, on);
   document.addEventListener(
     "keydown",
     (e) => {
-      if (!e.altKey && !e.metaKey && !e.ctrlKey) place.forget();
+      if (!e.altKey && !e.metaKey && !e.ctrlKey) forget();
     },
     on,
   );
   return () => {
     listening.abort();
-    release();
+    release?.();
   };
+}
+
+export function keepPlace(place: Place): () => void {
+  return forgetOnInteraction(place.forget, holdPlace(place));
 }

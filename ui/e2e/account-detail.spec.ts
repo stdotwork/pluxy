@@ -432,6 +432,11 @@ test.describe("Account usage in India", () => {
     await expect(page.getByRole("button", { name: /Computer is Retired/ })).toBeVisible();
     await page.goBack();
     await expect(usage.getByRole("link", { name: /Retired/ })).toBeFocused();
+    await accountPanel(page).getByRole("link", { name: "See its usage" }).press("Enter");
+    await expect(total).toHaveText("8");
+    await page.goBack();
+    await expect(links).toHaveCount(5);
+    await expect(usage.getByRole("link", { name: /Retired/ })).not.toBeFocused();
     await accountPanel(page).getByRole("link", { name: "All settings" }).click();
     await expect(links.first()).toHaveAccessibleName(/Studio.*3 requests/);
     await expect(links).toHaveCount(4);

@@ -4,6 +4,7 @@ import { DEVICES_CHANGED, LINK_CHANGED } from "../api/devices";
 import { Button } from "../base";
 import { Icon } from "../icons";
 import { usePrivacy } from "../privacy";
+import { forgetOnInteraction } from "../scroll";
 import { strings } from "../strings";
 import { useCoreEvents, useKit, useLoad } from "../ui";
 import { sharingFor, sharingNote } from "./accountSharing";
@@ -120,6 +121,13 @@ export function useComputerList(kind: "linked" | "used", ids: string[]) {
     const accountComputers = { ...state?.accountComputers, kind, id, [kind]: expanded };
     history.replaceState({ ...state, accountComputers }, "");
   };
+  useLayoutEffect(() => {
+    if (saved?.kind !== kind || saved.id === undefined) return;
+    return forgetOnInteraction(() => {
+      const current = history.state?.accountComputers;
+      if (current?.kind === kind && current.id === saved.id) remember(all);
+    });
+  }, [kind, all, saved?.id]);
   const expand = () => {
     remember(true);
     focus.current = ids[PREVIEW];
