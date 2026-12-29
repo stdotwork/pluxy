@@ -11,7 +11,7 @@ import { Detail, List, MasterDetail, Notice, PageHead, Time, useKit, useLoad } f
 import { CopyButton } from "./copyButton";
 import { bodiesOf, failedRequest, fileSize, TRACE_EXAMPLE, TRACE_SHAPE } from "./logs.helpers";
 import { t } from "./logsStrings";
-import { cameFromRequest, lastMissingLog } from "./requestsVisit";
+import { lastMissingLog } from "./requestsVisit";
 import { pageTitle } from "./titles";
 
 const e = strings("logs.failedEmpty", {
@@ -29,6 +29,7 @@ export interface OpenTrace {
 
 interface View {
   title: string;
+  fromRequest: boolean;
   trace?: string;
   state: "loading" | "ready" | "missing" | "tooBig" | "failed";
   content?: LogContent;
@@ -70,11 +71,11 @@ export function FailedRequests(props: { save: (name: string, content: string) =>
     };
   }, []);
 
-  const show = async (target: string | ErrorLogFile) => {
+  const show = async (target: string | ErrorLogFile, fromRequest = false) => {
     const ask = ++asked.current;
     const title = typeof target === "string" ? target : target.name;
     const trace = typeof target === "string" ? target : failedRequest(target.name).trace;
-    const start: View = { title: trace ?? title, trace, state: "loading" };
+    const start: View = { title: trace ?? title, trace, fromRequest, state: "loading" };
     setRefused(false);
     setView(start);
     const r = typeof target === "string" ? await api.requestLog(target) : await api.errorLog(target.name);
@@ -91,25 +92,24 @@ export function FailedRequests(props: { save: (name: string, content: string) =>
       error: failure,
     });
   };
-  const openTrace = (raw: string) => {
+  const openTrace = (raw: string, fromRequest = false) => {
     const trace = raw.trim();
     if (!TRACE_SHAPE.test(trace)) {
       asked.current++;
       setView(undefined);
       return setRefused(true);
     }
-    return show(trace);
+    return show(trace, fromRequest);
   };
   useEffect(() => {
     if (!props.open) return;
     setField(props.open.trace);
-    void openTrace(props.open.trace);
+    void openTrace(props.open.trace, history.state?.requestLog === traceLogAddress(props.open.trace));
   }, [props.open?.n]);
 
   const close = () => {
     asked.current++;
-    if (view?.trace && location.hash === traceLogAddress(view.trace) && cameFromRequest(location.hash))
-      return history.back();
+    if (view?.fromRequest) return history.back();
     setView(undefined);
   };
   const selected = view?.trace
@@ -230,9 +230,15 @@ export function FailedRequests(props: { save: (name: string, content: string) =>
                   </Notice>
                   {view.trace && (
                     <div class="actions">
-                      <LinkButton size="small" href={requestHref(view.trace)}>
-                        {t("findRequest")}
-                      </LinkButton>
+                      {view.fromRequest ? (
+                        <Button size="small" icon="arrowLeft" onClick={close}>
+                          {t("backRequest")}
+                        </Button>
+                      ) : (
+                        <LinkButton size="small" href={requestHref(view.trace)}>
+                          {t("findRequest")}
+                        </LinkButton>
+                      )}
                       <CopyButton value={view.trace} label={t("copyTrace")} />
                     </div>
                   )}

@@ -227,9 +227,12 @@ an individual request first. The accounts available when it ran may have changed
 
 Open **Requests** → **All requests** and paste the full trace ID into **Search requests**.
 Choose **Find in all requests** or press **Enter** to search the history this computer keeps,
-even outside your filters. The newest match opens. If several requests share the ID, close the
-details to see the list. **Back to search** restores your filters. Other searches cover only
-the requests already loaded. Choose **Show older** to search more of them.
+even outside your filters. The newest match opens. If several turns share the ID, close the
+details to see the list. Choose **Refresh** to check for newer turns. **Back to search**
+restores your filters. Other searches cover only the requests already loaded. Choose
+**Show older** to search more of them.
+
+<img alt="A trace ID has no matches in the loaded requests. Find in all requests searches the saved history." src="../assets/screens/find-trace.webp" width="390">
 
 For a [linked computer](devices.md#usage), copy the ID from your home and search on the computer
 that handled the request. Its logs stay there. On older versions without **Find in all requests**,
@@ -239,8 +242,9 @@ The request details show what happened even if there’s no log file. By default
 for the 10 most recent failures at an account. Successful requests and requests refused
 before pluxy tried an account, such as an unknown model, normally have no file.
 
-Choose **Check for a log** to look for a file. You can also paste the trace ID in **Request logs**
-and choose **Open**, or run `pluxy log request <trace>`. If you see **No log found**, choose
+Choose **Check for a log** to look for a file. If the file is missing, **Back to request**
+returns to the same turn. You can also paste the trace ID in **Request logs** and choose
+**Open**, or run `pluxy log request <trace>`. If a manual lookup finds no file, choose
 **Find request** to open the request history.
 
 To save logs for future requests, turn on **Log every request** before sending them.

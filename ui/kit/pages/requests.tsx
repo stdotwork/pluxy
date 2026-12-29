@@ -261,10 +261,14 @@ function RequestHistory() {
   const devices = useLoad("devices", api.devices);
   const [delivered, setDelivered] = useState(false);
   const [syncingDelivery, setSyncingDelivery] = useState(false);
-  const followingDevices = useCoreEvents([DEVICES_CHANGED], (signal) => {
-    if (deviceUsageArrived(signal)) setDelivered(true);
-    else devices.reload();
-  });
+  const followingDevices = useCoreEvents(
+    [DEVICES_CHANGED],
+    (signal) => {
+      if (deviceUsageArrived(signal)) setDelivered(true);
+      else devices.reload();
+    },
+    !lookup,
+  );
   usePoll(
     devices.reload,
     DEVICE_POLL_MS,
@@ -455,7 +459,7 @@ function RequestHistory() {
       let first = lookup ? await read(0, SHOW) : undefined;
       if (mine !== run.current) return;
       let newerTurns: Rows | undefined;
-      if (wanted?.seq && first?.body?.more && first.body.next > wanted.seq) {
+      if (wanted?.seq && !opened && first?.body?.more && first.body.next > wanted.seq) {
         newerTurns = { rows: first.body.events, more: true };
         first = await read(wanted.seq + 1, SHOW);
       }
@@ -526,7 +530,7 @@ function RequestHistory() {
         ? nearbyPage(newest, newerTurns)
         : !again
           ? newest
-          : nearby
+          : nearby || lookup
             ? nearbyPage(again, newest)
             : withOlder(newest, again);
       if (lookup && wanted) answered = { want, seq: combined.rows.find((e) => isWanted(e, wanted))?.seq };
@@ -629,26 +633,34 @@ function RequestHistory() {
     if (here && pendingLocal.current.length) addFinished(pendingLocal.current);
     pendingLocal.current = [];
   }, [here, filters.device]);
-  const following = useCoreEvents(["request.finished"], (signal) => {
-    if (lookup) return;
-    if (signal.kind === "resync") {
-      if (arrived.current || !shown) return void next();
-      return void sync();
-    }
-    const event = finishedEvent(signal.event);
-    if (!event) return;
-    if (!event.device && !here && filters.device && !linked.has(filters.device)) {
-      if (matchesFilters(event, { ...coreFilter(), device: "", error_code: "" }))
-        pendingLocal.current = recentEvents(pendingLocal.current, [event]);
-      return;
-    }
-    addFinished([event]);
-  });
+  const following = useCoreEvents(
+    ["request.finished"],
+    (signal) => {
+      if (lookup) return;
+      if (signal.kind === "resync") {
+        if (arrived.current || !shown) return void next();
+        return void sync();
+      }
+      const event = finishedEvent(signal.event);
+      if (!event) return;
+      if (!event.device && !here && filters.device && !linked.has(filters.device)) {
+        if (matchesFilters(event, { ...coreFilter(), device: "", error_code: "" }))
+          pendingLocal.current = recentEvents(pendingLocal.current, [event]);
+        return;
+      }
+      addFinished([event]);
+    },
+    !lookup,
+  );
   usePoll(sync, FOLLOW_POLL_MS, !following);
-  useCoreEvents(["config.changed"], () => {
-    settings.reload();
-    keys.reload();
-  });
+  useCoreEvents(
+    ["config.changed"],
+    () => {
+      settings.reload();
+      keys.reload();
+    },
+    !lookup,
+  );
 
   const listHides = () =>
     (root.current?.querySelector<HTMLElement>(".req-split")?.clientWidth ?? Number.POSITIVE_INFINITY) <=
@@ -719,6 +731,7 @@ function RequestHistory() {
   };
 
   const noteLogOpened = (e: MouseEvent) => {
+    if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
     const link = e.target instanceof Element ? e.target.closest("a") : null;
     const href = link?.getAttribute("href") ?? "";
     memory.leftBy = link && href.startsWith(TRACE_LOG_ADDRESS) ? { href, trace: isTrace(link) } : undefined;

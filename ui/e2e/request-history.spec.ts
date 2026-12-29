@@ -390,3 +390,82 @@ for (const shape of SHAPES) {
     expect(hash(page)).toBe(backTo);
   });
 }
+
+const sharedTrace = "20261201100000-0123456789abcdef";
+
+async function serveTurns(page: Page, count: number) {
+  const turns = Array.from({ length: count }, (_, i) => turn(count - i, `turn-${count - i}`, sharedTrace));
+  const reads: number[] = [];
+  await page.route("**/v0/management/usage/events?*", (route) => {
+    const params = new URL(route.request().url()).searchParams;
+    if (params.get("trace") !== sharedTrace) return route.fallback();
+    const before = Number(params.get("before"));
+    reads.push(before);
+    const matching = turns.filter((event) => !before || event.seq < before);
+    const events = matching.slice(0, Number(params.get("limit")));
+    return route.fulfill({
+      json: {
+        enabled: true,
+        trace: sharedTrace,
+        events,
+        next: events.at(-1)?.seq ?? before,
+        more: matching.length > events.length,
+        lost: false,
+      },
+    });
+  });
+  return reads;
+}
+
+test("a missing log returns to the chosen turn of a shared trace without repeating the lookup", async ({
+  page,
+}) => {
+  const live = page.locator('[data-part="refresh-state"][data-state="live"]');
+  const reads = await serveTurns(page, 2);
+  await openRequests(page, "?failed=1");
+  await expect(live).toBeVisible();
+  const field = page.getByLabel("Search requests");
+  await field.fill(sharedTrace);
+  await field.press("Enter");
+  await expect(detail(page)).toContainText("turn-2");
+  await expect(page.locator('[data-part="refreshed-at"]')).toHaveAttribute(
+    "title",
+    /Refresh to read it again/,
+  );
+  const older = page.locator('[data-seq="1"] .req-open');
+  await older.click();
+  await expect(detail(page)).toContainText("turn-1");
+  const original = page.url();
+  await detail(page).getByRole("link", { name: "Check for a log" }).click();
+  const log = page.url();
+  await page.getByRole("button", { name: "Back to request", exact: true }).click({ timeout: 5000 });
+  await expect(page).toHaveURL(original);
+  await expect(detail(page)).toContainText("turn-1");
+  await expect(detail(page)).toContainText("No log found on this computer.");
+  await expect(older).toBeFocused();
+  expect(reads).toEqual([0]);
+  await page.getByRole("button", { name: "Back to search" }).click();
+  await expect(field).toBeFocused();
+  await expect(field).toHaveValue(sharedTrace);
+  await expect(failedOnly(page)).toBeChecked();
+  await expect(live).toBeVisible();
+  await page.goto(log);
+  await expect(page.getByRole("link", { name: "Find request" })).toHaveAttribute(
+    "href",
+    `#/requests?trace=${sharedTrace}`,
+  );
+});
+
+test("refresh keeps the way to load missing turns after reopening an older turn", async ({ page }) => {
+  const reads = await serveTurns(page, 125);
+  await openRequests(page, `?trace=${sharedTrace}&turn=10`);
+  const gap = page.getByRole("button", { name: "Show missing requests" });
+  await expect(gap).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(detail(page)).toHaveCount(0);
+  await page.getByRole("button", { name: "Refresh", exact: true }).click();
+  await expect(page.getByText("Page refreshed", { exact: true })).toHaveCount(1);
+  await gap.click({ timeout: 5000 });
+  await expect(rowButtons(page)).toHaveCount(125);
+  expect(reads).toEqual([0, 11, 0, 26]);
+});

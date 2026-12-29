@@ -105,10 +105,12 @@ export function keptView(host: Host, view: string): KeptView {
 
 export const lastMissingLog = new WeakMap<Host, string>();
 
-let logOpened: string | undefined;
-
-export const leaveForLog = (href: string) => {
-  logOpened = href;
-};
-
-export const cameFromRequest = (href: string): boolean => logOpened === href;
+export function leaveForLog(href: string) {
+  window.addEventListener(
+    "hashchange",
+    () => {
+      if (location.hash === href) history.replaceState({ ...history.state, requestLog: href }, "");
+    },
+    { once: true },
+  );
+}
