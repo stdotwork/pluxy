@@ -1,11 +1,12 @@
-import { useState } from "preact/hooks";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { UsageGroup, UsageSummary } from "../api";
 import { Button } from "../base";
 import { Icon } from "../icons";
 import { timeTaken } from "../parts";
 import { exactMoney, money } from "../parts/cost";
+import { keepPlace } from "../scroll";
 import { strings } from "../strings";
-import { TableFrame } from "../ui";
+import { TableFrame, useKit } from "../ui";
 import { type Picked, requestsHref, shortCount } from "./activity";
 import {
   changeWord,
@@ -19,6 +20,7 @@ import {
 } from "./usageNames";
 import type { UsageRead } from "./usageRead";
 import { amountOf, groupsOf, type Measure, spanFilters } from "./usageView";
+import { newView, viewCache } from "./visits";
 
 const t = strings("usage.breakdown", {
   title: "All of them",
@@ -147,11 +149,13 @@ function Failures({
   group,
   name,
   href,
+  onClick,
   rates,
 }: {
   group: UsageGroup;
   name: string;
   href?: string;
+  onClick: (event: MouseEvent) => void;
   rates: boolean;
 }) {
   const { failure_count: failed, total_requests: total } = group;
@@ -171,7 +175,7 @@ function Failures({
       : count,
   });
   return (
-    <a class="usage-failures" href={href} aria-label={label} title={label}>
+    <a class="usage-failures" href={href} onClick={onClick} aria-label={label} title={label}>
       <span>{count}</span>
       {percent && (
         <span class="usage-rate" style={{ "--rate": `${(failed / total) * 100}%` }}>
@@ -194,6 +198,56 @@ function InPlan({ group }: { group: UsageGroup }) {
   return <span title={t("covered", { amount: exactMoney(covered) })}>{money(covered)}</span>;
 }
 
+interface Origin {
+  id: string;
+  failures: boolean;
+  top: number;
+}
+
+const kept = viewCache<{ origin?: Origin }>(() => ({}));
+
+function useBreakdown(by: Picked, groups: UsageGroup[], here?: string) {
+  const { host } = useKit();
+  const body = useRef<HTMLTableSectionElement>(null);
+  const expanding = useRef(false);
+  const [visit] = useState(() => {
+    const mark = globalThis.history?.state?.usage;
+    if (mark?.by !== by || typeof mark.view !== "string") return;
+    return { origin: kept(host, mark.view).origin, all: mark.all === true };
+  });
+  const origin = visit?.origin;
+  const index = () => groups.findIndex((g) => g.name === origin?.id);
+  const [all, setAll] = useState(() => visit?.all === true || index() >= TOP);
+  const waiting = origin?.id === "" && !here;
+  useLayoutEffect(() => {
+    if (!origin || waiting || !body.current) return;
+    const row = body.current.rows[index()];
+    const link = row?.querySelector<HTMLElement>(origin.failures ? ".usage-failures" : ".usage-open");
+    return keepPlace(link ?? undefined, origin.top, body.current.closest(".usage"), () => {
+      if (!history.state?.usage) return;
+      const { usage: _, ...rest } = history.state;
+      history.replaceState(rest, "");
+    });
+  }, [waiting]);
+  useLayoutEffect(() => {
+    if (!expanding.current) return;
+    expanding.current = false;
+    body.current?.querySelector<HTMLElement>(`tr:nth-child(n + ${TOP + 1}) :is(button,a)`)?.focus();
+  }, [all]);
+  const toggle = () => {
+    expanding.current = !all;
+    setAll(!all);
+  };
+  const leave = (e: MouseEvent, id: string, failures: boolean) => {
+    if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.defaultPrevented) return;
+    if (!(e.currentTarget instanceof HTMLAnchorElement)) return;
+    const view = newView();
+    kept(host, view).origin = { id, failures, top: e.currentTarget.getBoundingClientRect().top };
+    history.replaceState({ ...history.state, usage: { by, view, all } }, "");
+  };
+  return { body, all, toggle, leave };
+}
+
 export function UsageBreakdown(props: {
   here?: string;
   read: UsageRead;
@@ -205,12 +259,12 @@ export function UsageBreakdown(props: {
 }) {
   const { read, measure, nameOf, compared } = props;
   const { by, picks } = read.view;
-  const [all, setAll] = useState(false);
   const u = read.now;
   const groups = groupsOf(u, by).filter((g) => g.total_requests > 0);
   const rest = by === "model" ? undefined : remainderOf(u, groups);
   if (rest) groups.push(rest);
   groups.sort((a, b) => amountOf(b, measure) - amountOf(a, measure) || b.total_requests - a.total_requests);
+  const { body, all, toggle, leave } = useBreakdown(by, groups, props.here);
   const rows = all ? groups : groups.slice(0, TOP);
   const idOf = (g: UsageGroup) => g.name || (by === "device" ? props.here : undefined);
   const rates =
@@ -262,7 +316,7 @@ export function UsageBreakdown(props: {
                 </th>
               </tr>
             </thead>
-            <tbody>
+            <tbody ref={body}>
               {rows.map((g) => {
                 const name = g.name ? nameOf(by, g.name, g.label) : restName(by);
                 const value = amountOf(g, measure);
@@ -298,6 +352,7 @@ export function UsageBreakdown(props: {
                         {id && measure !== "failed" && (
                           <a
                             class="usage-open"
+                            onClick={(e) => leave(e, g.name, false)}
                             href={requestsHref(row)}
                             aria-label={t("open", { name })}
                             title={t("open", { name })}
@@ -332,6 +387,7 @@ export function UsageBreakdown(props: {
                       <Failures
                         group={g}
                         name={name}
+                        onClick={(e) => leave(e, g.name, true)}
                         rates={rates}
                         href={id && requestsHref({ ...row, failed: true })}
                       />
@@ -360,7 +416,7 @@ export function UsageBreakdown(props: {
         </TableFrame>
       </div>
       {groups.length > TOP && (
-        <Button variant="ghost" onClick={() => setAll(!all)}>
+        <Button variant="ghost" onClick={toggle}>
           {all ? t("showTop") : t("showAll", { count: groups.length })}
         </Button>
       )}
