@@ -93,7 +93,7 @@ type Home struct {
 	conns          map[string]*homeConn
 	statuses       map[string]management.DeviceStatus
 	running        map[string][]management.ComputerRequest
-	missing        map[string][]management.MissingProvider
+	missing        map[string]providerReport
 	storing        map[string]*sync.Mutex
 	usageStored    map[string]uint64
 	lent           []json.RawMessage
@@ -110,7 +110,7 @@ type Home struct {
 }
 
 func NewHome(path string, self Self) *Home {
-	h := &Home{self: self, now: time.Now, devices: openDevices(path), requests: map[string]*request{}, conns: map[string]*homeConn{}, statuses: map[string]management.DeviceStatus{}, running: map[string][]management.ComputerRequest{}, missing: map[string][]management.MissingProvider{}, storing: map[string]*sync.Mutex{}, usageStored: map[string]uint64{},
+	h := &Home{self: self, now: time.Now, devices: openDevices(path), requests: map[string]*request{}, conns: map[string]*homeConn{}, statuses: map[string]management.DeviceStatus{}, running: map[string][]management.ComputerRequest{}, missing: map[string]providerReport{}, storing: map[string]*sync.Mutex{}, usageStored: map[string]uint64{},
 		sharedKeys: sharedCopy[HomeKeys]{equal: HomeKeys.equal}, sharedSettings: sharedCopy[HomeSettings]{equal: HomeSettings.equal}, sharedAddresses: sharedCopy[[]management.HomeAddress]{equal: slices.Equal[[]management.HomeAddress]}}
 	h.ctx, h.stop = context.WithCancel(context.Background())
 	h.checkOwnership(path)
@@ -440,8 +440,9 @@ func (h *Home) view(d storedDevice) management.Device {
 		v.Online, v.Since, v.LastSeen, v.HeldBack = true, &since, &seen, h.heldBack(c, d.LimitedTo, d.ClientKeyIDs)
 	}
 	v.MissingProviders, v.MissingReportedAt = slices.Clone(d.Missing), d.MissingAt
-	if p := h.missing[d.ID]; len(p) > 0 && p[0].State != "" {
-		v.Providers = slices.Clone(p)
+	if report := h.missing[d.ID]; len(report.providers) > 0 && report.providers[0].State != "" {
+		v.Providers = slices.Clone(report.providers)
+		v.MissingReportedAt = &report.at
 	}
 	if s, ok := h.statuses[d.ID]; ok {
 		current := c != nil && c.reported

@@ -6,6 +6,7 @@ import (
 	"log"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/stdotwork/pluxy/management"
 	"github.com/stdotwork/pluxy/sdk/protocol"
@@ -85,6 +86,11 @@ func (n *Node) sendMissing(ctx context.Context, p *peer) {
 	}
 }
 
+type providerReport struct {
+	providers []management.MissingProvider
+	at        time.Time
+}
+
 func (h *Home) takeMissing(c *homeConn, device string, m missingMessage) {
 	providers := m.Providers
 	if providers == nil {
@@ -101,13 +107,15 @@ func (h *Home) takeMissing(c *homeConn, device string, m missingMessage) {
 		return
 	}
 	c.installs = m.Providers != nil
-	changed := !sameMissing(h.missing[device], providers)
-	h.missing[device] = providers
+	changed := !sameMissing(h.missing[device].providers, providers)
+	if changed {
+		h.missing[device] = providerReport{providers: providers, at: h.stamp()}
+	}
 	if !slices.Equal(ids, h.devices.list[i].Missing) && len(ids)+len(h.devices.list[i].Missing) > 0 {
 		devices := slices.Clone(h.devices.list)
 		devices[i].Missing, devices[i].MissingAt = ids, nil
 		if len(ids) > 0 {
-			at := h.stamp()
+			at := h.missing[device].at
 			devices[i].MissingAt = &at
 		}
 		if err := h.putDevices(devices); err != nil {
