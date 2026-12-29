@@ -469,3 +469,16 @@ test("refresh keeps the way to load missing turns after reopening an older turn"
   await expect(rowButtons(page)).toHaveCount(125);
   expect(reads).toEqual([0, 11, 0, 26]);
 });
+
+test("on a phone a refreshed turn is reachable from the open details", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await serveTurns(page, 1);
+  await openPanel(page, core, `/panel/#/requests?trace=${sharedTrace}&turn=1`);
+  await signIn(page, core);
+  await expect(detail(page)).toContainText("turn-1");
+  await serveTurns(page, 2);
+  await page.getByRole("button", { name: "Refresh", exact: true }).click();
+  await expect(page.getByText("Page refreshed", { exact: true })).toHaveCount(1);
+  await detail(page).press("k");
+  await expect(detail(page)).toContainText("turn-2");
+});

@@ -1019,7 +1019,7 @@ function RequestHistory() {
   const searching = search.trim() !== "";
   if ((atTop && !restoring.current) || newest.current?.key !== key)
     newest.current = shown && { key, top: shown.rows[0]?.seq ?? 0 };
-  const held = atTop ? undefined : newest.current;
+  const held = atTop || lookup ? undefined : newest.current;
   const matches = shown ? shown.rows.filter(found) : [];
   const heldTop = held?.top;
   const matching = heldTop === undefined ? matches : matches.filter((e) => e.seq <= heldTop);
