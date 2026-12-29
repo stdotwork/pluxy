@@ -440,6 +440,8 @@ or you unlink the device.
 
 If you replace a sign-in under the same account ID, check its status on each device. Some
 providers don’t identify the sign-in, so a replacement can inherit a local pause.
+If your provider changes the details it uses to identify the account while sharing is off,
+check the pause when sharing resumes. The device may treat it as a new account.
 
 Sign in again, edit or remove a shared account on your home. Account settings travel as your
 home has them, so a `base_url` or proxy only your home can reach does not work on the device.

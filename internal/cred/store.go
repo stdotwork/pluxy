@@ -631,8 +631,14 @@ func (s *Store) keepMoveLocked(r Record) error {
 	return nil
 }
 
-func sameLeaseOwner(a, b Record) bool {
-	return a.Extension == b.Extension && a.idAtHome() == b.idAtHome() && maps.EqualFunc(a.Identity, b.Identity, strings.EqualFold)
+func sameLeaseOwner(current, next Record) bool {
+	if current.Extension != next.Extension || current.idAtHome() != next.idAtHome() {
+		return false
+	}
+	if current.HomeID != "" && len(current.Identity) > 0 && len(next.Identity) > len(current.Identity) {
+		return sameIdentity(current, &protocol.Grant{Identity: next.Identity}) == nil
+	}
+	return maps.EqualFunc(current.Identity, next.Identity, strings.EqualFold)
 }
 
 func leasePauseKey(r Record) string {
