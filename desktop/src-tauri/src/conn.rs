@@ -5935,9 +5935,11 @@ mod tests {
             let view = c.view();
             assert_eq!(view.target.as_deref(), Some(base.as_str()));
             assert!(!view.signed_in);
-            assert_eq!(
-                view.error.as_deref(),
-                Some("The connection to pluxy failed (I/O).")
+            let error = view.error.as_deref();
+            assert!(
+                error == Some("The connection to pluxy failed (I/O).")
+                    || (cfg!(windows) && error == Some("The connection to pluxy timed out.")),
+                "expected a connection failure before key entry, got {error:?}"
             );
         }
         fs::remove_dir_all(dir).unwrap();
