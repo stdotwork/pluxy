@@ -607,6 +607,52 @@
     line-height: 18px;
   }
 
+  .account-computer-usage {
+    display: grid;
+    gap: calc(var(--s) * 1.5);
+    font-size: var(--px-font-size-small);
+  }
+
+  .account-week .account-computer-usage {
+    padding: 0 calc(var(--s) * 4) calc(var(--s) * 3);
+  }
+
+  .account-computer-usage ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .account-computer-usage a {
+    display: grid;
+    align-items: center;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    gap: var(--s) calc(var(--s) * 2);
+    min-height: 44px;
+    padding-block: var(--s);
+  }
+
+  .account-computer-usage .usage-bar {
+    --ch-colour: var(--px-color-chart-heat);
+    grid-column: 1 / -1;
+    height: 4px;
+  }
+
+  .account-usage-name,
+  .account-usage-volume {
+    display: grid;
+    overflow-wrap: anywhere;
+  }
+
+  .account-usage-volume {
+    color: var(--px-color-text);
+    text-align: end;
+  }
+
+  .account-usage-count {
+    font-variant-numeric: tabular-nums;
+  }
+
   .account-week-summary strong {
     color: var(--px-color-text);
     font-weight: var(--px-font-weight-strong);

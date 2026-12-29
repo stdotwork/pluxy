@@ -60,9 +60,9 @@ async function askToLink(core: { base: string }, name: string, coreId: string) {
   return (await r.json()) as { id: string; match: string };
 }
 
-async function linkStudio() {
+async function linkStudio(name = "studio", coreId = "a1".repeat(16)) {
   await core.mgmt("POST", "/devices/linking", {});
-  const asked = await askToLink(core, "studio", "a1".repeat(16));
+  const asked = await askToLink(core, name, coreId);
   const approved = await core.mgmt<{ device: { id: string } }>(
     "POST",
     `/devices/requests/${asked.id}/approve`,
@@ -71,6 +71,30 @@ async function linkStudio() {
   await core.mgmt("DELETE", "/devices/linking");
   return approved.body.device.id;
 }
+
+test("Overview shows the distinguishing ends of similar computer names", async ({ page }) => {
+  const linked = new Map<string, string>();
+  try {
+    for (const suffix of ["01", "02"]) {
+      const name = `melbourne-studio-render-node-${suffix}`;
+      linked.set(name, await linkStudio(name, suffix.repeat(16)));
+    }
+    await openPanel(page, core);
+    await signIn(page, core);
+    for (const width of [1280, 390]) {
+      await page.setViewportSize({ width, height: 800 });
+      for (const [name, id] of linked) {
+        const link = page.getByRole("link", { name: new RegExp(`^${name}`) });
+        await expect(link).toHaveAttribute("href", `#/devices/${id}`);
+        const title = link.getByText(name, { exact: true });
+        await expect(title).toBeVisible();
+        expect(await title.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+      }
+    }
+  } finally {
+    for (const id of linked.values()) await core.mgmt("DELETE", `/devices/${id}`);
+  }
+});
 
 test("the map is worked by keyboard, and the open computer is in the address", async ({ page }) => {
   const id = await linkStudio();
@@ -300,15 +324,41 @@ test("a small home can find a device, switch views and return to the same filter
     await list.check();
     const search = page.getByRole("searchbox", { name: "Find a computer or group" });
     await search.fill("stud");
+    expect(new URL(page.url()).hash).toBe("#/devices?view=list");
     const row = page.locator(".dlist-row");
     await expect(row).toHaveCount(1);
     await expect(row).toContainText("studio");
     await row.press("Enter");
     const details = page.getByLabel("Details: studio");
     await expect(details).toBeVisible();
-    await page.keyboard.press("Escape");
+    await search.fill("studio");
+    await page.getByRole("radio", { name: "Not connected yet 1" }).check();
+    await details.press("Escape");
     await expect(details).toBeHidden();
     await expect(row).toBeFocused();
+    await expect(search).toHaveValue("studio");
+    await page.goForward();
+    await expect(details).toBeVisible();
+    await search.fill("studi");
+    await page.goBack();
+    await expect(search).toHaveValue("studi");
+    const all = page.getByRole("radio", { name: "All 1", exact: true });
+    await all.check();
+    await search.fill("studio");
+    await page.goForward();
+    await expect(details).toBeFocused();
+    await details.press("Escape");
+    await expect(row).toBeFocused();
+    await expect(search).toHaveValue("studio");
+    await expect(all).toBeChecked();
+    await row.press("Enter");
+    await search.fill("none");
+    await expect(details).toBeHidden();
+    await page.goBack();
+    await expect(page.getByRole("heading", { level: 1, name: "Overview" })).toBeVisible();
+    await page.goForward();
+    await expect(search).toHaveValue("none");
+    await search.fill("stud");
     await row.press("Enter");
     await expect(details).toBeVisible();
     await page.getByRole("radio", { name: "Map", exact: true }).check();
@@ -421,6 +471,28 @@ test("a phone follows a computer to its provider and back to filtered history", 
     await expect(details).toBeFocused();
     await page.goBack();
     await expect(page.locator(`[data-node="${id}"]`)).toBeFocused();
+
+    await page.getByRole("radio", { name: "List", exact: true }).check();
+    await page.getByRole("radio", { name: "Computers with failures 1" }).check();
+    const row = page.getByRole("button", { name: /^studio/ });
+    await row.press("Enter");
+    await details.getByRole("link", { name: "See its usage" }).click();
+    await expect(page.getByRole("heading", { level: 1, name: "Usage" })).toBeVisible();
+    const traffic = Promise.withResolvers<void>();
+    await page.route("**/v0/management/devices/traffic", async (route) => {
+      await traffic.promise;
+      await route.fallback();
+    });
+    try {
+      await page.goBack();
+      await expect(details).toBeFocused();
+      await page.goBack();
+      await expect(page.getByRole("radio", { name: /Computers with failures/ })).toBeChecked();
+      await expect(row).toHaveCount(0);
+    } finally {
+      traffic.resolve();
+    }
+    await expect(row).toBeFocused();
   } finally {
     await core.mgmt("DELETE", `/devices/${id}`);
   }
@@ -466,6 +538,9 @@ test("Sharing compares a chosen account, keeps filters and focus on a phone, and
     await openPanel(page, core);
     await signIn(page, core);
     await goTo(page, "Devices");
+    await page.getByRole("radio", { name: "List", exact: true }).check();
+    const online = page.getByRole("radio", { name: /^Online / });
+    await online.check();
     await page.getByRole("radio", { name: "Sharing", exact: true }).check();
     const section = page.getByRole("region", { name: "Account sharing" });
     const picker = section.getByRole("combobox", { name: "Account" });
@@ -481,6 +556,49 @@ test("Sharing compares a chosen account, keeps filters and focus on a phone, and
     await section.getByRole("radio", { name: "To check 1", exact: true }).check();
     const search = section.getByRole("searchbox");
     await search.fill("Workstation");
+    expect(new URL(page.url()).hash).toBe("#/devices?view=sharing");
+    expect(await page.evaluate(() => JSON.stringify([localStorage, sessionStorage]))).not.toMatch(
+      /Workstation|sharing-b/,
+    );
+    const origin = section.getByRole("link", { name: "Open account" });
+    await origin.press("Enter");
+    await expect(page.getByRole("region", { name: "Linked computers" })).toBeVisible();
+    await page.goBack();
+    await expect(picker).toContainText("sharing-b");
+    await expect(search).toHaveValue("Workstation");
+    await expect(section.getByRole("radio", { name: "To check 1", exact: true })).toBeChecked();
+    await expect(origin).toBeFocused();
+    await expect(origin).toBeInViewport();
+    await page.keyboard.press("Tab");
+    await expect(section.getByRole("button", { name: "How sharing is counted" })).toBeFocused();
+    await goTo(page, "Usage");
+    await page.goBack();
+    await expect(search).toBeFocused();
+    await page.getByRole("radio", { name: "List", exact: true }).check();
+    await expect(online).toBeChecked();
+    await expect(page.getByRole("searchbox")).toHaveValue("");
+    await page.getByRole("radio", { name: "Sharing", exact: true }).check();
+    await expect(search).toHaveValue("Workstation");
+    await expect(section.getByRole("radio", { name: "To check 1", exact: true })).toBeChecked();
+    await row.press("Enter");
+    const detail = page.getByRole("complementary", { name: /studio-100/ });
+    await expect(detail).toBeFocused();
+    await goTo(page, "Usage");
+    const accounts = Promise.withResolvers<void>();
+    await page.route("**/v0/management/accounts", async (route) => {
+      await accounts.promise;
+      await route.continue();
+    });
+    try {
+      await page.goBack();
+      await expect(detail).toBeFocused();
+      await page.goBack();
+      await expect(page.getByText("Reading accounts…", { exact: false })).toBeVisible();
+    } finally {
+      accounts.resolve();
+    }
+    await expect(row).toBeFocused();
+    await expect(row).toBeInViewport();
     await row.press("Enter");
     await page.getByRole("button", { name: "Back to sharing" }).click();
     await expect(row).toBeFocused();
@@ -489,6 +607,27 @@ test("Sharing compares a chosen account, keeps filters and focus on a phone, and
     await expect(section.getByRole("radio", { name: "To check 1", exact: true })).toBeChecked();
     expect(new URL(page.url()).hash).toBe("#/devices?view=sharing");
     await page.setViewportSize({ width: 1280, height: 800 });
+    await row.press("Enter");
+    await expect(detail).toBeFocused();
+    await picker.press("Home");
+    await picker.press("Enter");
+    await expect(picker).toContainText("sharing-a");
+    await detail.getByRole("button", { name: "Close details" }).click();
+    await expect(detail).toHaveCount(0);
+    await expect(picker).toContainText("sharing-a");
+    await expect(search).toHaveValue("");
+    await picker.press("End");
+    await picker.press("Enter");
+    await search.fill("Workstation");
+    await section.getByRole("radio", { name: "To check 1", exact: true }).check();
+    await page.goForward();
+    await expect(detail).toBeFocused();
+    await expect(picker).toContainText("sharing-b");
+    await page.goBack();
+    await expect(row).toBeFocused();
+    await expect(picker).toContainText("sharing-b");
+    await expect(search).toHaveValue("Workstation");
+    await expect(section.getByRole("radio", { name: "To check 1", exact: true })).toBeChecked();
     await goTo(page, "General");
     await page.getByRole("switch", { name: "Hide names" }).check();
     await closeSettings(page);
@@ -502,6 +641,10 @@ test("Sharing compares a chosen account, keeps filters and focus on a phone, and
     await expect(section.getByRole("status")).toContainText("The selected account is no longer available.");
     const openAccount = section.getByRole("link", { name: "Open account" });
     await expect(openAccount).toHaveCount(0);
+    await goTo(page, "Usage");
+    await page.goBack();
+    await expect(section.getByRole("status")).toContainText("The selected account is no longer available.");
+    await expect(openAccount).toHaveCount(0);
     await picker.press("End");
     await picker.press("Enter");
     await expect(openAccount).toHaveAttribute("href", "#/accounts/sharing-a");
@@ -509,5 +652,55 @@ test("Sharing compares a chosen account, keeps filters and focus on a phone, and
   } finally {
     await page.unrouteAll({ behavior: "wait" });
     for (const id of ids) await core.mgmt("DELETE", `/accounts/${id}`);
+  }
+});
+
+test("computer searches stay with this core and privacy mode, including on Back", async ({ page }) => {
+  const id = await linkStudio();
+  try {
+    await openPanel(page, core);
+    await signIn(page, core);
+    await page.goto(`${core.base}/panel/#/devices?find=studio`);
+    const search = page.getByRole("searchbox", { name: "Find a computer or group" });
+    await expect(search).toHaveValue("studio");
+    await expect(page).toHaveURL(`${core.base}/panel/#/devices?view=list`);
+    await goTo(page, "Usage");
+    await page.goBack();
+    await expect(search).toHaveValue("studio");
+    await expect(search).toBeFocused();
+    await goTo(page, "Usage");
+    await page.reload();
+    await expect(page.getByRole("heading", { name: "Usage", level: 1 })).toBeVisible();
+    for (const name of ["Hide names", "Show names"]) {
+      await page.keyboard.press("Control+k");
+      await page.getByRole("combobox", { name: "Search pluxy" }).fill(name);
+      await page.getByRole("option", { name, exact: true }).first().click();
+    }
+    await page.goBack();
+    await expect(search).toHaveValue("");
+
+    await search.fill("studio");
+    await goTo(page, "Usage");
+    await page.route("**/v0/management/link", async (route) => {
+      const response = await route.fetch();
+      await route.fulfill({ response, json: { ...(await response.json()), core_id: "e3".repeat(16) } });
+    });
+    await page.goBack();
+    await expect(search).toHaveValue("");
+
+    await search.fill("studio");
+    await goTo(page, "General");
+    await page.getByRole("switch", { name: "Hide names" }).check();
+    await closeSettings(page);
+    await expect(search).toHaveValue("");
+    await page.goto(`${core.base}/panel/#/devices?find=studio`);
+    await expect(page).toHaveURL(`${core.base}/panel/#/devices?view=list`);
+    await expect(search).toHaveValue("");
+    await search.fill("s***o");
+    await expect(page.locator(".dlist-row")).toHaveCount(1);
+    await expect(page.locator(".dlist-row")).toContainText("s***o");
+  } finally {
+    await page.unrouteAll({ behavior: "wait" });
+    await core.mgmt("DELETE", `/devices/${id}`);
   }
 });

@@ -1,9 +1,11 @@
 import type { UsageEvent } from "../api";
 import type { Host } from "../host";
 import { splitHash } from "../nav";
+import { newView, viewCache } from "./visits";
+
+export { KEPT_VIEWS, newView } from "./visits";
 
 const ADDRESS = "requests";
-export const KEPT_VIEWS = 8;
 
 interface Mark {
   view: string;
@@ -62,9 +64,6 @@ function markOf(state: unknown): Mark | undefined {
   };
 }
 
-let made = 0;
-export const newView = (): string => `${performance.timeOrigin}-${++made}`;
-
 const stateOf = ({ view, pushed, nearby, fromSearch }: Mark) => ({
   [ADDRESS]: { view, pushed, nearby, fromSearch },
 });
@@ -88,20 +87,7 @@ export function recordVisit(visit: Visit, how: "push" | "replace"): void {
   else history.replaceState(stateOf(visit), "", address);
 }
 
-const kept = new WeakMap<Host, Map<string, KeptView>>();
-
-export function keptView(host: Host, view: string): KeptView {
-  const views = kept.get(host) ?? new Map<string, KeptView>();
-  kept.set(host, views);
-  const found = views.get(view) ?? {};
-  views.delete(view);
-  views.set(view, found);
-  for (const oldest of views.keys()) {
-    if (views.size <= KEPT_VIEWS) break;
-    views.delete(oldest);
-  }
-  return found;
-}
+export const keptView = viewCache<KeptView>(() => ({}));
 
 export const lastMissingLog = new WeakMap<Host, string>();
 

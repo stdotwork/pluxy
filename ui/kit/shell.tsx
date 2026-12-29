@@ -45,6 +45,7 @@ import {
   showDesktopAlert,
 } from "./notifications";
 import { CopyButton } from "./pages/copyButton";
+import { clearDeviceSearches } from "./pages/deviceSearch";
 import { SettingGroup, SettingsColumn } from "./pages/settingGroup";
 import { SetupReturn } from "./pages/setupReturn";
 import { pageTitle } from "./pages/titles";
@@ -519,6 +520,7 @@ export function Shell(props: {
 }) {
   const { themes, privacy } = props;
   const privacyOn = usePrivacyOn(privacy);
+  useEffect(() => privacy.subscribe(clearDeviceSearches), [privacy]);
   useEffect(() => {
     document.documentElement.dataset.privacy = privacyOn ? "on" : "off";
   }, [privacyOn]);

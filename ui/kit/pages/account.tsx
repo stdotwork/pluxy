@@ -2,11 +2,12 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useMemo, useState } from "preact/hooks";
 import {
   type Account,
+  type Device,
   type LoginMethod,
   leftOut,
   quotaReaders,
   runningExtensions,
-  type UsageGroup,
+  type UsageSummary,
 } from "../api";
 import { Button as BaseButton, PlanPill, SegmentedControl, StateChip } from "../base";
 import { suggestionFits } from "../extensions/applies";
@@ -42,7 +43,9 @@ import { accountIdentities, usePrivacy } from "../privacy";
 import { usePageRefresh } from "../refresh";
 import { rich, strings } from "../strings";
 import { BUSY_SHOWS_AFTER_MS, Button, Facts, Notice, PageHead, useKit, useLoad, usePoll, when } from "../ui";
-import { AccountComputers, LastShared, ManagedOnHome } from "./accountComputers";
+import { AccountComputers, LastShared, ManagedOnHome, useAccountNetwork } from "./accountComputers";
+import { AccountComputerUsage } from "./accountComputerUsage";
+import { usageQuery } from "./accountPanel.helpers";
 import { Callout, kindIcon, kindLine, LimitList, useRun } from "./accountParts";
 import { AccountEdit, AccountSettings } from "./accountSettings";
 import { linesOf, orderWord, sectionsOf, signsInWith } from "./accounts.helpers";
@@ -114,7 +117,8 @@ const t = strings("account", {
   order: "Order",
   added: "Added",
   knownAs: "Known to tools as",
-  week: "This week",
+  week: "Last 7 days",
+  seeUsage: "See its usage",
   weekLine: {
     one: "{total} request · {percent} succeeded",
     other: "{total} requests · {percent} succeeded",
@@ -259,6 +263,7 @@ function AccountView(props: { id: string; part: string }) {
   }
   return (
     <Loaded
+      key={a.source}
       account={a}
       all={list ?? []}
       part={props.part}
@@ -321,6 +326,7 @@ function Loaded(props: {
   const [notice, setNotice] = useState<string>();
   const [renaming, setRenaming] = useState(false);
   const signingIn = props.part === "sign-in" && a.source === "login";
+  const network = useAccountNetwork(a);
   const broken = s.kind === "unreadable";
   const stale = [accounts, status, week, latest].some((r) => r.phase === "failed" && r.data !== undefined);
   const plan = planOf(a, w);
@@ -328,7 +334,7 @@ function Loaded(props: {
   const reader = !!a.extension && quotaReaders(packages.data?.packages ?? []).has(a.extension);
 
   const inUse = useInUse(true, latest.data?.events);
-  const everyone = useLoad("usage", () => api.usage("since=7d"));
+  const everyone = useLoad("usage", () => api.usage(usageQuery()));
   const turns = useTurns(everyone.data?.models, props.all);
   const sections = sectionsOf({
     accounts: siblings,
@@ -365,12 +371,7 @@ function Loaded(props: {
     ) : undefined;
   const weekBody = week.data ? (
     asked > 0 ? (
-      <Week
-        total={asked}
-        succeeded={week.data.success_count}
-        models={week.data.models}
-        ids={accountIdentities(a)}
-      />
+      <Week account={a.id} usage={week.data} devices={network.sharing?.devices} ids={accountIdentities(a)} />
     ) : (
       <p class="account-card account-quiet">{t("noWeek")}</p>
     )
@@ -443,7 +444,7 @@ function Loaded(props: {
             </p>
           </div>
         </header>
-        {a.source === "home" && <ManagedOnHome />}
+        {a.source === "home" && <ManagedOnHome data={network.link} />}
         {act.error && <Notice tone="danger">{p.text(act.error, ids)}</Notice>}
         {notice && <Notice tone="ok">{notice}</Notice>}
         <Callout
@@ -456,7 +457,7 @@ function Loaded(props: {
           onItsPage
           run={fix}
         />
-        {a.source !== "home" && <AccountComputers account={a} />}
+        {a.source !== "home" && <AccountComputers account={a} read={network} />}
         {signingIn && (
           <SignInAgain
             account={a}
@@ -520,6 +521,12 @@ function Loaded(props: {
               <section class="account-section" aria-labelledby="account-week">
                 <div class="account-section-head">
                   <h2 id="account-week">{t("week")}</h2>
+                  {asked > 0 && (
+                    <a class="account-onward" href={`#/usage?account=${encodeURIComponent(a.id)}`}>
+                      {t("seeUsage")}
+                      <Icon name="chevron" size={12} />
+                    </a>
+                  )}
                 </div>
                 {weekBody}
               </section>
@@ -873,20 +880,22 @@ function SectionFailed(props: {
   );
 }
 
-function Week(props: { total: number; succeeded: number; models: UsageGroup[]; ids: readonly string[] }) {
+function Week(props: { account: string; usage: UsageSummary; devices?: Device[]; ids: readonly string[] }) {
+  const { usage } = props;
   const p = usePrivacy();
-  const top = props.models
+  const top = usage.models
     .filter((m) => m.total_requests > 0)
     .sort((x, y) => y.total_requests - x.total_requests)
     .slice(0, WEEK_MODELS);
   return (
     <div class="account-card account-week" data-part="account-week">
       <p class="account-week-summary">
-        {rich(t("weekLine", { count: props.total }), {
-          total: <strong>{props.total.toLocaleString()}</strong>,
-          percent: <strong>{succeededPercent(props.succeeded, props.total)}</strong>,
+        {rich(t("weekLine", { count: usage.total_requests }), {
+          total: <strong>{usage.total_requests.toLocaleString()}</strong>,
+          percent: <strong>{succeededPercent(usage.success_count, usage.total_requests)}</strong>,
         })}
       </p>
+      <AccountComputerUsage account={props.account} usage={usage} devices={props.devices} />
       {top.length > 0 && (
         <ul class="account-week-models">
           {top.map((m) => (

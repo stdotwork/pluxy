@@ -386,10 +386,10 @@ export const COMPUTER_FILTERS = [
 ] as const;
 export type ComputerFilter = (typeof COMPUTER_FILTERS)[number];
 
-export function passes(c: Computer, filter: ComputerFilter, find = ""): boolean {
+export function passes(c: Computer, filter: ComputerFilter, find = "", privacy?: Privacy): boolean {
   const query = find.trim().toLowerCase();
-  if (query && !c.name.toLowerCase().includes(query) && !c.device?.group?.toLowerCase().includes(query))
-    return false;
+  const group = privacy ? privacy.id(c.device?.group) : c.device?.group;
+  if (query && !c.shown.toLowerCase().includes(query) && !group?.toLowerCase().includes(query)) return false;
   switch (filter) {
     case "all":
       return true;
@@ -677,7 +677,6 @@ export function devicesHash(a: Partial<DevicesAddress>): string {
   if (a.view === "sharing") q.set("view", "sharing");
   else {
     if (a.filter && a.filter !== "all") q.set("show", a.filter);
-    if (a.find) q.set("find", a.find);
     if (a.view === "list" && !q.size) q.set("view", "list");
     if (a.view === "map" && q.size) q.set("view", "map");
   }

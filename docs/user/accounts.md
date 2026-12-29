@@ -207,14 +207,20 @@ pluxy account enable <id>
 pluxy account remove <id>
 ```
 
-In the panel, click an account to open it beside the list: what is left of each limit and how it went
-over the last day or week, which tools and models used it in the last 7 days, the models it serves, and
-what is wrong when something is. "All settings" there opens the rest.
+In the panel, choose an account to see its limits, recent requests, tools and models beside
+the list. Choose **All settings** for the full account page.
 
-On your home, **Linked computers** shows which computers are set to receive the account. A computer
-can still have it turned off. Check its last report, or select its name to
-[change what it gets](devices.md#choose-what-a-device-gets). To see actual requests, open **Usage**.
-On a device, select the home named on the account to check the connection.
+On your home, use these two lists to answer different questions.
+
+- **Linked computers** shows which computers are set to receive the account. A computer can
+  still have it turned off. Check its last report or select its name to
+  [change what it gets](devices.md#choose-what-a-device-gets).
+- **Requests by computer** appears when your home has requests from other computers for this
+  account. It ranks computers by the number of requests reported today and over the previous
+  six days. Select a row to [see usage](usage.md#check-usage-by-computer) for just that account
+  and computer. A computer can appear here even after it stops receiving the account.
+
+On a linked computer, select the home named on the account to check the connection.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../assets/screens/accounts-dark.webp">

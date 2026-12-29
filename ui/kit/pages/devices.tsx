@@ -9,6 +9,7 @@ import { Kept } from "../kept";
 import { accountHref, StatePane } from "../parts";
 import { usePrivacy } from "../privacy";
 import { usePageRefresh } from "../refresh";
+import { scrollParent } from "../scroll";
 import { rich, strings } from "../strings";
 import { clockText, parseTime } from "../time";
 import { ConfirmButton, Notice, PageHead, Time, useCoreEvents, useKit, useLoad } from "../ui";
@@ -16,8 +17,6 @@ import { AddComputer, LinkHowTo, WithoutCode } from "./addComputer";
 import {
   type ComputerFilter,
   type DevicesAddress,
-  devicesAddress,
-  devicesHash,
   HERE,
   HOME,
   isOwnRow,
@@ -36,6 +35,7 @@ import { DeviceSharing } from "./deviceSharing";
 import { isHome, type LentRow, linkAddress, linkingNow, sharingRows } from "./devices.helpers";
 import { ComputerList } from "./devicesList";
 import { DevicesMap } from "./devicesMap";
+import { useDevicesVisit } from "./devicesVisit";
 import { DeviceUpdates, UpdatePermission, UpdateScope } from "./deviceUpdates";
 import { GuestAccess } from "./guestAccess";
 import { groupAccounts } from "./home.helpers";
@@ -116,7 +116,9 @@ export function DevicesPage() {
   const p = usePrivacy();
   const { toasts, api } = useKit();
   const state = useDevices();
-  const traffic = useTraffic(state.phase === "ready" ? state.data?.devices.devices : undefined);
+  const { traffic, loading: loadingTraffic } = useTraffic(
+    state.phase === "ready" ? state.data?.devices.devices : undefined,
+  );
   const accounts = useLoad("accounts", api.accounts);
   const stale = state.phase === "failed";
   const previewFailed = stale || accounts.phase === "failed";
@@ -127,7 +129,7 @@ export function DevicesPage() {
   }, [previewFailed, previewLoading]);
   useCoreEvents(["account.changed"], () => accounts.reload());
   const status = useLoad("status", api.status);
-  const [address, setAddress] = useState(() => devicesAddress(location.hash));
+  const { address, go, close, returning } = useDevicesVisit(state.data?.link, p.on);
   const [formAsked] = useState(() => linkFormAsked(location.hash));
   const [removed, setRemoved] = useState<DeviceRemoved>();
   const [notTold, setNotTold] = useState<string>();
@@ -136,7 +138,7 @@ export function DevicesPage() {
   const [flow, setFlow] = useState<"move" | "restore" | "become">();
   const addButton = useRef<HTMLButtonElement>(null);
   const showList = address.view === "list";
-  const [sharingAccount, setSharingAccount] = useState<string>();
+  const restore = useRef(true);
   const canShare = state.data?.link.state === "none" && state.data.devices.devices.length > 0;
   const showSharing = canShare && address.view === "sharing";
   const showMap = !showList && !showSharing;
@@ -146,13 +148,8 @@ export function DevicesPage() {
   const opening = useRun(state.reload);
   useEffect(() => {
     if (/^#\/?settings\/devices/.test(location.hash))
-      history.replaceState(null, "", location.hash.replace(/settings\/devices/, "devices"));
+      history.replaceState(history.state, "", location.hash.replace(/settings\/devices/, "devices"));
     if (formAsked) forgetLinkForm();
-    const read = () => {
-      if (/^#\/?devices([/?]|$)/.test(location.hash)) setAddress(devicesAddress(location.hash));
-    };
-    window.addEventListener("hashchange", read);
-    return () => window.removeEventListener("hashchange", read);
   }, [formAsked]);
 
   const saved = state.data;
@@ -180,19 +177,45 @@ export function DevicesPage() {
   useEffect(() => {
     const last = previousPick.current;
     const pane = map.current?.parentElement?.querySelector<HTMLElement>(":scope > .dpane");
-    previousPick.current = pane ? address.pick : undefined;
+    const waitingForRows =
+      (showSharing && !accounts.data && accounts.loading) ||
+      (showList &&
+        !traffic &&
+        loadingTraffic &&
+        (address.filter === "failed" || address.filter === "running"));
+    if (pane || !waitingForRows) previousPick.current = pane ? address.pick : undefined;
     if (focusList.current && showList) {
       focusList.current = false;
       map.current?.querySelector<HTMLElement>(".dlist-head h2")?.focus();
     }
     const before = was.current;
     was.current = link;
-    if (pane && last !== address.pick && !pane.contains(document.activeElement)) {
+    const fromAccount =
+      showSharing && address.accountTop !== undefined && map.current?.getClientRects().length;
+    if (pane && !fromAccount && last !== address.pick && !pane.contains(document.activeElement)) {
       pane.focus({ preventScroll: true });
       if (!showMap) pane.scrollIntoView?.({ block: "nearest" });
     }
-    if (document.activeElement !== document.body) return;
     const node = (at: string) => map.current?.querySelector<HTMLElement>(at);
+    const active = document.activeElement;
+    if (restore.current && view && !waitingForRows) {
+      restore.current = false;
+      const free = active === document.body || active?.tagName === "H1";
+      if (returning && free && !showMap && (fromAccount || (!last && !address.pick))) {
+        const top = address.accountTop;
+        const target =
+          node(top === undefined ? ".dlist input[type=search]" : ".dshare header a") ??
+          node(".dshare [role=combobox]");
+        if (target) {
+          target.focus({ preventScroll: true });
+          if (top !== undefined) scrollParent(target)?.scrollBy(0, target.getBoundingClientRect().top - top);
+          target.scrollIntoView({ block: "nearest" });
+          if (top !== undefined) go({}, "replace");
+          return;
+        }
+      }
+    }
+    if (active !== document.body || waitingForRows) return;
     if (linked && before !== undefined && before !== link) return node(`[data-node="${HOME}"]`)?.focus();
     if (!showMap && last && !address.pick) {
       const row = node(`[data-computer="${CSS.escape(last)}"]`);
@@ -262,16 +285,9 @@ export function DevicesPage() {
       view.devices.requests.length + (view.devices.codes?.length ?? 0) + (view.devices.linking.open ? 1 : 0) >
         0);
 
-  const go = (next: Partial<DevicesAddress>, how: "push" | "replace") => {
-    const to = { ...address, ...next };
-    setAddress(to);
-    if (how === "push") history.pushState({ devicesFrom: location.hash }, "", devicesHash(to));
-    else history.replaceState(history.state, "", devicesHash(to));
-  };
   const pick = (id: string | undefined) => {
-    if (!id && history.state?.devicesFrom === devicesHash({ ...address, pick: undefined }))
-      return history.back();
-    go({ pick: id }, !id || address.pick ? "replace" : "push");
+    if (!id) return close();
+    go({ pick: id }, address.pick ? "replace" : "push");
   };
   const show = (filter: ComputerFilter) => {
     const matches = network?.computers.filter((c) => passes(c, filter));
@@ -279,10 +295,11 @@ export function DevicesPage() {
     focusList.current = true;
     go({ view: "list", pick: undefined, filter, find: "" }, address.pick ? "replace" : "push");
   };
-  const switchView = (view: DevicesAddress["view"]) =>
+  const switchView = (view: DevicesAddress["view"], sharing = address.sharing) =>
     go(
       {
         view,
+        sharing,
         pick:
           pickedProvider(address.pick) || (view === "sharing" && address.pick === HERE)
             ? undefined
@@ -430,15 +447,15 @@ export function DevicesPage() {
                     <DeviceUpdates computers={network.computers} reload={state.reload} pick={pick} />
                   )}
                   {showSharing ? (
-                    <Kept by={[view, stale, previewFailed, accounts.data, p, address, sharingAccount]}>
+                    <Kept by={[view, stale, previewFailed, accounts.data, p, address]}>
                       {() => (
                         <DeviceSharing
                           accounts={accounts.data?.accounts}
                           devices={view.devices}
                           computers={network.computers}
                           stale={previewFailed}
-                          account={sharingAccount}
-                          choose={setSharingAccount}
+                          view={address.sharing}
+                          show={(sharing, accountTop) => go({ sharing, accountTop }, "replace")}
                           pick={address.pick}
                           onPick={pick}
                         />
@@ -454,8 +471,9 @@ export function DevicesPage() {
                         const selected = network.computers.find((c) => c.id === address.pick);
                         const keep =
                           selected &&
-                          passes(selected, change.filter ?? address.filter, change.find ?? address.find);
-                        go({ ...change, pick: keep ? address.pick : undefined }, "replace");
+                          passes(selected, change.filter ?? address.filter, change.find ?? address.find, p);
+                        if (keep) go(change, "replace");
+                        else close(change);
                       }}
                       onPick={pick}
                     />
@@ -500,12 +518,10 @@ export function DevicesPage() {
                   )}
                 </div>
                 <Picked
+                  sharing={showSharing && !previewFailed ? address.sharing.account : undefined}
                   rows={accessRows}
                   back={t(showSharing ? "backSharing" : showList ? "backList" : "backMap")}
-                  onSharing={(id) => {
-                    setSharingAccount(id);
-                    switchView("sharing");
-                  }}
+                  onSharing={(account) => switchView("sharing", { account, filter: "all", search: "" })}
                   key={`${address.pick}:${session}`}
                   ready={ready}
                   pick={address.pick}
@@ -655,6 +671,7 @@ function Overview(props: { network: Network; linked: boolean; show?: (filter: Co
 }
 
 function Picked(props: {
+  sharing?: string;
   onSharing: (id: string) => void;
   rows: LentRow[];
   back: string;
@@ -709,6 +726,11 @@ function Picked(props: {
     );
   return (
     <ComputerPanel
+      sharing={
+        props.sharing && computer.device
+          ? props.rows.find((r) => r.id === props.sharing && r.account?.source === "login")
+          : undefined
+      }
       back={props.back}
       computer={computer}
       network={network}

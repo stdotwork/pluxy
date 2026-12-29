@@ -50,7 +50,7 @@ const t = strings("deviceGroups", {
   hidden: "{count} hidden by search",
   moved: "{name} is now in {group}.",
   unlinked: "{name} is no longer linked.",
-  removeFromDraft: "Remove from draft",
+  removeFromDraft: { one: "Remove from draft", other: "Remove {count} computers from draft" },
   checking: "Checking tool keys…",
   unknown: "Couldn’t check which tool keys are active.",
   accounts: "Accounts for this group",
@@ -387,7 +387,7 @@ export function DeviceGroups({
                   setSelection(new Map([...selection].filter(([id]) => !missing.has(id))));
                 }}
               >
-                {t("removeFromDraft")}
+                {t("removeFromDraft", { count: missing.size })}
               </Button>
             )}
             {!locked && !unavailable && needsReview && (

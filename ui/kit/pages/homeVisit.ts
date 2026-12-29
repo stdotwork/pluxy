@@ -1,4 +1,4 @@
-import { isInView, scrollParent } from "../scroll";
+import { isInView, keepPlace, scrollParent } from "../scroll";
 
 export interface LeftAt {
   provider: string;
@@ -26,9 +26,6 @@ function forgetPlace(): void {
   history.replaceState(kept, "");
 }
 
-const isFocusFree = (at: Element | null): boolean =>
-  at === null || at === document.body || at.tagName === "H1";
-
 const rowFor = (list: HTMLElement, provider: string): HTMLElement | undefined =>
   [...list.querySelectorAll<HTMLElement>("[data-part=home-provider]")].find(
     (at) => at.dataset.provider === provider,
@@ -39,37 +36,12 @@ function scrollToPlace(row: HTMLElement, top: number): void {
   if (!isInView(row)) row.scrollIntoView({ block: "nearest" });
 }
 
-function holdPlace(list: HTMLElement, { provider, top }: LeftAt): () => void {
-  const row = rowFor(list, provider);
-  if (!row || !isFocusFree(document.activeElement)) return () => {};
-  row.focus({ preventScroll: true });
-  scrollToPlace(row, top);
-  const page = list.closest(".home");
-  if (!page || typeof ResizeObserver === "undefined") return () => {};
-  const resized = new ResizeObserver(() => {
-    if (row.isConnected) scrollToPlace(row, top);
-  });
-  resized.observe(page);
-  return () => resized.disconnect();
-}
-
 export function keepHomePlace(list: HTMLElement): () => void {
   const left = leftAt(history.state);
-  const release = left ? holdPlace(list, left) : () => {};
-  const listening = new AbortController();
-  const on = { capture: true, passive: true, signal: listening.signal };
-  for (const moved of ["wheel", "pointerdown", "keydown", "focusin"])
-    document.addEventListener(moved, release, on);
-  document.addEventListener("click", forgetPlace, on);
-  document.addEventListener(
-    "keydown",
-    (e) => {
-      if (!e.altKey && !e.metaKey && !e.ctrlKey) forgetPlace();
-    },
-    on,
-  );
-  return () => {
-    listening.abort();
-    release();
-  };
+  return keepPlace({
+    row: left && rowFor(list, left.provider),
+    page: list.closest(".home"),
+    restore: (row) => scrollToPlace(row, left?.top ?? 0),
+    forget: forgetPlace,
+  });
 }

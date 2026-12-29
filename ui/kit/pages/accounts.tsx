@@ -43,6 +43,7 @@ import { strings } from "../strings";
 import { BUSY_SHOWS_AFTER_MS, Notice, PageHead, useCoreEvents, useKit, useLoad, useThemeState } from "../ui";
 import { LastShared } from "./accountComputers";
 import { AccountPanel } from "./accountPanel";
+import { usageQuery } from "./accountPanel.helpers";
 import {
   type Address,
   accountsAddress,
@@ -67,7 +68,7 @@ import { offerUndo, readNow, turnedBy, UNDO_ABOUT, UNDO_TURN_MS } from "./accoun
 import { TagDialog } from "./accountTags";
 import { canTest, type TestState, useTests } from "./accountTest";
 import { ConfigDialog } from "./configDialog";
-import { READ_MS, staleOf, usageQuery } from "./home.helpers";
+import { READ_MS, staleOf } from "./home.helpers";
 import { LinkedEmpty } from "./linkedEmpty";
 import { NotSignedIn, notSignedIn, SignInLinks } from "./notSignedIn";
 import { RenameDialog } from "./renameDialog";
@@ -489,7 +490,7 @@ function useAccountList(active: boolean) {
       return reply;
     },
     status: api.status,
-    week: () => api.usage(usageQuery()),
+    week: () => api.usage(usageQuery({ hourly: true })),
     chains: api.chains,
     packages: api.packages,
   };
@@ -1185,7 +1186,7 @@ function AccountList({ data }: { data: ReturnType<typeof useAccountPool> }) {
           </div>
           {opened && (
             <AccountPanel
-              key={JSON.stringify([opened.account.id, opened.account.extension])}
+              key={JSON.stringify([opened.account.id, opened.account.extension, opened.account.source])}
               line={opened}
               model={sections.find((x) => x.extension === opened.account.extension)?.model}
               quota={windows.get(opened.account.id)}

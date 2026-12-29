@@ -278,10 +278,10 @@ export function RequestPane(props: {
           <p key={line}>{p.text(line)}</p>
         ))}
         {story.given && <p class="request-reason">{t("given", { reason: reasonGiven(story.given) })}</p>}
-        {computer && e.failed && (
+        {computer && (
           <p>
             <a href={devicesHash({ pick: e.device })}>
-              {e.error_code === "not_found" ? t("checkAccounts", { computer }) : t("checkDevice")}
+              {e.failed && e.error_code === "not_found" ? t("checkAccounts", { computer }) : t("checkDevice")}
             </a>
           </p>
         )}

@@ -3391,11 +3391,11 @@ test("removing unavailable computers keeps the group draft and still checks othe
   status = 503;
   await w.emit("devices.changed");
   expect(save().disabled).toBe(true);
-  expect(m.text()).not.toContain("Remove from draft");
+  expect(m.text()).not.toContain("from draft");
   status = 200;
   await w.click(button(m.root, "Retry preview"));
   expect(save().disabled).toBe(true);
-  const remove = button(m.root, "Remove from draft");
+  const remove = button(m.root, "Remove 2 computers from draft");
   expect(m.text()).toContain("box-03 is now in Field");
   expect(m.text()).toContain("box-05 is no longer linked");
   await w.click(remove);
@@ -3713,8 +3713,8 @@ test("group review masks names, groups long lists and warns if a selected comput
   expect(m.text()).toContain("wo***op is now in O***r");
   expect(m.text()).toContain("a***c is no longer linked");
   for (const name of [laptop.name, offlineBox.name, "Other"]) expect(m.text()).not.toContain(name);
-  await w.click(button(m.root, "Remove from draft"));
-  expect(m.text()).not.toContain("Remove from draft");
+  await w.click(button(m.root, "Remove 2 computers from draft"));
+  expect(m.text()).not.toContain("Remove 2 computers from draft");
   expect(m.text()).not.toContain("Dissolve group");
   expect(button(m.root, "Save group").disabled).toBe(true);
   expect(w.calls.some((c) => c.method === "PUT")).toBe(false);
@@ -4977,6 +4977,27 @@ test("Sharing distinguishes a ready report from a previous connection, a partial
   expect(m.text().match(/box-\d+/g)).toEqual(["box-01", "box-13"]);
   expect(location.hash).toBe("#/devices?view=sharing");
   expect(w.calls.filter((c) => c.path === "/devices")).toHaveLength(1);
+});
+
+test("Sharing opens usage for both the selected account and computer while the account is available", async () => {
+  const accounts = [{ ...codexAccount, id: "work+studio", label: "Studio" }, codexAccount];
+  const w = world({
+    hash: "#/devices?view=sharing",
+    accounts,
+    devices: home(laptop),
+    traffic: dayOf(),
+  });
+  const m = await w.mount();
+  const row = all(m.root, "button").find((b) => attr(b, "data-computer") === laptop.id);
+  if (!row) throw new Error("missing computer");
+  await w.click(row);
+  const usage = () => all(pane(m.root), "a").find((a) => a.textContent.includes("Usage for Studio"));
+  const link = usage();
+  if (!link) throw new Error("missing account usage link");
+  expect(attr(link, "href")).toBe(`#/usage?account=work%2Bstudio&device=${laptop.id}`);
+  accounts.shift();
+  await w.emit("account.changed");
+  expect(usage()).toBeUndefined();
 });
 
 test("a provider can open Sharing for an account even when the computer has sent no requests", async () => {

@@ -2,6 +2,7 @@ import { expect, type Locator, type Page, test } from "@playwright/test";
 import {
   accountPanel,
   accountRow,
+  closeSettings,
   goTo,
   openAccount,
   openPanel,
@@ -350,4 +351,116 @@ test("Settings opened over an account's page asks core nothing about an account 
   await openSettings(page, "Config file");
   await page.waitForTimeout(1500);
   expect(asked.filter((url) => /config-file/.test(url))).toEqual([]);
+});
+
+test.describe("Account usage in India", () => {
+  test.use({ timezoneId: "Asia/Kolkata" });
+  test("the computer lists keep the selected row on Back and show only this account's usage", async ({
+    page,
+  }) => {
+    const account = "daily";
+    await addAccount(account);
+    const seen = new Date(Date.now() - 60_000).toISOString();
+    const devices = ["Desk", "Server", "Guest", "Spare", "Laptop", "Studio"].map((name, i) => ({
+      id: String(i + 1).repeat(32),
+      name,
+      online: name !== "Studio",
+      last_seen: seen,
+      linked_at: seen,
+      match: "one-two-three",
+    }));
+    await page.route("**/v0/management/devices", async (route) => {
+      const response = await route.fetch();
+      await route.fulfill({ response, json: { ...(await response.json()), devices } });
+    });
+    const first = await page.evaluate(() => {
+      const today = new Date();
+      today.setDate(today.getDate() - 6);
+      return today.setHours(0, 0, 0, 0);
+    });
+    const events = [6, 6, 6, 0, 0, 1, 2, 7, 6, 6].map((device, i) => ({
+      timestamp: i === 0 ? new Date(first).toISOString() : i === 9 ? new Date(first - 1).toISOString() : seen,
+      id: `daily-${i}`,
+      model: "alpha-model",
+      provider: "test/alpha",
+      account: i === 8 ? "alpha-2" : account,
+      device: device ? String(device).repeat(32) : "",
+      device_name: device === 7 ? "Retired" : "Old name",
+      status: 200,
+      tokens: device === 7 ? {} : { total_tokens: 21 },
+    }));
+    const added = await core.mgmt("POST", "/usage/import", { events });
+    expect(added.body).toMatchObject({ imported: events.length });
+    await page.setViewportSize({ width: 320, height: 800 });
+    await openPanel(page, core);
+    await signIn(page, core);
+    await goTo(page, "Accounts");
+    await accountRow(page, account).locator("a.al-name").click();
+    const sharing = page.getByRole("region", { name: "Linked computers" });
+    const show = sharing.getByRole("button", { name: "Show all 6 computers" });
+    await show.press("Enter");
+    await expect(sharing.getByRole("link", { name: /Laptop/ })).toBeFocused();
+    await page.keyboard.press("Tab");
+    const studio = sharing.getByRole("link", { name: /Studio/ });
+    await expect(studio).toBeFocused();
+    await studio.press("Enter");
+    await expect(page.getByLabel("Details: Studio")).toBeVisible();
+    await page.goBack();
+    await expect(studio).toBeFocused();
+
+    const usage = page.getByRole("region", { name: "Requests by computer" });
+    const links = usage.getByRole("link");
+    await expect(links).toHaveCount(4);
+    await expect(links.first()).toHaveAccessibleName(/Studio.*Offline.*3 requests.*63 tokens/);
+    await expect(usage).toContainText(/offline computers/i);
+    await expect(links.nth(1)).toHaveAccessibleName(/This computer.*2 requests.*42 tokens/);
+    const expand = usage.getByRole("button", { name: /Show all 5/ });
+    await expect(expand).toHaveText("Show all 5 computers with requests");
+    await expand.press("Enter");
+    await expect(links.last()).toBeFocused();
+    await expect(usage).toContainText("Retired");
+    await expect(usage).toContainText("No longer linked");
+    await expect(usage.getByRole("link", { name: /Retired/ })).not.toContainText("0 tokens");
+    await expect(usage).not.toContainText("Guest");
+    await links.first().click();
+    const total = page.locator('.usage-tile[data-metric="requests"] .usage-tile-value');
+    await expect(total).toHaveText("3");
+    await expect(page.getByRole("button", { name: /Computer is Studio/ })).toBeVisible();
+    await expect(page.getByRole("button", { name: /Account is daily/ })).toBeVisible();
+    await page.goBack();
+    await expect(links).toHaveCount(5);
+    await usage.getByRole("link", { name: /Retired/ }).click();
+    await expect(total).toHaveText("1");
+    await expect(page.getByRole("button", { name: /Computer is Retired/ })).toBeVisible();
+    await page.goBack();
+    await expect(usage.getByRole("link", { name: /Retired/ })).toBeFocused();
+    await accountPanel(page).getByRole("link", { name: "See its usage" }).press("Enter");
+    await expect(total).toHaveText("8");
+    await page.goBack();
+    await expect(links).toHaveCount(5);
+    await expect(usage.getByRole("link", { name: /Retired/ })).not.toBeFocused();
+    await accountPanel(page).getByRole("link", { name: "All settings" }).click();
+    await expect(links.first()).toHaveAccessibleName(/Studio.*3 requests/);
+    await expect(links).toHaveCount(4);
+    await links.nth(1).click();
+    await expect(total).toHaveText("2");
+    await expect(page.getByRole("button", { name: /Computer is This computer/ })).toBeVisible();
+
+    const more = events.slice(5, 8).flatMap((event) => [
+      { ...event, id: `${event.id}-a` },
+      { ...event, id: `${event.id}-b` },
+    ]);
+    const imported = await core.mgmt("POST", "/usage/import", { events: more });
+    expect(imported.body).toMatchObject({ imported: more.length });
+    await page.goBack();
+    await expect(links).toHaveCount(5);
+    await expect(links.last()).toHaveAccessibleName(/This computer.*2 requests/);
+    await expect(links.last()).toBeFocused();
+    await expect(links.last()).toBeInViewport();
+    await goTo(page, "General");
+    await page.getByRole("switch", { name: "Hide names" }).check();
+    await closeSettings(page);
+    await expect(links.first()).toHaveAccessibleName(/\*\*\*.*3 requests/);
+    await expect(usage).not.toContainText(/Studio|Retired|Old name/);
+  });
 });

@@ -162,8 +162,10 @@ the account before it disconnected.
 
 Choose **To check** to find selected computers without a confirmed ready report. For example,
 a computer may be offline, missing a provider or running an older pluxy. A partial report can
-leave out accounts. Select a computer to check its details or change its access. Choose
-**Open account** to manage the account on your home.
+leave out accounts. Select a computer to check its details or change its access. Under the
+computer’s name, choose the usage link for the selected account to see what this computer
+reported for it. **See its usage** under **Recent requests** includes all accounts on that
+computer. Choose **Open account** in Sharing to manage the account on your home.
 
 ## Choose accounts for one computer
 
