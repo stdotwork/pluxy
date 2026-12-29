@@ -140,7 +140,7 @@ func (o *overview) deviceDetail(d management.Device, width int) []line {
 	out := append(append(head, now...).wrap(width), nil, toned(strong, "Saved at home"))
 	accounts := "all, including future accounts"
 	if d.LimitedTo != nil {
-		accounts = o.homeAccess(d)
+		accounts = homeAccess(d, o.deviceAccountNames())
 	}
 	access := [][2]string{
 		{"Group", d.Group},
