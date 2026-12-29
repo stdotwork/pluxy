@@ -573,9 +573,10 @@ and client addresses. While your home is offline, the device keeps
 up to 20,000 records to send when it reconnects. On your home, `pluxy usage --by device` and
 `pluxy usage events --device <name>` read them. Request logs stay on the device.
 
-If the same client key is set up on both computers, each counts a request under its own
-copy of that key. You can name the key differently on each computer. Check **Usage** on
-your home to see the combined activity and [spend limits](usage.md#what-stop-reserves).
+If your home shares a client key that the device also has locally, each computer counts
+the request under its own copy of that key. You can name the key differently on each computer.
+If the home does not share that key with the device, both reports use the device’s key ID.
+Check **Usage** on your home to see the combined activity and [spend limits](usage.md#what-stop-reserves).
 Older devices can report their own key ID instead. Updating the device corrects future
 requests. Existing history and records already waiting to be sent keep their original IDs.
 
