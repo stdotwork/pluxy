@@ -344,7 +344,8 @@ for (const shape of SHAPES) {
 }
 
 for (const shape of SHAPES) {
-  test(`on ${shape.name}, a full trace searches past the loaded requests and Back restores the search`, async ({
+  const submit = shape.listHides ? "click" : "Enter";
+  test(`on ${shape.name}, a full trace submitted by ${submit} searches past the loaded requests and Back restores the search`, async ({
     page,
   }) => {
     const reply = await core.mgmt<{ events: { id: string }[] }>(
@@ -369,7 +370,7 @@ for (const shape of SHAPES) {
     await expect(rowButtons(page)).toHaveCount(0);
     expect(lookups).toEqual([]);
     const backTo = hash(page);
-    if (shape.listHides) await find.click();
+    if (submit === "click") await find.click();
     else await search.press("Enter");
     await expect(detail(page)).toContainText("server-error");
     await expect(rowButtons(page)).toHaveCount(1);

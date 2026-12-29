@@ -1343,7 +1343,10 @@ function RequestHistory() {
                     value={search}
                     onInput={setSearch}
                     onKeyDown={(event) => {
-                      if (!event.isComposing && event.key === "Enter") findTrace();
+                      if (trace && !event.isComposing && event.key === "Enter") {
+                        event.preventDefault();
+                        findTrace();
+                      }
                     }}
                   />
                 </span>
