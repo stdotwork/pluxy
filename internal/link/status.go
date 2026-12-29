@@ -166,7 +166,12 @@ func keepFirst[T any](list []T, most int) ([]T, int) {
 }
 
 func cleanAccount(a management.DeviceAccount) (management.DeviceAccount, bool) {
-	a = management.DeviceAccount{ID: cleanTo(a.ID, maxStatusField), Name: cleanTo(a.Name, maxStatusField), Label: cleanTo(a.Label, maxStatusField),
+	var homeID string
+	if a.Source == "home" && a.HomeAccountID != a.ID {
+		homeID = cleanTo(a.HomeAccountID, maxStatusField)
+	}
+	a = management.DeviceAccount{ID: cleanTo(a.ID, maxStatusField), HomeAccountID: homeID,
+		Name: cleanTo(a.Name, maxStatusField), Label: cleanTo(a.Label, maxStatusField),
 		Extension: cleanTo(a.Extension, maxStatusField), Source: cleanTo(a.Source, maxName), State: cleanTo(a.State, maxName),
 		Reason: cleanTo(a.Reason, maxReason), Disabled: a.Disabled}
 	return a, a.ID != "" && a.State != ""

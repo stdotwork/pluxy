@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -39,6 +40,12 @@ func TestAMovedAccountGoesOnWhereTheHomesIDIsAnotherAccountOfTheDevice(t *testin
 	}
 	within(t, 20*time.Second, "your home's own lease reaches the moved account", func() bool {
 		return dev.publicID(t, "mine") == home.publicID(t, "work")
+	})
+	within(t, 15*time.Second, "the device reports mine as the home's work", func() bool {
+		s := home.devices(t).Devices[0].Status
+		return s != nil && slices.ContainsFunc(s.Accounts, func(a mgmt.DeviceAccount) bool {
+			return a.Source == "home" && a.ID == "mine" && a.HomeAccountID == "work"
+		})
 	})
 	for wait := time.Now().Add(35 * time.Second); time.Now().Before(wait); time.Sleep(time.Second) {
 		keepsBoth("while your home may still not have lent it")

@@ -1,6 +1,7 @@
 import type { Account } from "../api/accounts";
 import type {
   Device,
+  DeviceAccount,
   DevicesReply,
   HomeAddress,
   JoinCode,
@@ -17,6 +18,10 @@ import { strings } from "../strings";
 const t = strings("deviceSharing", {
   selected: "{count} of {total} set to receive it",
 });
+
+export function homeAccountId(a: DeviceAccount) {
+  return a.source === "home" ? (a.home_account_id ?? a.id) : undefined;
+}
 
 export function selectsAccount(device: Device, id: string | undefined): boolean {
   return !device.limited_to || (id !== undefined && device.limited_to.includes(id));

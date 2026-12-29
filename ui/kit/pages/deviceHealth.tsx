@@ -9,7 +9,7 @@ import { reportedAccount } from "./accountSharing";
 import { canTest, useTests } from "./accountTest";
 import { type Computer, reportFaults, reportTiming } from "./computers";
 import { Section } from "./detailPane";
-import type { LentRow } from "./devices.helpers";
+import { homeAccountId, type LentRow, selectsAccount } from "./devices.helpers";
 import { ToolMark } from "./toolMark";
 
 const t = strings("deviceHealth", {
@@ -63,12 +63,10 @@ export function DeviceHealth({
   const timing = reportTiming(device);
   const privacy = usePrivacy();
   const reports = s.accounts.map((a) => {
-    const home = a.source === "home" ? accounts.get(a.id) : undefined;
+    const id = homeAccountId(a);
+    const home = id && accounts.get(id);
     const own =
-      home &&
-      home.source === "login" &&
-      home.extension === a.extension &&
-      (!device.limited_to || device.limited_to.includes(a.id))
+      home && home.source === "login" && home.extension === a.extension && selectsAccount(device, home.id)
         ? home
         : undefined;
     const status = own && accountStatus(own, { now });
@@ -93,7 +91,7 @@ export function DeviceHealth({
       signIn && (a.source === "login" || a.source === "config")
         ? t(a.source === "config" ? "key" : "signIn", { name })
         : undefined;
-    return { a, own, fix, test, help, result: tests.results.get(a.id) };
+    return { a, own, fix, test, help, result: own && tests.results.get(own.id) };
   });
   const more = (s.more_accounts ?? 0) + (s.more_packages ?? 0);
   const faults = reportFaults(device);

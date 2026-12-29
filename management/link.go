@@ -131,14 +131,15 @@ type DeviceStatus struct {
 }
 
 type DeviceAccount struct {
-	ID        string `json:"id"`
-	Name      string `json:"name"`
-	Label     string `json:"label,omitempty"`
-	Extension string `json:"extension,omitempty"`
-	Source    string `json:"source"`
-	State     string `json:"state"`
-	Reason    string `json:"reason,omitempty"`
-	Disabled  bool   `json:"disabled,omitempty"`
+	ID            string `json:"id"`
+	HomeAccountID string `json:"home_account_id,omitempty"`
+	Name          string `json:"name"`
+	Label         string `json:"label,omitempty"`
+	Extension     string `json:"extension,omitempty"`
+	Source        string `json:"source"`
+	State         string `json:"state"`
+	Reason        string `json:"reason,omitempty"`
+	Disabled      bool   `json:"disabled,omitempty"`
 }
 
 type DevicePackage struct {

@@ -17,9 +17,10 @@ const accountTimerSlack = 20 * time.Millisecond
 var accountRecheck = time.Minute
 
 type accountSeen struct {
-	publicID, name, label, provider, state, reason, source string
-	until                                                  time.Time
-	disabled, quotaOnly                                    bool
+	homeID, publicID                             string
+	name, label, provider, state, reason, source string
+	until                                        time.Time
+	disabled, quotaOnly                          bool
 }
 
 func (a accountSeen) shown() accountSeen {
@@ -78,7 +79,7 @@ func accountsSeen(m *server.Management) (map[string]accountSeen, time.Time) {
 	var earliest time.Time
 	now := time.Now()
 	for _, v := range m.Views() {
-		a := accountSeen{publicID: v.PublicID, name: v.Name, label: v.Label, provider: v.Extension, state: v.Health.State, reason: v.Health.Why, source: v.Source, disabled: v.Disabled, quotaOnly: v.QuotaOnly}
+		a := accountSeen{homeID: v.HomeID, publicID: v.PublicID, name: v.Name, label: v.Label, provider: v.Extension, state: v.Health.State, reason: v.Health.Why, source: v.Source, disabled: v.Disabled, quotaOnly: v.QuotaOnly}
 		if v.Health.Until != nil {
 			a.until = v.Health.Until.UTC()
 			if a.until.After(now) && (earliest.IsZero() || a.until.Before(earliest)) {

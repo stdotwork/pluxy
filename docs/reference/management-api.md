@@ -490,6 +490,9 @@ Served by `link.go`, `move.go` and `network.go`. How the link works is in
 On a home, `GET /devices` includes each device's last `status` report, if available. The home
 records when it received the report in `status.reported_at`.
 
+- In `status.accounts`, `id` identifies the account on the device. For an account with
+  `source: "home"`, use `home_account_id` to match the account on the home when the IDs differ.
+  Otherwise use `id`. Older versions omit `home_account_id` even when the IDs differ.
 - `status.current` is true if the report arrived on the current connection and false if the
   device is offline or has reconnected without reporting yet. Older homes omit this field.
   Connection and report times can match even when a report came from a previous connection.

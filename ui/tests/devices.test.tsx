@@ -4334,17 +4334,20 @@ test("a device of a lost home switches to the new one with its join code, after 
 });
 
 test("a failed request offers a test only for an account actually lent by this home", async () => {
-  for (const [source, extension, allowed] of [
-    ["home", "pluxy/codex", true],
-    ["login", "pluxy/codex", false],
-    ["home", "pluxy/other", false],
+  for (const [source, extension, id, home_account_id, allowed] of [
+    ["home", "pluxy/codex", "acc-1", undefined, true],
+    ["login", "pluxy/codex", "acc-1", undefined, false],
+    ["home", "pluxy/other", "acc-1", undefined, false],
+    ["home", "pluxy/codex", "mine", "acc-1", true],
+    ["home", "pluxy/codex", "acc-1", "other", false],
   ] as const) {
     const d = {
       ...laptop,
+      limited_to: ["acc-1"],
       status: {
         reported_at: EARLIER,
         packages: [],
-        accounts: [{ source, id: "acc-1", extension, name: "Work", state: "ok" }],
+        accounts: [{ source, id, home_account_id, extension, name: "Work", state: "ok" }],
       },
     };
     const w = world({
@@ -4614,10 +4617,14 @@ test("Sharing distinguishes a ready report from a previous connection, a partial
       deviceN(10, { status: { ...status, accounts: [{ ...fromHome, disabled: true }] } }),
       deviceN(11, { status: { ...status, accounts: [{ ...fromHome, extension: "pluxy/claude" }] } }),
       deviceN(12),
+      deviceN(13, {
+        status: { ...status, accounts: [{ ...fromHome, id: "mine", home_account_id: codexAccount.id }] },
+      }),
+      deviceN(14, { status: { ...status, accounts: [{ ...fromHome, home_account_id: "other" }] } }),
     ),
   });
   const m = await w.mount();
-  expect(m.text()).toContain("10 of 12 set to receive it");
+  expect(m.text()).toContain("12 of 14 set to receive it");
   const row = (id: string) => all(m.root, "button").find((b) => b.textContent.includes(id))?.textContent;
   expect(row("box-02")).toContain("Before reconnect");
   expect(row("box-03")).toContain("Before disconnect");
@@ -4631,8 +4638,9 @@ test("Sharing distinguishes a ready report from a previous connection, a partial
   expect(row("box-10")).toContain("Turned off");
   expect(row("box-11")).toContain("No report for this account");
   expect(row("box-12")).toContain("No report yet");
+  expect(row("box-14")).toContain("No report for this account");
   await change(radio(m.root, "ready"));
-  expect(m.text().match(/box-\d+/g)).toEqual(["box-01"]);
+  expect(m.text().match(/box-\d+/g)).toEqual(["box-01", "box-13"]);
   expect(location.hash).toBe("#/devices?view=sharing");
   expect(w.calls.filter((c) => c.path === "/devices")).toHaveLength(1);
 });

@@ -80,6 +80,7 @@ export interface DeviceStatus {
 
 export interface DeviceAccount {
   id: string;
+  home_account_id?: string;
   name: string;
   label?: string;
   extension?: string;

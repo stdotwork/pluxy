@@ -4,7 +4,7 @@ import { isQuotaOnly, quotaOnlyWord } from "../parts/quotaOnly";
 import { stateText, stateTone } from "../states";
 import { strings } from "../strings";
 import { reportTiming } from "./computers";
-import { selectsAccount } from "./devices.helpers";
+import { homeAccountId, selectsAccount } from "./devices.helpers";
 import { ruleOf } from "./whoMayUse.helpers";
 
 const t = strings("accountSharing", {
@@ -55,8 +55,7 @@ function accountReport(d: Device, a: Account, shared: boolean) {
   const provider = d.providers?.find((p) => p.id === a.extension);
   const missing = provider || (a.extension && d.missing_providers?.includes(a.extension));
   const found =
-    a.extension &&
-    d.status?.accounts.find((r) => r.source === "home" && r.id === a.id && r.extension === a.extension);
+    a.extension && d.status?.accounts.find((r) => homeAccountId(r) === a.id && r.extension === a.extension);
   const at = missing ? d.missing_reported_at : d.status?.reported_at;
   const timing = reportTiming(d, missing ? "providers" : "status");
   const partial = !missing && !!d.status?.more_accounts;
