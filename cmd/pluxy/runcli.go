@@ -187,7 +187,7 @@ func runCLIWithInput(args []string, stdin io.Reader, stdout, stderr io.Writer, g
 				fs.Usage()
 				return exitOK
 			}
-			if (cmd.words == "link" || cmd.words == "link switch") && strings.Contains(err.Error(), management.JoinCodePrefix) {
+			if (cmd.words == "link" || cmd.words == "link switch") && slices.ContainsFunc(origRest, func(arg string) bool { return strings.Contains(arg, management.JoinCodePrefix) }) {
 				err = usageError{"pass the join code as a separate argument or use - to read it from standard input"}
 			}
 			if *jsonOut || wantsJSON(origRest) {

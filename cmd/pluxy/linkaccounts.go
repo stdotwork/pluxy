@@ -262,14 +262,24 @@ func (x *invocation) olderCoreLinked(err error) error {
 	if !errors.As(err, &refused) || refused.Status != http.StatusConflict {
 		return err
 	}
-	for _, advice := range []string{"; to link to another home, run pluxy unlink first", ": run pluxy unlink first to link to that one"} {
-		if why, ok := strings.CutSuffix(refused.Message, advice); ok {
-			refused.Message = why + ". Keep the current link and " + updateCore + ". To replace a disconnected home, run pluxy link switch -"
-			break
-		}
-	}
 	if want == "" || want == "none" {
-		return err
+		if refused.Code != "conflict" || x.json {
+			return err
+		}
+		var current management.LinkStatus
+		if _, readErr := x.client.Call(x.ctx, http.MethodGet, "/link", nil, nil, &current); readErr != nil {
+			return linkKept{err, "could not confirm the current link. Run pluxy link status before trying again"}
+		}
+		switch {
+		case current.State != management.LinkLinked:
+			return err
+		case current.Connection == management.ConnectionOnline:
+			return linkKept{err, "your current home is online. Only a disconnected home can be replaced"}
+		case !current.SwitchWithCode:
+			return linkKept{err, "keep the current link and " + updateCore + ". To replace a disconnected home, run pluxy link switch -"}
+		default:
+			return linkKept{err, "this computer is already linked. To switch to a new home, run pluxy link switch - and paste its join code"}
+		}
 	}
 	seen, failed := x.lookAtAccounts(false)
 	if failed != nil || seen.link.State != management.LinkLinked || seen.link.Home == nil || len(seen.link.Addresses) > 0 {

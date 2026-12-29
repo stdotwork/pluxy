@@ -152,17 +152,30 @@ func TestLinkSwitchRefusesToReadACodeWithoutPrivacy(t *testing.T) {
 	}
 }
 
-func TestLinkRefusedByAnOlderCoreKeepsTheExistingLink(t *testing.T) {
-	for _, tc := range []struct{ target, message string }{
-		{"pxj_AAAA", "this pluxy is already linked to a home: pluxy link <address> tells it your home's new address; to link to another home, run pluxy unlink first"},
-		{"http://192.168.1.30:7589", "this pluxy is linked to server, and http://192.168.1.30:7589 is another pluxy (attic): run pluxy unlink first to link to that one"},
+func TestLinkConflictUsesTheCurrentLinksCapabilities(t *testing.T) {
+	older := strings.Replace(switchable, `"switch_with_code":true,`, "", 1)
+	for _, tc := range []struct{ name, target, link, want string }{
+		{"old code", "pxj_AAAA", older, "update the core"},
+		{"old address", "http://192.168.1.30:7589", older, "update the core"},
+		{"new code", "pxj_AAAA", switchable, "pluxy link switch -"},
+		{"reconnected", "pxj_AAAA", linkedHere, "online"},
+		{"standalone", "http://192.168.1.30:7589", `{"state":"none"}`, "address is this pluxy"},
 	} {
-		srv, calls := scriptedCore(t, map[string][]cannedReply{"POST /link": {{http.StatusConflict, apiError("conflict", tc.message)}}})
-		out, errOut, code := runLogs(srv, false, "link", tc.target)
-		if code != exitChange || out != "" || strings.Contains(errOut, "pluxy unlink") || strings.Contains(errOut, "pxj_AAAA") || !slices.Equal(calls(), []string{"POST /link"}) {
-			t.Errorf("exit %d after %v: %q %q", code, calls(), out, errOut)
-		}
-		mustContain(t, "link refused", errOut, "update the core", "pluxy link switch -")
+		t.Run(tc.name, func(t *testing.T) {
+			why := "already linked; run pluxy unlink first"
+			if tc.name == "standalone" {
+				why = "that address is this pluxy"
+			}
+			srv, calls := scriptedCore(t, map[string][]cannedReply{
+				"POST /link": {{http.StatusConflict, apiError("conflict", why)}},
+				"GET /link":  {ok(tc.link)},
+			})
+			out, errOut, code := runLogs(srv, false, "link", tc.target)
+			if code != exitChange || out != "" || strings.Contains(errOut, "pluxy unlink") || strings.Contains(errOut, "pxj_AAAA") || !slices.Equal(calls(), []string{"POST /link", "GET /link"}) {
+				t.Errorf("exit %d after %v: %q %q", code, calls(), out, errOut)
+			}
+			mustContain(t, "link refused", errOut, tc.want)
+		})
 	}
 }
 
