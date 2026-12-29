@@ -463,6 +463,7 @@ func (n *Node) statusLocked() management.LinkStatus {
 		s.Connection, s.Since, s.LastError = n.connection, &since, n.lastErr
 		s.Addresses = n.addressViews(n.link)
 		s.UsagePending = n.usage.pending()
+		s.Providers = slices.Clone(n.missing)
 		s.SwitchRevision = n.switchRevisionLocked()
 		if n.onUpdate != nil {
 			u := n.updateView()
@@ -862,6 +863,7 @@ func (n *Node) clearHomeLocked() {
 	}
 	n.link, n.connection, n.lastErr, n.homeVer, n.trouble = nil, "", "", "", nil
 	n.homeLimits = false
+	n.missing = nil
 	n.statusAccounts = slices.DeleteFunc(n.statusAccounts, func(a management.DeviceAccount) bool { return a.Source == "home" })
 	n.cancelSearch = nil
 	n.tryFirst = ""
@@ -1103,7 +1105,7 @@ func (n *Node) stay(ctx context.Context, l *homeLink, r *route, ws *websocket.Co
 	n.mu.Unlock()
 	n.setConnection(l, management.ConnectionOnline, "")
 	log.Printf("link: connected to %s (%s)", l.HomeName, r.address)
-	go n.sendMissing(sctx, p)
+	sending.Go(func() { n.sendMissing(sctx, p) })
 	sending.Go(func() { n.sendStatus(sctx, p) })
 	go n.sendUpdates(sctx, p, l)
 	go n.sendRunning(sctx, p)

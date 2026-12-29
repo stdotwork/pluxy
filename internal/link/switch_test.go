@@ -118,6 +118,8 @@ func TestSwitchCanRetryTheSameCodeAfterTheNewLinkCouldNotBeSaved(t *testing.T) {
 	n.OnUpdate(func(func() bool) {})
 	fastStatus(n)
 	eventually(t, "offline", func() bool { return n.Status().Connection == management.ConnectionOffline })
+	oldReport := n.MissingReporter().Report
+	oldReport(lacks("acme/private"))
 	report := n.AccountReporter()
 	report([]management.DeviceAccount{
 		{ID: "lent", Source: "home", State: "ok"},
@@ -150,10 +152,17 @@ func TestSwitchCanRetryTheSameCodeAfterTheNewLinkCouldNotBeSaved(t *testing.T) {
 		string(n.HomeSettings().Config) != `{"one":1}` || len(list(t, p.home).Devices) != 1 {
 		t.Fatal("failed save changed the old home or its data")
 	}
+	if len(s.Providers) != 1 || s.Providers[0].ID != "acme/private" {
+		t.Errorf("failed switch lost the old report: %+v", s.Providers)
+	}
 	s, err = n.Switch(t.Context(), rev, code, "")
 	if saved, _ := LinkedHome(path); err != nil || s.Home == nil || s.Home.CoreID != otherID || s.Update.Allowed || saved != otherID {
 		t.Fatalf("retry = %+v, %v", s, err)
 	}
+	if len(s.Providers) != 0 {
+		t.Errorf("old providers in the new link: %+v", s.Providers)
+	}
+	oldReport(lacks("acme/late"))
 	report([]management.DeviceAccount{{ID: "late", Source: "home", State: "ok"}})
 	n.SetPackageStatus([]management.DevicePackage{{ID: "test/provider", State: "running"}})
 	eventually(t, "old home told and new home online", func() bool {
@@ -166,6 +175,21 @@ func TestSwitchCanRetryTheSameCodeAfterTheNewLinkCouldNotBeSaved(t *testing.T) {
 	if accounts := list(t, other.home).Devices[0].Status.Accounts; len(accounts) != 1 || accounts[0].ID != "local" {
 		t.Fatalf("account report after switch = %+v, want only local accounts", accounts)
 	}
+	eventually(t, "the new home has received its first provider report", func() bool {
+		_, err := other.home.AskToInstall(t.Context(), nodeID)
+		return err == nil
+	})
+	if got := list(t, other.home).Devices[0].MissingProviders; len(got) != 0 {
+		t.Errorf("new home received old providers: %v", got)
+	}
+	n.SetMissing(lacks("acme/private"))
+	oldReport(nil)
+	if got := n.Status().Providers; len(got) != 1 || got[0].ID != "acme/private" {
+		t.Fatalf("a late report cleared the new link's providers: %+v", got)
+	}
+	eventually(t, "the new home sees its own report, even for the same provider", func() bool {
+		return slices.Equal(list(t, other.home).Devices[0].MissingProviders, []string{"acme/private"})
+	})
 	if !n.HomeSettings().Empty() || len(n.HomeKeys().Client) != 0 {
 		t.Fatal("the old home's settings or keys crossed the switch")
 	}

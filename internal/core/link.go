@@ -364,7 +364,6 @@ func (c *Core) linkStatus(s management.LinkStatus) management.LinkStatus {
 	if s.State == management.LinkLinked {
 		s.ReconnectRevision = s.SwitchRevision
 		s.SwitchWithCode = s.SwitchRevision != ""
-		s.Providers = c.lentProviders.lacking()
 	}
 	return s
 }

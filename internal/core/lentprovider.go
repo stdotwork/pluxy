@@ -34,10 +34,11 @@ type lentProviders struct {
 	homeSeen map[string]link.HomePackage
 	heldSeen map[string]string
 
+	reportMu   sync.Mutex
 	mu         sync.Mutex
 	failed     map[string]lentFailure
 	installing string
-	reported   []management.MissingProvider
+	reporter   link.MissingReporter
 	missing    []string
 }
 
@@ -122,6 +123,7 @@ func (l *lentProviders) pass(ctx context.Context) time.Duration {
 	if s == nil || l.c.opts.SafeMode {
 		return time.Hour
 	}
+	reporter := l.c.node.MissingReporter()
 	var missing, toInstall []string
 	for _, ext := range l.lentExtensions() {
 		if s.exts[ext] != nil {
@@ -144,7 +146,10 @@ func (l *lentProviders) pass(ctx context.Context) time.Duration {
 	work := append(toInstall, moves...)
 	l.forget(work, home)
 	l.mu.Lock()
-	l.missing = missing
+	if l.reporter != reporter {
+		clear(l.failed)
+	}
+	l.reporter, l.missing = reporter, missing
 	l.mu.Unlock()
 	l.report()
 	wait := time.Hour
@@ -288,20 +293,16 @@ func (l *lentProviders) forget(work []string, home map[string]link.HomePackage) 
 }
 
 func (l *lentProviders) report() {
+	l.reportMu.Lock()
+	defer l.reportMu.Unlock()
 	l.mu.Lock()
+	reporter := l.reporter
 	now := []management.MissingProvider{}
 	for _, ext := range l.missing {
 		now = append(now, l.stateOf(ext))
 	}
-	same := slices.EqualFunc(now, l.reported, func(a, b management.MissingProvider) bool {
-		return a.State == b.State && a.Why == b.Why && a.ID == b.ID
-	})
-	l.reported = now
 	l.mu.Unlock()
-	if !same && l.c.node != nil {
-		l.c.node.SetMissing(now)
-		l.c.publishLinkChange(management.EventLinkChanged)
-	}
+	reporter.Report(now)
 }
 
 func (l *lentProviders) stateOf(ext string) management.MissingProvider {
@@ -327,12 +328,6 @@ func (l *lentProviders) stateOf(ext string) management.MissingProvider {
 		}
 	}
 	return m
-}
-
-func (l *lentProviders) lacking() []management.MissingProvider {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return slices.Clone(l.reported)
 }
 
 func (l *lentProviders) installNow(consents []management.ProviderConsent, look bool) error {
@@ -578,10 +573,12 @@ func (l *lentProviders) gap(ext string, lent bool) (why, action string) {
 		return fmt.Sprintf("the %s extension that serves this account is not installed on this pluxy", ext), route.ActionInstallExtension
 	}
 	l.mu.Lock()
-	defer l.mu.Unlock()
+	reporter, installing := l.reporter, l.installing
 	f, failed := l.failed[ext]
+	l.mu.Unlock()
 	switch {
-	case l.installing == ext:
+	case l.c.node != nil && reporter != l.c.node.MissingReporter():
+	case installing == ext:
 		return fmt.Sprintf("this device does not have the %s extension yet: installing it now", ext), route.ActionWait
 	case f.needsApprovalToRetry():
 		return f.why + "; " + reviewProvider, route.ActionInstallExtension
