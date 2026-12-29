@@ -206,6 +206,8 @@ lose accounts and tool keys, including computers hidden by your search. Check **
 and **Future tool keys** if you changed whether new ones are included automatically.
 
 - If the preview fails to load, choose **Retry preview**. Your edits stay in place.
+- If a computer you selected joined another group or was unlinked, choose **Remove from draft**
+  to leave it out and keep your other edits. Review **Changes on save** before saving.
 - If a selected computer’s access changed, **Review changes** compares your edits with its latest
   choices. Older homes may let a group save overwrite newer choices for that computer.
 - If the group itself changed, **Reload group** discards your edits and opens the latest choices.

@@ -3356,6 +3356,71 @@ test("a computer joining a group needs another review if its own choices change"
   ]);
 });
 
+test("removing unavailable computers keeps the group draft and still checks other changes", async () => {
+  const member = deviceN(1, { group: "Studio", access_revision: "one" });
+  const leaving = deviceN(2, { group: "Studio", access_revision: "two" });
+  const moved = deviceN(3, { access_revision: "three" });
+  const joining = deviceN(4, { access_revision: "four" });
+  const devices = {
+    ...home(member, leaving, moved, joining, deviceN(5)),
+    group_access_revisions: true,
+    group_revisions: { Studio: "original" },
+  };
+  let status = 200;
+  const w = world({ devices, accounts: [codexAccount], keys: [], devicesRead: async () => status });
+  const m = await w.mount();
+  const save = () => button(m.root, "Save group");
+  const writes = () => w.calls.filter((c) => c.method === "PUT").map((c) => c.body);
+  await w.click(button(m.root, "Studio · 2"));
+  await change(ticks(m.root)[1], false);
+  for (const n of [2, 3, 4]) await change(ticks(m.root)[n]);
+  await change(radio(m.root, "chosen"));
+  await change(all(m.root, "input").filter((i) => i.value === "chosen")[1]);
+
+  w.state.devices = {
+    ...devices,
+    devices: [
+      member,
+      leaving,
+      { ...moved, group: "Field" },
+      { ...joining, access_revision: "new", limited_to: [] },
+    ],
+  };
+  await w.emit("devices.changed");
+  expect(m.text()).toContain("box-03 is now in Field");
+  status = 503;
+  await w.emit("devices.changed");
+  expect(save().disabled).toBe(true);
+  expect(m.text()).not.toContain("Remove from draft");
+  status = 200;
+  await w.click(button(m.root, "Retry preview"));
+  expect(save().disabled).toBe(true);
+  const remove = button(m.root, "Remove from draft");
+  expect(m.text()).toContain("box-03 is now in Field");
+  expect(m.text()).toContain("box-05 is no longer linked");
+  await w.click(remove);
+  expect(save().disabled).toBe(true);
+  expect(m.text()).toContain("Access changed for box-04");
+  expect(parts(m.root, "group-changes")).toHaveLength(0);
+  await w.click(button(m.root, "Review changes"));
+  const review = parts(m.root, "group-changes")[0]?.textContent;
+  expect(review).toContain("Leaving · box-02");
+  expect(review).toContain("Joining · box-04Accounts addedWork Codex");
+  expect(writes()).toEqual([]);
+  expect(save().disabled).toBeFalsy();
+  await w.click(save());
+  expect(writes()).toEqual([
+    {
+      name: "Studio",
+      devices: [member.id, joining.id],
+      limited_to: ["acc-1"],
+      client_key_ids: [],
+      group_revision: "original",
+      access_revisions: { [member.id]: "one", [joining.id]: "new" },
+    },
+  ]);
+});
+
 test("a group save uses only revisions the home supports", async () => {
   const device = deviceN(1, { group: "Studio", access_revision: "one" });
   const w = world({ devices: { ...home(device), group_revisions: { Studio: "original" } } });
@@ -3601,10 +3666,22 @@ test("group review masks names, groups long lists and warns if a selected comput
   await change(radio(m.root, "all"));
   expect(m.text()).toContain("Available nowAll 6");
   expect(m.text()).not.toContain("Workspace");
-  w.state.devices = home({ ...laptop, group: "Other" }, offlineBox);
+  await change(ticks(m.root)[1]);
+  const name = all(m.root, "input").find((i) => attr(i, "type") === "text");
+  if (!name) throw new Error("missing group name");
+  await w.type(name, "Studio");
+  expect(button(m.root, "Save group").disabled).toBeFalsy();
+  w.state.devices = home({ ...laptop, group: "Other" });
   await w.emit("devices.changed");
   expect(review()).toBeUndefined();
-  expect(m.text()).toContain("A selected computer is no longer available");
+  expect(m.text()).toContain("wo***op is now in O***r");
+  expect(m.text()).toContain("a***c is no longer linked");
+  for (const name of [laptop.name, offlineBox.name, "Other"]) expect(m.text()).not.toContain(name);
+  await w.click(button(m.root, "Remove from draft"));
+  expect(m.text()).not.toContain("Remove from draft");
+  expect(m.text()).not.toContain("Dissolve group");
+  expect(button(m.root, "Save group").disabled).toBe(true);
+  expect(w.calls.some((c) => c.method === "PUT")).toBe(false);
 });
 
 test("past eight computers the map groups the quiet ones, and a list with filters in the address holds all", async () => {

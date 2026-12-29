@@ -48,7 +48,9 @@ const t = strings("deviceGroups", {
   inactive: "Inactive keys",
   cleared: "Inactive keys cleared",
   hidden: "{count} hidden by search",
-  unavailable: "A selected computer is no longer available. Cancel and reopen the editor.",
+  moved: "{name} is now in {group}.",
+  unlinked: "{name} is no longer linked.",
+  removeFromDraft: "Remove from draft",
   checking: "Checking tool keys…",
   unknown: "Couldn’t check which tool keys are active.",
   accounts: "Accounts for this group",
@@ -95,8 +97,8 @@ interface Props {
 const memberName = (c: Computer) =>
   c.state === "offline" || c.state === "never" ? t(c.state, { name: c.shown }) : c.shown;
 
-const memberRevisions = (computers: Computer[]) =>
-  new Map(computers.map((c) => [c.id, c.device?.access_revision ?? ""]));
+const memberChoices = (computers: Computer[]) =>
+  new Map(computers.map((c) => [c.id, { name: c.name, revision: c.device?.access_revision ?? "" }]));
 
 export function DeviceGroups({
   computers,
@@ -115,7 +117,7 @@ export function DeviceGroups({
   const edit = draft?.group;
   const [name, setName] = useState("");
   const [find, setFind] = useState("");
-  const [selection, setSelection] = useState(() => new Map<string, string>());
+  const [selection, setSelection] = useState(() => memberChoices([]));
   const members = [...selection.keys()];
   const [toolKeys, setToolKeys] = useState<string[] | null>(null);
   const [accounts, setAccounts] = useState<string[] | null>([]);
@@ -133,16 +135,16 @@ export function DeviceGroups({
     clearError();
     setDraft({ group, revision: revisions && (group ? revisions[group] : "") });
     setName(group);
-    setSelection(memberRevisions(selected));
+    setSelection(memberChoices(selected));
     setToolKeys(group ? (selected[0]?.device?.client_key_ids ?? null) : null);
     setAccounts(group ? (selected[0]?.device?.limited_to ?? null) : []);
     setSaved(undefined);
   };
   function select(list: Computer[], checked: boolean) {
     const next = new Map(selection);
-    for (const [id, revision] of memberRevisions(list)) {
+    for (const [id, choice] of memberChoices(list)) {
       if (!checked) next.delete(id);
-      else if (!next.has(id)) next.set(id, revision);
+      else if (!next.has(id)) next.set(id, choice);
     }
     setSelection(next);
   }
@@ -154,9 +156,11 @@ export function DeviceGroups({
   const duplicate = !edit && groups.some((g) => g.toLowerCase() === name.trim().toLowerCase());
   const selected = draft ? available.filter((c) => selection.has(c.id)) : [];
   const hidden = selected.filter((c) => !ids.has(c.id)).length;
-  const unavailable = selected.length !== members.length;
+  const missing = new Map(draft && selection);
+  for (const c of selected) missing.delete(c.id);
+  const unavailable = missing.size > 0;
   const changed = checkAccess
-    ? selected.filter((c) => selection.get(c.id) !== c.device?.access_revision)
+    ? selected.filter((c) => selection.get(c.id)?.revision !== c.device?.access_revision)
     : [];
   const needsReview = changed.length > 0 && !busy;
   const widen = !toolKeys && selected.some((c) => c.device?.client_key_ids);
@@ -175,6 +179,17 @@ export function DeviceGroups({
     toolKeys,
     stale: stale || unavailable || needsReview || !!retryPreview,
   };
+  function unavailableMessage() {
+    const byId = new Map(devices.map((c) => [c.id, c]));
+    return [...missing]
+      .map(([id, choice]) => {
+        const c = byId.get(id);
+        return c?.device?.group
+          ? t("moved", { name: c.shown, group: groupName(c.device.group) })
+          : t("unlinked", { name: p.id(choice.name) });
+      })
+      .join(" ");
+  }
   async function save() {
     if (accessLocked || unavailable) return;
     setBusy(true);
@@ -185,7 +200,9 @@ export function DeviceGroups({
         accounts,
         toolKeys,
         draft?.revision,
-        checkAccess && members.length ? Object.fromEntries(selection) : undefined,
+        checkAccess && members.length
+          ? Object.fromEntries([...selection].map(([id, choice]) => [id, choice.revision]))
+          : undefined,
       ),
     );
     setBusy(false);
@@ -326,7 +343,7 @@ export function DeviceGroups({
           ) : stale ? (
             <Notice tone="warn">{t(gone ? "gone" : "changed")}</Notice>
           ) : unavailable ? (
-            <Notice tone="warn">{t("unavailable")}</Notice>
+            <Notice tone="warn">{unavailableMessage()}</Notice>
           ) : needsReview ? (
             <Notice tone="warn">
               {t("accessChanged", { names: changed.map((c) => c.shown).join(", ") })}
@@ -348,11 +365,21 @@ export function DeviceGroups({
             {retryPreview
               ? retryPreview !== "pending" && <Button onClick={retryPreview}>{t("retry")}</Button>
               : stale && edit && !gone && <Button onClick={() => open(edit)}>{t("refresh")}</Button>}
+            {!locked && unavailable && (
+              <Button
+                onClick={() => {
+                  clearError();
+                  setSelection(new Map([...selection].filter(([id]) => !missing.has(id))));
+                }}
+              >
+                {t("removeFromDraft")}
+              </Button>
+            )}
             {!locked && !unavailable && needsReview && (
               <Button
                 onClick={() => {
                   clearError();
-                  setSelection(memberRevisions(selected));
+                  setSelection(memberChoices(selected));
                 }}
               >
                 {t("review")}
