@@ -82,6 +82,11 @@ On your [home](devices.md#usage), choose **Computer** above the chart to compare
 Choose **Filter by computer** to find one, even if it hasn’t reported any requests.
 **This computer** shows requests handled by your home.
 
+To start with one account, open **Accounts**, choose the account and select a row under
+**Requests by computer**. **Usage** keeps both filters. Choose **Tool** to see which client
+keys the tools used. Several tools can share a key. Request and token counts alone
+can’t tell you how much of a provider’s quota each computer used.
+
 A linked computer can still serve requests while it’s offline. If it was last seen before the
 end of the period, its usage may be delayed. Select its name in the notice to check the connection.
 With a tool, account, model or provider filter, the notice only includes computers with matching
