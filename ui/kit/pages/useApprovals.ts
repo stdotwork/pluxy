@@ -10,7 +10,6 @@ export interface ApprovalDraft {
 
 export function useApprovals(requests?: readonly LinkRequest[], accounts?: readonly Account[]) {
   const drafts = useRef(new Map<string, ApprovalDraft>()).current;
-  // A new sign-in can reuse a removed ID, even while the personal choice is hidden.
   if (accounts) {
     for (const [id, draft] of drafts) {
       if (!draft.previous?.length) continue;
