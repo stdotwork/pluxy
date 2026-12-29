@@ -509,6 +509,9 @@ function NearbyHomeList(props: {
 
 type AddressIssue = { kind: "invalid" } | { kind: "panel"; url: URL };
 
+const linkInputType = (value: string, hidden: boolean) =>
+  hidden && /pxj_/i.test(value) ? "password" : "text";
+
 function addressIssue({ address, joins }: LinkInput): AddressIssue | undefined {
   if (!address || (joins && /^[\w\s-]+$/.test(address))) return;
   const host = address.replace(/^https?:\/\//i, "");
@@ -655,7 +658,7 @@ export function LinkToHome(
           <span class="label">{t("codeOrAddress")}</span>
           <input
             ref={field}
-            type="text"
+            type={linkInputType(address, p.on)}
             spellcheck={false}
             autocomplete="off"
             autocapitalize="none"
@@ -1031,7 +1034,7 @@ function HomeMoved(props: { link: LinkStatus; reload: () => void }) {
       <label class="field" data-part="field">
         <span class="label">{t("moved")}</span>
         <input
-          {...(p.on && input.joins ? { type: "password" } : { type: "text" })}
+          type={linkInputType(address, p.on)}
           readOnly={act.busy}
           autocapitalize="none"
           spellcheck={false}

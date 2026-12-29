@@ -4677,6 +4677,33 @@ test("a switch in privacy mode hides the old home and the code and can be cancel
   expect(w.calls.filter((c) => c.method !== "GET").map((c) => c.path)).toEqual(["/link"]);
 });
 
+test("Hide names covers a pasted code even in an invalid command or a line of instructions", async () => {
+  const { w, input, form } = await tryNewHome({ private: true });
+  for (const text of [`on the device, run: pluxy link ${JOIN}`, `pluxy link switch ${JOIN}`]) {
+    await w.type(input, text);
+    expect(attr(input, "type")).toBe("password");
+    await w.submit(form);
+  }
+  expect(w.calls.filter((c) => c.method !== "GET").map((c) => c.path)).toEqual(["/link"]);
+  await w.type(input, "192.168.1.20");
+  expect(attr(input, "type")).toBe("text");
+});
+
+test("Hide names covers join codes on first link and when moving a home", async () => {
+  for (const moving of [false, true]) {
+    const w = world({ devices: moving ? home(laptop) : standalone(), accounts: [codexAccount] });
+    const m = await w.mountTree(
+      <PrivacyContext.Provider value={privacyMasks(true)}>
+        <DevicesPage />
+      </PrivacyContext.Provider>,
+    );
+    await w.click(button(m.root, moving ? "Move your home" : "Link to your home"));
+    const input = first(moving ? dialog(m.root) : first(m.root, "form"), "input");
+    await w.type(input, `pluxy link ${JOIN}`);
+    expect(attr(input, "type")).toBe("password");
+  }
+});
+
 test("a device reviews borrowed accounts, keys and retained usage before switching", async () => {
   const { w, m, form } = await tryNewHome();
   expect(form.textContent).toContain("server");
