@@ -1271,8 +1271,11 @@ describe("the page", () => {
       await act(async () => fresh.resolve(summary(1)));
       await settle();
       expect(count()).toBe("1");
+      const firstHour = new Date(2026, 11, 28, 0, 30);
       expect(
-        parts(page.root, "ch-column", "class").some((col) => attr(col, "aria-label")?.includes("12:30")),
+        parts(page.root, "ch-column", "class").some((col) =>
+          attr(col, "aria-label")?.includes(formatTime(firstHour, "clock")),
+        ),
       ).toBe(true);
     } finally {
       setSystemTime();
