@@ -58,6 +58,10 @@ func TestHomeTakeOverReadsOnlyTheFolderRegularFiles(t *testing.T) {
 	if code != 0 || len(sent) != 1 {
 		t.Fatalf("code=%d requests=%d out=%q err=%q", code, len(sent), out, errOut)
 	}
+	mustContain(t, "take-over", out, "pluxy device add --accounts", "pluxy link switch -", "pluxy link status")
+	if strings.Contains(out, "pluxy unlink") {
+		t.Errorf("take-over tells another device to unlink before switching: %s", out)
+	}
 	if len(sent[0]) != 1 || !strings.Contains(string(sent[0][0]), `"work"`) {
 		t.Fatalf("sent %s, want only work.json: a symlink or folder is not one of the backup's records", sent[0])
 	}

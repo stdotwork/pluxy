@@ -53,6 +53,7 @@ func init() {
 		{"pluxy link server-x --no-wait --json", "ask the pluxy at server-x port 7589, print the request as JSON and stop"},
 	}
 	commandExamples["device accounts"] = []example{{"pluxy device accounts laptop work-claude,work-codex", "lend the laptop only these two accounts"}}
+	commandExamples["link switch"] = []example{{"pluxy link switch -", "paste your new home's join code privately, then confirm the switch"}}
 	commandExamples["link status"] = []example{{"pluxy link status", "your home this pluxy is linked to, and whether it is online"}}
 	commandExamples["link providers"] = []example{{"pluxy link providers", "install the providers your home's accounts need and this device lacks"}}
 	commandExamples["link updates"] = []example{{"pluxy link updates allow", "let this home ask for signed pluxy updates on this computer"}, {"pluxy link updates deny", "keep updates under local control"}}
@@ -145,13 +146,19 @@ func deviceCommands() []command {
 			summary: "unlink a device, named by its name or ID: its link token stops working, and a device online is told at once",
 			run:     runDevicesRemove},
 		{words: "link", args: []string{"home"}, optional: true, routes: []string{"GET /link/homes", "POST /link", "GET /link", "DELETE /link/requests/{match}", "DELETE /link"},
-			summary: "link this pluxy to your home, the pluxy at the address given (http://host:port, https://host, or host[:port] for http on port 7589), or with no address one found on the machines your networks see: prints a match phrase to approve on your home, then waits until it is answered. A join code made on your home, or - to read one from standard input, links at once. On a pluxy linked already, the new address of its home: the link stays",
+			summary: "link this pluxy to your home, the pluxy at the address given (http://host:port, https://host, or host[:port] for http on port 7589), or with no address one found on the machines your networks see: prints a match phrase to approve on your home, then waits until it is answered. A join code made on your home, or - to read one from standard input, links at once. On a pluxy linked already, the new address of its home: the link stays. If a different computer took over as home, see pluxy link switch -h",
 			flags: func(fs *flag.FlagSet, o *opts) {
 				fs.StringVar(&o.linkName, "name", "", "the name your home shows for this computer (default: its host name)")
 				fs.BoolVar(&o.noWait, "no-wait", false, "print the match phrase and stop (exit 7), leaving the request to be answered on your home; pluxy link status shows the result")
 				fs.StringVar(&o.moveAccounts, "move-accounts", "", "which accounts already here go to your home: all, none or IDs (id,id), also on a pluxy linked already; without it you are asked on a terminal as you link, and elsewhere they stay here")
 			},
 			run: runLink},
+		{words: "link switch", args: []string{"code"}, routes: []string{"GET /link", "POST /link/switch/{revision}"},
+			summary: "replace a disconnected home without unlinking first. On the new home, run pluxy device add --accounts <ids> for a fresh code. Use - to read the code from standard input and keep it out of your shell history. Switching removes the old home's accounts and tool keys. Local accounts and unsent usage reports stay here",
+			flags: func(fs *flag.FlagSet, o *opts) {
+				fs.BoolVar(&o.yes, "yes", false, "switch without asking (required for pipes and --json)")
+			},
+			run: runLinkSwitch},
 		{words: "link status", routes: []string{"GET /link"}, summary: "whether this pluxy is linked to a home, and its connection to it",
 			run: func(x *invocation) error {
 				var s management.LinkStatus
@@ -175,7 +182,7 @@ func deviceCommands() []command {
 			summary: "move your home to the computer that made the join code. This computer counts as one use. Reconnect your other computers after the move",
 			run:     runHomeMove},
 		{words: "home take-over", args: []string{"backup"}, routes: []string{"POST /home/take-over"},
-			summary: "make this pluxy your home after its old home is gone for good: unlink from your old home, and take the sign-ins in the backup folder (a copy of your old home's credentials folder) as this pluxy's own; then other devices run pluxy unlink and pluxy link to this pluxy",
+			summary: "make this pluxy your home after its old home is gone for good: unlink from your old home, and take the sign-ins in the backup folder (a copy of your old home's credentials folder) as this pluxy's own. Make a fresh code here for each other computer with pluxy device add --accounts <ids>. On computers still linked to the old home, run pluxy link switch -",
 			run:     runHomeTakeOver},
 		{words: "unlink", routes: []string{"DELETE /link"}, summary: "unlink this pluxy from its home, or withdraw a link request still waiting; your home is told when it can be reached",
 			run: func(x *invocation) error {
@@ -1072,6 +1079,9 @@ func printLinkStatus(x *invocation, s management.LinkStatus) {
 		}
 		if s.Connection == management.ConnectionOffline {
 			x.printf("if your home has a new address, run: pluxy link <address>\n")
+			if s.SwitchWithCode && s.SwitchRevision != "" {
+				x.printf("if another computer took over, run: pluxy link switch -\n")
+			}
 		}
 		for _, f := range linkHealthFacts(s, func(t time.Time) string { return t.Local().Format(time.DateTime) }) {
 			x.printf("%s: %s\n", strings.ToLower(f[0]), f[1])
@@ -1198,7 +1208,9 @@ func runHomeTakeOver(x *invocation) error {
 		if len(r.MovesCancelled) > 0 {
 			x.printf("moves to your old home cancelled, as the backup has no working copy from them: %s; this pluxy keeps and refreshes them\n", strings.Join(r.MovesCancelled, ", "))
 		}
-		x.printf("other devices: run pluxy unlink, then pluxy link to this pluxy's address\n")
+		x.printf("Check pluxy account list here. For each other computer, make a fresh code with pluxy device add --accounts <ids>, choosing only the accounts it needs.\n")
+		x.printf("On that computer, run pluxy link status. If the old home is offline, run pluxy link switch - and paste just the code. If already unlinked, use pluxy link - instead.\n")
+		x.printf("If switching is unavailable, update pluxy on that computer first.\n")
 	})
 }
 

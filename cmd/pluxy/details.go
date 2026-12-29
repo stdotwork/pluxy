@@ -277,6 +277,10 @@ func (o *overview) linkLines(s management.LinkStatus, width int) []line {
 			}
 			out = append(append(out, nil), fitGrid([]column{{head: "Its addresses", min: 20}, {drop: 1}, {min: 14, wraps: true}}, rows, width)...)
 		}
+		if s.Connection == management.ConnectionOffline && s.SwitchWithCode && s.SwitchRevision != "" {
+			out = append(out, nil)
+			out = append(out, hint("If another computer took over: ", "pluxy link switch -").wrap(width)...)
+		}
 		return append(append(out, nil), hint("", "pluxy accounts", "pluxy unlink"))
 	case management.LinkWaiting:
 		out = append(out, problemLines([]problem{{tone: warn, title: "Waiting for " + home + " to approve this computer", why: "On " + home + ", approve it when it shows the words " + s.Match + ".", fix: []string{"device", "approve", s.Match}, about: "run this on " + home}}, width)...)

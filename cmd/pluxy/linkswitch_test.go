@@ -1,0 +1,138 @@
+package main
+
+import (
+	"errors"
+	"net/http"
+	"os"
+	"slices"
+	"strings"
+	"testing"
+)
+
+const switchedByCode = `{"state":"linked","name":"laptop","connection":"connecting",` + otherHome + `}`
+const switchable = `{"state":"linked","name":"laptop","connection":"offline","switch_revision":"first","switch_with_code":true,"usage_pending":2,` + askedHome + `}`
+
+func TestLinkSwitchAsksBeforeReplacingTheDisconnectedHome(t *testing.T) {
+	for _, answer := range []string{"", "no", "yes"} {
+		srv, calls := fakeConfigCore(t, map[string]string{"GET /link": switchable, "POST /link/switch/first": switchedByCode})
+		in := strings.NewReader("pxj_AAAA\n" + answer + "\n")
+		out, errOut, code := runWithTerminalsTTY(srv, false, false, true, in, "link", "switch", "-")
+		got := calls()
+		if code != exitOK || strings.Contains(out+errOut, "pxj_AAAA") {
+			t.Fatalf("answer %q: exit %d, out %q, err %q", answer, code, out, errOut)
+		}
+		mustContain(t, "prompt", errOut, "server", "accounts", "tool keys", "usage", "2 records", "[y/N]")
+		if answer != "yes" {
+			if len(got) != 1 || got[0].method != "GET" || out != "" {
+				t.Errorf("answer %q: %d calls, output %q", answer, len(got), out)
+			}
+			continue
+		}
+		if len(got) != 2 || got[0].method != "GET" || got[0].path != "/link" || got[1].method != "POST" || got[1].path != "/link/switch/first" || got[1].body != `{"address":"pxj_AAAA"}` {
+			t.Fatalf("want a status check and one switch with the supplied code, got %d calls", len(got))
+		}
+		mustContain(t, "result", out, "attic", "tool keys", "usage", "stay")
+	}
+}
+
+func TestLinkSwitchRequiresConsentAndSupport(t *testing.T) {
+	for _, tc := range []struct {
+		name, status, input, want string
+		yes                       bool
+	}{
+		{"no consent", switchable, "pxj_AAAA\nyes", "--yes", false},
+		{"no link", `{"state":"none"}`, "pxj_AAAA", "pluxy link -", true},
+		{"online", strings.Replace(switchable, "offline", "online", 1), "pxj_AAAA", "online", true},
+		{"older core", strings.Replace(switchable, `"switch_with_code":true,`, "", 1), "pxj_AAAA", "update", true},
+		{"no revision", strings.Replace(switchable, `"switch_revision":"first",`, "", 1), "pxj_AAAA", "pluxy link status", true},
+		{"address", switchable, "http://192.168.1.30:7589", "join code", true},
+		{"empty", switchable, "", "join code", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv, calls := scriptedCore(t, map[string][]cannedReply{"GET /link": {ok(tc.status)}})
+			args := []string{"link", "switch", "-"}
+			if tc.yes {
+				args = append(args, "--yes")
+			}
+			out, errOut, code := runLinkStdin(srv, tc.input, args...)
+			if code == exitOK || out != "" || !strings.Contains(errOut, tc.want) || strings.Contains(errOut, "pxj_AAAA") || !slices.Equal(calls(), []string{"GET /link"}) {
+				t.Errorf("exit %d after %v: %q %q", code, calls(), out, errOut)
+			}
+		})
+	}
+}
+
+func TestLinkSwitchNeverUnlinksOrRetries(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		reply cannedReply
+		code  int
+	}{
+		{"reconnected", cannedReply{http.StatusConflict, apiError("conflict", "the connection to your home changed")}, exitChange},
+		{"used", cannedReply{http.StatusConflict, apiError("code_ended", "your home says: this join code linked every computer it was made for: make another on your home with pluxy device add")}, exitChange},
+		{"lost reply", cannedReply{}, exitUnreachable},
+		{"missing home", ok(`{"state":"linked"}`), exitFailed},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv, calls := scriptedCore(t, map[string][]cannedReply{"GET /link": {ok(switchable)}, "POST /link/switch/first": {tc.reply}})
+			out, errOut, code := runLogs(srv, false, "link", "switch", "pxj_AAAA", "--yes")
+			if tc.name == "used" {
+				mustContain(t, "used code", errOut, "join code", "pluxy device add --accounts", "new home")
+				if strings.Count(errOut, "pluxy device add") != 1 {
+					t.Errorf("expected one instruction to make a new code, got %q", errOut)
+				}
+			}
+			if code != tc.code || out != "" || !strings.Contains(errOut, "pluxy link status") || strings.Contains(errOut, "pxj_AAAA") || !slices.Equal(calls(), []string{"GET /link", "POST /link/switch/first"}) {
+				t.Errorf("exit %d after %v: %q %q", code, calls(), out, errOut)
+			}
+		})
+	}
+}
+
+func TestLinkSwitchJSON(t *testing.T) {
+	srv, _ := fakeConfigCore(t, map[string]string{"GET /link": switchable, "POST /link/switch/first": switchedByCode})
+	out, errOut, code := runLinkStdin(srv, "pxj_AAAA\n", "link", "switch", "-", "--yes", "--json")
+	if code != exitOK || strings.TrimSpace(out) != switchedByCode || errOut != "" {
+		t.Errorf("exit %d, out %q, err %q", code, out, errOut)
+	}
+}
+
+func TestLinkSwitchKeepsCodesOutOfUsageErrors(t *testing.T) {
+	srv, calls := fakeConfigCore(t, nil)
+	for _, arg := range []string{"pxj_AAAA", "--yes=pxj_AAAA"} {
+		_, errOut, code := runLogs(srv, false, "link", "switch", "-", arg)
+		if code != exitUsage || strings.Contains(errOut, "pxj_AAAA") || len(calls()) != 0 {
+			t.Errorf("unexpected argument: exit %d, err %q", code, errOut)
+		}
+	}
+	cmd, pos := find([]string{"link", "switch", "pxj_AAAA"})
+	if strings.Contains(showJSONCommand(cmd, pos), "pxj_AAAA") {
+		t.Error("a suggested command would repeat the code")
+	}
+}
+
+func TestLinkStatusOffersSwitchOnlyWhenSupported(t *testing.T) {
+	for _, status := range []string{switchable, strings.Replace(switchable, "true", "false", 1), linkedHere} {
+		srv, _ := fakeConfigCore(t, map[string]string{"GET /link": status})
+		for _, terminal := range []bool{false, true} {
+			if terminal {
+				onTerminal(t, 80)
+			}
+			out, errOut, code := runLogs(srv, terminal, "link", "status")
+			if code != exitOK || errOut != "" || strings.Contains(out, "pluxy link switch -") != (status == switchable) {
+				t.Errorf("terminal %t, exit %d, out %q, err %q", terminal, code, out, errOut)
+			}
+		}
+	}
+}
+
+func TestLinkSwitchRefusesToReadACodeWithoutPrivacy(t *testing.T) {
+	srv, calls := scriptedCore(t, map[string][]cannedReply{"GET /link": {ok(switchable)}})
+	fakeNoEcho(t, func(*os.File) (func() error, error) { return nil, errors.New("cannot hide") })
+	reader := &countingReader{r: strings.NewReader("pxj_AAAA\nyes\n")}
+	in := terminalStdin{Reader: reader, term: os.Stdin}
+	_, errOut, code := runWithTerminalsTTY(srv, false, false, true, in, "link", "switch", "-")
+	if code != exitUsage || reader.n.Load() != 0 || !strings.Contains(errOut, "cannot hide") || !slices.Equal(calls(), []string{"GET /link"}) {
+		t.Errorf("exit %d after %v, read %d bytes: %q", code, calls(), reader.n.Load(), errOut)
+	}
+}

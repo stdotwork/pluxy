@@ -275,6 +275,7 @@ export interface LinkStatus {
     last_applied_at?: string;
   };
   switch_revision?: string;
+  switch_with_code?: boolean;
   reconnect_revision?: string;
   update?: DeviceUpdate;
   state: LinkState;
@@ -444,6 +445,7 @@ export const devicesApi = (host: Host) => ({
   linkToHome: (address: string, name?: string) =>
     host.call<LinkStatus>("POST", "/link", name ? { address, name } : { address }),
   unlink: () => host.call<UnlinkReply>("DELETE", "/link"),
-  unlinkForSwitch: (revision: string) => host.call<UnlinkReply>("DELETE", `/link/switch/${one(revision)}`),
+  switchHome: (revision: string, address: string, name?: string) =>
+    host.call<LinkStatus>("POST", `/link/switch/${one(revision)}`, name ? { address, name } : { address }),
   takeOver: (accounts: unknown[]) => host.call<TakeOverReply>("POST", "/home/take-over", { accounts }),
 });

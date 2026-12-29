@@ -503,6 +503,9 @@ type commandWords struct {
 }
 
 func commandLine(cmd *command, pos []string) commandWords {
+	if cmd.words == "link switch" {
+		return commandWords{words: cmd.words, args: []string{"-"}}
+	}
 	fixed := pos
 	if cmd.verbatimAfter > 0 && len(pos) > cmd.verbatimAfter {
 		fixed = pos[:cmd.verbatimAfter]
