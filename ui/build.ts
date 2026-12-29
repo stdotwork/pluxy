@@ -19,7 +19,7 @@ function failed(logs: unknown[]): never {
 const contentHash = (data: string | Uint8Array) => Bun.hash(data).toString(36).padStart(8, "0").slice(-8);
 
 const minify = process.argv.includes("--dev") ? undefined : (await import("oxc-minify")).minify;
-const options = { module: true, compress: false, mangle: true };
+const options = { module: true, compress: { target: "es2015" }, mangle: true };
 const revision = minify ? `${contentHash(JSON.stringify([oxcVersion, options]))}-` : "";
 
 const built = await Bun.build({
