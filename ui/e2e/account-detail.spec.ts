@@ -414,7 +414,9 @@ test.describe("Account usage in India", () => {
     await expect(links.first()).toHaveAccessibleName(/Studio.*Offline.*3 requests.*63 tokens/);
     await expect(usage).toContainText(/offline computers/i);
     await expect(links.nth(1)).toHaveAccessibleName(/This computer.*2 requests.*42 tokens/);
-    await usage.getByRole("button", { name: /Show all 5/ }).press("Enter");
+    const expand = usage.getByRole("button", { name: /Show all 5/ });
+    await expect(expand).toHaveText("Show all 5 computers with requests");
+    await expand.press("Enter");
     await expect(links.last()).toBeFocused();
     await expect(usage).toContainText("Retired");
     await expect(usage).toContainText("No longer linked");

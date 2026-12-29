@@ -11,7 +11,7 @@ import { restName } from "./usageNames";
 
 const t = strings("accountComputerUsage", {
   title: "Requests by computer",
-  delay: "Offline computers may have more requests to report.",
+  delay: "Offline computers may have requests to report, even if they aren’t listed here.",
   offline: "Offline",
   gone: "No longer linked",
   requests: { one: "1 request", other: "{n} requests" },
@@ -55,7 +55,7 @@ export function AccountComputerUsage({
   return (
     <section ref={list.ref} tabIndex={-1} class="account-computer-usage" aria-label={t("title")}>
       <strong>{t("title")}</strong>
-      {rows.some((g) => offline.has(g.name)) && <p class="dpane-quiet">{t("delay")}</p>}
+      {offline.size > 0 && <p class="dpane-quiet">{t("delay")}</p>}
       <ul>
         {rows.slice(0, list.limit).map((g) => {
           const id = g.name && privacy.on && !isComputerId(g.name) ? undefined : g.name || here;

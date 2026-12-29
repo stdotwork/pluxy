@@ -138,14 +138,8 @@ export function useComputerList(kind: "linked" | "used", ids: string[]) {
     leave: (id: string) => remember(all, id && !isComputerId(id) ? undefined : id),
     limit: all ? ids.length : PREVIEW,
     more: !all && ids.length > PREVIEW && (
-      <Button
-        variant="ghost"
-        size="small"
-        icon="chevronDown"
-        onClick={expand}
-        label={kind === "used" ? t("moreUsed", { count: ids.length }) : undefined}
-      >
-        {t("more", { count: ids.length })}
+      <Button variant="ghost" size="small" icon="chevronDown" onClick={expand}>
+        {t(kind === "used" ? "moreUsed" : "more", { count: ids.length })}
       </Button>
     ),
   };
