@@ -232,56 +232,72 @@ func (s *Store) refill() error {
 			s.markIncompleteDay(day)
 		}
 	}
+	s.daySeq = make(map[string]uint64)
 	var prevRec time.Time
+	restore := func(e Event) {
+		rec := e.Timestamp
+		if e.LatencyMS > 0 {
+			rec = rec.Add(time.Duration(e.LatencyMS) * time.Millisecond)
+		}
+		if rec.Before(prevRec) {
+			rec = prevRec
+		}
+		prevRec = rec
+		if rec.Before(cutoff) {
+			s.markIncomplete(e)
+			return
+		}
+		e.recorded = rec
+		s.appendRing(e, false)
+	}
 	for _, day := range days {
 		path := filepath.Join(s.dir, day+daySuffix)
+		var prior []Event
+		var last uint64
 		err := readDayFile(path, func(e Event) {
 			if e.Seq == 0 {
 				s.markIncomplete(e)
 				return
 			}
-			if e.Seq > s.seq {
-				s.seq = e.Seq
-			} else {
-				e.diskSeq = e.Seq
-				s.seq++
-				e.Seq = s.seq
+			if last == 0 && e.Seq < s.seq && s.n != 0 {
+				prior = s.events()
+				s.head, s.n = 0, 0
+				prevRec = time.Time{}
 			}
-			rec := e.Timestamp
-			if e.LatencyMS > 0 {
-				rec = rec.Add(time.Duration(e.LatencyMS) * time.Millisecond)
+			last = e.Seq
+			s.seq = max(s.seq, e.Seq)
+			for len(prior) > 0 && prior[0].Seq < e.Seq {
+				restore(prior[0])
+				prior = prior[1:]
 			}
-			if !prevRec.IsZero() && rec.Before(prevRec) {
-				rec = prevRec
-			}
-			prevRec = rec
-			if rec.Before(cutoff) {
-				s.markIncomplete(e)
-				return
-			}
-			e.recorded = rec
-			s.appendRing(e, false)
+			restore(e)
 		})
 		if err != nil {
 			return err
 		}
+		s.daySeq[day] = last
+		for _, e := range prior {
+			restore(e)
+		}
 	}
 	for i := range s.ring {
 		s.ring[i].share()
-	}
-	if s.seq == 0 {
-		if err := s.refillSeqFromOlderDays(days[0]); err != nil {
-			return err
-		}
 	}
 	seqPath := filepath.Join(s.dir, seqFile)
 	mark, err := readSeqMark(seqPath)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		log.Printf("usage: %s: %v", seqPath, err)
 	}
-	if mark > s.seq {
-		s.seq = mark
+	var marked time.Time
+	if mark > 0 {
+		if info, err := os.Stat(seqPath); err == nil {
+			marked = info.ModTime()
+		}
 	}
+	if err := s.refillSeqFromOlderDays(days[0], mark, marked); err != nil {
+		return err
+	}
+	s.seq = max(s.seq, mark)
 	s.openSeq = s.seq
 	return nil
 }
@@ -317,7 +333,7 @@ func (s *Store) writeSeqMark() {
 	}
 }
 
-func (s *Store) refillSeqFromOlderDays(beforeDay string) error {
+func (s *Store) refillSeqFromOlderDays(beforeDay string, mark uint64, marked time.Time) error {
 	entries, err := os.ReadDir(s.dir)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
@@ -325,42 +341,60 @@ func (s *Store) refillSeqFromOlderDays(beforeDay string) error {
 		}
 		return err
 	}
-	var older []string
-	for _, e := range entries {
-		if e.IsDir() || !e.Type().IsRegular() {
+	var tail [4096]byte
+	for _, entry := range entries {
+		day, ok := strings.CutSuffix(entry.Name(), daySuffix)
+		if !ok || day >= beforeDay || !entry.Type().IsRegular() {
 			continue
 		}
-		stem, ok := strings.CutSuffix(e.Name(), daySuffix)
-		if !ok || len(stem) != len(dayLayout) || stem >= beforeDay {
+		if _, err := time.Parse(dayLayout, day); err != nil {
 			continue
 		}
-		if _, err := time.Parse(dayLayout, stem); err != nil {
-			continue
-		}
-		older = append(older, stem)
-	}
-	slices.Sort(older)
-	for i := len(older) - 1; i >= 0; i-- {
-		path := filepath.Join(s.dir, older[i]+daySuffix)
-		err := readDayFile(path, func(e Event) {
-			if e.Seq == 0 {
-				s.markIncomplete(e)
-				return
-			}
-			if e.Seq > s.seq {
-				s.seq = e.Seq
-			} else {
-				s.seq++
-			}
-		})
+		path := filepath.Join(s.dir, entry.Name())
+		seq, err := daySequenceBound(path, tail[:], mark, marked)
 		if err != nil {
 			return err
 		}
-		if s.seq > 0 {
-			return nil
-		}
+		s.daySeq[day] = seq
+		s.seq = max(s.seq, seq)
 	}
 	return nil
+}
+
+func daySequenceBound(path string, tail []byte, mark uint64, marked time.Time) (uint64, error) {
+	f, err := private.Open(path)
+	if err != nil {
+		return 0, err
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return 0, err
+	}
+	start := max(int64(0), info.Size()-int64(len(tail)))
+	n, err := f.ReadAt(tail, start)
+	if err != nil && !errors.Is(err, io.EOF) {
+		return 0, err
+	}
+	lines := bytes.Split(tail[:n], []byte{'\n'})
+	for i := len(lines) - 1; i >= 0; i-- {
+		if i == 0 && start > 0 {
+			break
+		}
+		if e, ok := decodeRecord(lines[i]); ok && e.Seq > 0 {
+			return e.Seq, nil
+		}
+	}
+	if start == 0 {
+		return 0, nil
+	}
+	if info.ModTime().Before(marked) {
+		return mark, nil
+	}
+	var seq uint64
+	keep := func(line []byte) bool { return !bytes.Contains(line, []byte(`"seq":0,`)) }
+	err = readDayRecords(f, keep, func(e Event) { seq = max(seq, e.Seq) })
+	return seq, err
 }
 
 func readDayFile(path string, fn func(Event)) error { return readDayFileLines(path, nil, fn) }

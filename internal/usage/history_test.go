@@ -164,3 +164,81 @@ func TestTraceFindsLateDeviceTurnsAfterRestart(t *testing.T) {
 		t.Errorf("turns %v, want all five by sequence, newest first", got)
 	}
 }
+
+func TestRequestNumbersSurviveBacklogRestartAndEviction(t *testing.T) {
+	const trace = "20261229030000-0000000000000001"
+	now := time.Date(2026, 12, 29, 4, 0, 0, 0, time.UTC)
+	opts := Options{Dir: t.TempDir(), MaxEvents: 3}
+	open := func() *Store {
+		s, err := openStore(opts, func() time.Time { return now }, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	s := open()
+	for _, e := range []Event{
+		{Timestamp: now.Add(-time.Minute), ID: trace, Model: "first"},
+		{Timestamp: now.Add(-time.Second), ID: trace, Model: "second"},
+		{Timestamp: now.Add(-18 * time.Hour), Device: "laptop", Model: "late"},
+		{Timestamp: now.Add(-72 * time.Hour), Device: "desk", Model: "latest"},
+	} {
+		if _, ok := s.Keep(e); !ok {
+			t.Fatal("request dropped")
+		}
+	}
+	filter := Filter{Trace: trace}
+	before := s.EventsBefore(filter, 0, 1).Next
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s = open()
+	defer s.Close()
+	if got := seqs(s.Events(Filter{}, 0, 10)); !slices.Equal(got, []uint64{1, 2, 3}) {
+		t.Errorf("in memory after restart: %v", got)
+	}
+	if got := seqs(s.EventsBefore(Filter{}, 0, 10)); !slices.Equal(got, []uint64{4, 3, 2, 1}) {
+		t.Errorf("retained requests after restart: %v", got)
+	}
+	if p := s.EventsBefore(Filter{}, 5, 1); len(p.Events) != 1 || p.Events[0].Model != "latest" || p.Next != 4 || !p.More {
+		t.Errorf("by number: %+v", p)
+	}
+	checkSecondPage := func(cursor uint64) {
+		t.Helper()
+		if p := s.EventsBefore(filter, cursor, 1); len(p.Events) != 1 || p.Events[0].Model != "first" || p.Next != 1 || p.More {
+			t.Errorf("trace before %d: %+v", cursor, p)
+		}
+	}
+	checkSecondPage(before)
+	before = s.EventsBefore(filter, 0, 1).Next
+	for range 4 {
+		s.Add(Event{Timestamp: now, Model: "later"})
+	}
+	checkSecondPage(before)
+}
+
+func TestLateSequenceSurvivesAnImportAndStaleMark(t *testing.T) {
+	now := time.Date(2026, 12, 29, 4, 0, 0, 0, time.UTC)
+	dir := t.TempDir()
+	old := now.AddDate(0, 0, -7)
+	if err := os.WriteFile(filepath.Join(dir, seqFile), []byte(`{"v":1,"seq":2}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	appendEvents(t, filepath.Join(dir, now.Format(dayLayout)+daySuffix), Event{Seq: 2, Timestamp: now, Model: "earlier"})
+	events := []Event{{Seq: 3, Timestamp: old, Model: "replayed"}}
+	for range 100 {
+		events = append(events, Event{Timestamp: old, Model: "imported"})
+	}
+	appendEvents(t, filepath.Join(dir, old.Format(dayLayout)+daySuffix), events...)
+	s, err := openStore(Options{Dir: dir}, func() time.Time { return now }, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if n := s.Add(Event{Timestamp: now, Model: "new"}); n != 4 {
+		t.Errorf("assigned %d, want 4", n)
+	}
+	if got := seqs(s.EventsBefore(Filter{}, 0, 10)); !slices.Equal(got, []uint64{4, 3, 2}) {
+		t.Errorf("history %v", got)
+	}
+}

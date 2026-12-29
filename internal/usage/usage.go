@@ -121,7 +121,6 @@ type Event struct {
 	Reported *float64 `json:"-"`
 	PublicID string   `json:"-"`
 
-	diskSeq  uint64
 	recorded time.Time
 }
 
@@ -222,6 +221,7 @@ type Store struct {
 	onReadRaw       func(day string)
 	rawReadMu       sync.Mutex
 	openSeq         uint64
+	daySeq          map[string]uint64
 	queuedSeq       atomic.Uint64
 	writtenSeq      atomic.Uint64
 	wrote           atomic.Uint64
@@ -334,7 +334,9 @@ func (s *Store) add(e Event, keep bool) (uint64, Event, func(Event), bool) {
 			if t.IsZero() {
 				t = e.recorded
 			}
-			if t.UTC().Format(dayLayout) < todayDay {
+			day := t.UTC().Format(dayLayout)
+			s.daySeq[day] = e.Seq
+			if day < todayDay {
 				s.closedQueuedSeq.Store(e.Seq)
 			}
 		default:
