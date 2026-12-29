@@ -72,5 +72,13 @@
         "path": "/v1/chat/completions"
       }
     ]
-  }
+  },
+  "exceptions": [
+    {
+      "path": "client.body.model",
+      "kind": "intended",
+      "reason": "For a translated Responses reply, pluxy returns the requested model with its thinking suffix. The Chat upstream receives the base model and a separate reasoning effort.",
+      "want": "gpt-test(high)"
+    }
+  ]
 }

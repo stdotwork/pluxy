@@ -32,7 +32,7 @@ import { type RefreshOutcome, unreadParts, usePageRefresh, useRefreshSource } fr
 import { strings } from "../strings";
 import { formatTime } from "../time";
 import { BUSY_SHOWS_AFTER_MS, Notice, PageHead, useCoreEvents, useKit, useLoad, usePoll } from "../ui";
-import { lentRows } from "./devices.helpers";
+import { sharingRows } from "./devices.helpers";
 import { GoneKeysNotice } from "./goneKeysNotice";
 import {
   failedReads,
@@ -65,6 +65,7 @@ import { laterPending, SetupLaterCard } from "./setupLater";
 import { pageTitle } from "./titles";
 import { useInUse } from "./turns";
 import { midnight } from "./usageView";
+import { useApprovals } from "./useApprovals";
 import { runningElsewhere, useTrafficRead } from "./useComputers";
 
 export const homeMore = later(() => import("./groups/homeMore"));
@@ -463,6 +464,7 @@ export function HomePage() {
   const { setup, keys, packages, settings, readSettings, readPackages, readSetup } = useOnce();
   const outages = round.outages.data ?? [];
   const devices = useLoad("devices", api.devices);
+  const approvals = useApprovals(devices.data?.requests);
   const link = useLoad("link", api.linkStatus);
   const { traffic, staleAt, countSoon } = useTrafficRead();
   useCoreEvents([DEVICES_CHANGED, DEVICE_ASKED, LINK_CHANGED], (signal) => {
@@ -584,14 +586,18 @@ export function HomePage() {
       )}
     </Kept>
   );
-  const linkRequests = devices.data?.requests && (
-    <LinkRequests
-      devices={devices.data}
-      rows={lentRows(devices.data.accounts ?? [], list).filter((r) => r.account?.source === "login")}
-      reload={devices.reload}
-      follow
-    />
-  );
+  const linkRequests = devices.phase === "ready" &&
+    accounts.phase === "ready" &&
+    devices.data?.requests &&
+    (devices.data.requests.length > 0 || !!devices.data.devices?.length) && (
+      <LinkRequests
+        devices={devices.data}
+        approvals={approvals}
+        rows={sharingRows(devices.data.accounts, list).accountRows}
+        reload={devices.reload}
+        follow
+      />
+    );
   if (!list || !grouped || list.length === 0) {
     return (
       <>

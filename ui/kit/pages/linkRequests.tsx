@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useState } from "preact/hooks";
 import type { ApprovalGroup, Device, DevicesReply, LinkRequest } from "../api/devices";
 import { Button, Select } from "../base";
 import { Icon } from "../icons";
@@ -18,6 +18,7 @@ import { Meta, useRun } from "./deviceParts";
 import { type LentRow, osName } from "./devices.helpers";
 import { LinkedComputer } from "./linkedComputer";
 import { SettingGroup } from "./settingGroup";
+import type { ApprovalDraft, useApprovals } from "./useApprovals";
 
 const t = strings("linkRequests", {
   waiting: "Waiting for you",
@@ -42,22 +43,8 @@ const t = strings("linkRequests", {
   done: "Done",
 });
 
-interface ApprovalDraft {
-  revision: string;
-  picked?: string[] | null;
-  previous?: string[];
-}
-
-export function useApprovalDrafts(requests?: readonly LinkRequest[]) {
-  const drafts = useRef(new Map<string, ApprovalDraft>()).current;
-  useEffect(() => {
-    for (const id of drafts.keys()) if (!requests?.some((r) => r.id === id)) drafts.delete(id);
-  }, [requests]);
-  return drafts;
-}
-
 export function LinkRequests(props: {
-  drafts?: Map<string, ApprovalDraft>;
+  approvals: ReturnType<typeof useApprovals>;
   devices: DevicesReply;
   rows: readonly LentRow[];
   reload: () => void;
@@ -69,14 +56,7 @@ export function LinkRequests(props: {
     devices.flatMap((d) => (d.group ? [d.group] : [])),
     usePrivacy(),
   );
-  const [approved, setApproved] = useState<{ id: string; linked_at: string; request: string }[]>([]);
-  useEffect(() => {
-    if (requests.length === 0) return;
-    setApproved((all) => {
-      const kept = all.filter((a) => !requests.some((r) => r.core_id === a.id && r.id !== a.request));
-      return kept.length === all.length ? all : kept;
-    });
-  }, [requests]);
+  const { drafts, approved, setApproved } = props.approvals;
   const linked = devices.filter(
     (d) =>
       approved.some((a) => a.id === d.id && a.linked_at === d.linked_at) &&
@@ -91,7 +71,7 @@ export function LinkRequests(props: {
             <RequestRow
               key={r.id}
               request={r}
-              drafts={props.drafts}
+              drafts={drafts}
               groups={props.devices.approval_groups ?? []}
               groupName={groupName}
               replacing={devices.find((d) => d.id === r.core_id)}
@@ -116,7 +96,7 @@ export function LinkRequests(props: {
 }
 
 function RequestRow(props: {
-  drafts?: Map<string, ApprovalDraft>;
+  drafts: Map<string, ApprovalDraft>;
   request: LinkRequest;
   groups: ApprovalGroup[];
   groupName: (name: string) => string;
@@ -128,10 +108,10 @@ function RequestRow(props: {
   const { api } = useKit();
   const p = usePrivacy();
   const { request: r, groups } = props;
-  const [draft, setDraft] = useState<ApprovalDraft>(() => props.drafts?.get(r.id) ?? { revision: "" });
+  const [draft, setDraft] = useState<ApprovalDraft>(() => props.drafts.get(r.id) ?? { revision: "" });
   const { revision, picked, previous } = draft;
   const change = (next: ApprovalDraft) => {
-    props.drafts?.set(r.id, next);
+    props.drafts.set(r.id, next);
     setDraft(next);
   };
   const group = groups.find((g) => g.revision === revision);

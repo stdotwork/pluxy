@@ -517,6 +517,7 @@ async function mount(
     unauthorized?: () => void;
     settings?: () => Reply<unknown>;
     setup?: () => Reply<unknown>;
+    devicesRead?: () => Reply<unknown>;
     devices?: (calls: readonly string[]) => unknown;
     traffic?: unknown;
     link?: () => Reply<unknown>;
@@ -525,10 +526,11 @@ async function mount(
 ) {
   let round = -1;
   const calls: string[] = [];
+  const approvals: unknown[] = [];
   const stream: { on?: (event: CoreEvent) => void } = {};
   const prefs = once.prefs ?? new Map<string, string>();
   const host = {
-    call: async (method: Method, path: string, _body?: unknown): Promise<Reply<unknown>> => {
+    call: async (method: Method, path: string, body?: unknown): Promise<Reply<unknown>> => {
       calls.push(`${method} ${path}`);
       if (method === "GET" && path === "/accounts") round++;
       const now = rounds[Math.min(round, rounds.length - 1)];
@@ -559,10 +561,14 @@ async function mount(
             registries_read: 1,
           })
         );
-      if (method === "GET" && path === "/devices") return ok(once.devices?.(calls) ?? alone);
+      if (method === "GET" && path === "/devices")
+        return once.devicesRead?.() ?? ok(once.devices?.(calls) ?? alone);
       if (path === "/link") return once.link?.() ?? ok({ name: "Studio", core_id: "studio", state: "none" });
       if (path === "/devices/traffic") return once.traffic ? ok(once.traffic) : hiccup;
-      if (path === "/devices/requests/req1/approve") return ok({ device: desk });
+      if (path === "/devices/requests/req1/approve") {
+        approvals.push(body);
+        return ok({ device: desk });
+      }
       if (method === "PATCH") return once.patch ?? ok({});
       if (method === "POST" && path === "/setup/clients/claude-code/connect")
         return ok({ files: [], client: { id: "claude-code", name: "Claude Code" } });
@@ -621,6 +627,7 @@ async function mount(
     ...page,
     hub,
     calls,
+    approvals,
     prefs,
     emit: async (event: Omit<CoreEvent, "id" | "at">) => {
       await act(async () => {
@@ -1001,18 +1008,81 @@ describe("the page", () => {
     expect(page.calls).not.toContain("GET /link/computers");
   });
 
-  test("Home shows what it shares after approval and hides the confirmation on Done", async () => {
-    const page = await mount([good], {
-      devices: (calls) => {
-        const linked = calls.includes("POST /devices/requests/req1/approve");
-        const accounts = [{ id: "work-1", lent: true }];
-        return {
-          linking: { open: true },
-          devices: linked ? [desk] : [],
-          requests: linked ? [] : [asked],
-          accounts,
-        };
+  const pending = { ...alone, requests: [{ ...asked, limited_to: null }] };
+  const chooseFirst = async (page: Awaited<ReturnType<typeof mount>>, count: number) => {
+    const input = all(page.root, "input").find((i) => i.value === "chosen");
+    if (!input) throw new Error("missing Only chosen");
+    input.checked = true;
+    await page.click(input, "change");
+    const ticks = all(page.root, "input").filter((i) => attr(i, "type") === "checkbox");
+    expect(ticks).toHaveLength(count);
+    for (const tick of ticks.slice(1)) {
+      tick.checked = false;
+      await page.click(tick, "change");
+    }
+  };
+
+  test("Overview offers local sign-ins for the first computer before a lending report exists", async () => {
+    const accounts = list(
+      account("work", { extension: claude }),
+      account("personal", { extension: codex }),
+      account("off", { extension: codex, disabled: true }),
+      account("fixed", { extension: codex, source: "config" }),
+      account("borrowed", { extension: codex, source: "home" }),
+    );
+    const page = await mount([{ ...good, accounts }], { devices: () => pending });
+    await chooseFirst(page, 2);
+    await page.click(button(page.root, "Approve"));
+    expect(page.approvals).toEqual([{ limited_to: ["work"] }]);
+  });
+
+  test("Overview keeps Only chosen when the last account goes and a different one arrives", async () => {
+    jest.useFakeTimers();
+    const rounds = [list(account("first")), list(), hiccup, list(), list(account("next"))];
+    const page = await mount(
+      rounds.map((accounts) => ({ ...good, accounts })),
+      {
+        devices: () => ({ ...pending, accounts: [{ id: "first", lent: true }] }),
       },
+    );
+    await chooseFirst(page, 1);
+    await page.refresh();
+    expect(page.text()).toContain("Gets no accounts");
+    await page.refresh();
+    expect(page.text()).not.toContain(asked.match);
+    await page.refresh();
+    expect(page.text()).toContain("Gets no accounts");
+    await page.refresh();
+    expect(page.text()).toContain("next");
+    await page.click(button(page.root, "Approve"));
+    expect(page.approvals).toEqual([{ limited_to: [] }]);
+  });
+
+  for (const failed of ["devices", "accounts"]) {
+    test(`Overview restores one chosen sign-in after a failed ${failed} read`, async () => {
+      const devices = { ...pending, accounts: ["work-1", "work-2"].map((id) => ({ id, lent: true })) };
+      let offline = false;
+      const page = await mount([good, failed === "accounts" ? { ...good, accounts: hiccup } : good, good], {
+        devicesRead: () => (offline && failed === "devices" ? hiccup : ok(devices)),
+      });
+      await chooseFirst(page, 2);
+      offline = true;
+      await act(async () => void page.hub.refresh());
+      await settle();
+      expect(parts(page.root, "link-requests")).toHaveLength(0);
+      offline = false;
+      await act(async () => void page.hub.refresh());
+      await settle();
+      await page.click(button(page.root, "Approve"));
+      expect(page.approvals).toEqual([{ limited_to: ["work-1"] }]);
+    });
+  }
+
+  test("Home keeps the approval confirmation through failed reads until Done", async () => {
+    jest.useFakeTimers();
+    let response = ok(pending);
+    const page = await mount([good, { ...good, accounts: hiccup }, good], {
+      devicesRead: () => response,
     });
     const card = () => parts(page.root, "link-requests")[0]?.textContent ?? "";
     const press = async (name: string) => {
@@ -1023,10 +1093,19 @@ describe("the page", () => {
     };
     expect(card()).toContain("desk wants to link to this pluxy");
     expect(card()).toContain("prairie-dune-quill");
+    const linked = ok({ ...alone, devices: [desk], accounts: [{ id: "work-1", lent: true }] });
+    response = linked;
     await press("Approve");
     expect(page.calls).toContain("POST /devices/requests/req1/approve");
     expect(card()).not.toContain("prairie-dune-quill");
     expect(card()).toContain("desk is linked.");
+    await page.refresh();
+    await page.refresh();
+    expect(card()).toContain("desk is linked.");
+    response = hiccup;
+    await page.emit({ type: "devices.changed", data: {} });
+    response = linked;
+    await page.emit({ type: "devices.changed", data: {} });
     expect(card()).toContain("This home shares one account");
     expect(card()).toContain("pluxy setup");
     await press("Done");
@@ -1192,8 +1271,11 @@ describe("the page", () => {
       await act(async () => fresh.resolve(summary(1)));
       await settle();
       expect(count()).toBe("1");
+      const firstHour = new Date(2026, 11, 28, 0, 30);
       expect(
-        parts(page.root, "ch-column", "class").some((col) => attr(col, "aria-label")?.includes("12:30")),
+        parts(page.root, "ch-column", "class").some((col) =>
+          attr(col, "aria-label")?.includes(formatTime(firstHour, "clock")),
+        ),
       ).toBe(true);
     } finally {
       setSystemTime();

@@ -309,8 +309,19 @@ pluxy link http://192.168.1.20:7589
 ```
 
 An address is `http://host:port`, `https://host[:port]`, or a bare `host[:port]`, which means `http`
-on port 7589. Both computers then show the same **match phrase**, such as `amber-otter-maple`. Check
-that the phrases match, then approve on your home:
+on port 7589. Both computers then show a **match phrase**, such as `amber-otter-maple`.
+Check that the phrases match before approving.
+
+On your home, open **Overview** or **Devices**. To share specific accounts, select **Only chosen**
+and tick the accounts to share. Check the summary before choosing **Approve**. In this example,
+the computer gets Spare. Studio and any accounts you add later stay off.
+
+<img alt="Only chosen is selected. Spare is checked and Studio is unchecked." src="../assets/screens/approve-computer.webp" width="538">
+
+To link without sharing any accounts, leave all boxes unchecked and look for **Gets no accounts**.
+You can [change access later](#choose-accounts-for-one-computer).
+
+To approve from the command line with the default access, run the following on your home.
 
 ```bash
 pluxy device list                        # waiting requests and their match phrases
