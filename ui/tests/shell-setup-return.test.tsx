@@ -2,11 +2,12 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { act } from "preact/test-utils";
 import type { Account } from "../kit/api";
 import type { Host, Reply } from "../kit/host";
+import { SetupPage } from "../kit/pages/setup";
 import type { PrivacyState } from "../kit/privacy";
 import { type PageDef, SETUP_PAGE, Shell } from "../kit/shell";
 import type { ThemeState } from "../kit/theme/state";
 import { all, fakeWindow, mountIn, restoreDom, settle } from "./fakeDom";
-import { account, attribute, withPart } from "./setupWorld";
+import { account, attribute, flush, goRail, withPart, world } from "./setupWorld";
 
 const place = { hash: "" };
 const calls: string[] = [];
@@ -125,3 +126,43 @@ test("Home does not ask to go back to Setup once an account serves", async () =>
   await goTo("#/home");
   expect(calls).toContain("POST /setup/done");
 });
+
+for (const { firstRun, address, settingsHost } of [
+  { firstRun: true, address: "https://studio.test", settingsHost: "studio.test:443" },
+  { firstRun: false, address: "https://studio.test", settingsHost: "st***st:443" },
+  { firstRun: false, address: "http://127.0.0.1:45851", settingsHost: "127.0.0.1:45851" },
+  { firstRun: false, address: "https://studio.test", settingsHost: undefined },
+]) {
+  test(`Setup uses the start switch label for ${settingsHost ?? "the web panel"}`, async () => {
+    place.hash = "#/setup";
+    const { host } = world({
+      firstRun,
+      address,
+      reply: ({ path }) =>
+        path === "/status"
+          ? {
+              status: 200,
+              body: { extensions: [], starts_with_computer: false, can_start_with_computer: true },
+            }
+          : undefined,
+    });
+    const { root } = await mountIn(
+      <Shell
+        host={host}
+        themes={themes}
+        privacy={privacy}
+        surface={settingsHost ? "app" : "page"}
+        settingsHost={settingsHost}
+        pages={[{ id: SETUP_PAGE, title: "Setup", render: () => <SetupPage /> }]}
+      />,
+    );
+    await flush();
+    await goRail(root, "done");
+    const [row] = withPart(root, "setup-start");
+    const label = "Start with the computer";
+    const expected = settingsHost ? `${label} · ${settingsHost}` : label;
+    expect(row?.textContent).toStartWith(expected);
+    expect(row && all(row, "label")[0]?.textContent).toBe(expected);
+    if (settingsHost !== "studio.test:443") expect(row?.textContent).not.toContain("studio.test");
+  });
+}

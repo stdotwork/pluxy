@@ -411,7 +411,7 @@ export function DoneStep(props: { nav: SetupNav; options?: SetupOptions }) {
       )}
       {keep ?? (
         <StartWithComputerRow
-          onlyWhenOff
+          setup
           wrap={(row) => (
             <section class="setup-start" data-part="setup-start">
               {row}
