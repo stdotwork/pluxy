@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"io"
 	"slices"
 	"strings"
 	"testing"
@@ -145,4 +146,47 @@ func TestLiveDeviceSelectionShowsWrappedReport(t *testing.T) {
 			}
 		}
 	}
+}
+
+func TestLiveDeviceShortScreen(t *testing.T) {
+	before := screenOf
+	size := screen{width: 40, height: 8}
+	screenOf = func(io.Writer, func(string) string) screen { return size }
+	t.Cleanup(func() { screenOf = before })
+	h := &management.LinkStatus{State: management.LinkLinked, Name: "melbourne-studio-macbook-pro-01", Home: &management.LinkHome{Name: "Studio"}, Connection: management.ConnectionOffline}
+	o := &overview{link: h}
+	for _, name := range []string{"Borrowed", "Borrowed2"} {
+		o.accounts = append(o.accounts, person(name, name, "codex", func(a *management.Account) { a.Source = "home" }))
+	}
+	v := &live{x: &invocation{stdout: io.Discard, client: &management.Client{}}, seen: o}
+	check := func(key string, want ...string) {
+		t.Helper()
+		v.press(key)
+		v.draw()
+		got := strings.Join(v.drawn, "\n")
+		for _, part := range want {
+			if !strings.Contains(got, part) {
+				t.Fatalf("missing %q at %dx%d after %q:\n%s", part, size.width, size.height, key, got)
+			}
+		}
+	}
+	check("d", h.Name, "Home offline", "pluxy link status", "Borrowed ", "↑↓ scroll")
+	check("j", "Borrowed2")
+	h.Name = strings.Repeat("東", 61) + "-02"
+	check("k", "-02", "Home offline", "Borrowed ")
+	size = screen{width: 48, height: 9}
+	check("\x1b[B", "-02", "Borrowed2")
+	size = screen{width: 80, height: 24}
+	h.Connection = management.ConnectionOnline
+	check("k", "Home online", "Borrowed ", "Borrowed2")
+
+	size = screen{width: 40, height: 8}
+	current := true
+	o.link = nil
+	o.devices = []management.Device{
+		{ID: "studio", Name: "Studio", Online: true, Status: &management.DeviceStatus{Current: &current, RoutingCurrent: &current, RoutingState: management.RoutingApplied}},
+		{ID: "laptop", Name: h.Name, Status: &management.DeviceStatus{}},
+	}
+	check("", "Studio", "applied")
+	check("j", "-02", "› ", "offline", "disconnect")
 }

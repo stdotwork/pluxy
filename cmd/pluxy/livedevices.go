@@ -136,23 +136,26 @@ func (v *live) deviceBody(s screen) []line {
 		head = toned(strong, "Devices  ").with(o.homeSummary("Home")...)
 	}
 	out := []line{head}
+	tableRoom := s.height - 2 - len(out) - 1
 	var rows []line
 	if linked {
 		h := o.link
-		out = append(out, text("This device  ").say(strong, h.Name).wrap(s.width)...)
+		var details []line
 		if h.Connection == management.ConnectionOffline {
-			out = append(out, toned(warn, "Check that pluxy is running on your home."))
+			details = append(details, toned(warn, "Check that pluxy is running at home."))
 		}
-		out = append(out, hint("Connection details  ", "pluxy link status"))
+		details = append(details, hint("Connection details  ", "pluxy link status"))
+		label := text("This device  ")
+		if label.width()+textWidth(h.Name) > s.width {
+			label = text("Here  ")
+		}
+		out = append(out, deviceTitle(label, h.Name, s.width, tableRoom-len(details)-1)...)
+		out = append(out, details...)
 		rows = o.borrowedRows(s.width)
 	} else {
 		if v.deviceID != "" {
-			name := toned(strong, o.devices[at].Name)
-			position := fmt.Sprintf("%d of %d  ", at+1, len(o.devices))
-			if len(position)+name.width() <= s.width {
-				name = toned(quiet, position).with(name...)
-			}
-			out = append(out, name.wrap(s.width)...)
+			position := toned(quiet, fmt.Sprintf("%d of %d  ", at+1, len(o.devices)))
+			out = append(out, deviceTitle(position, o.devices[at].Name, s.width, tableRoom-2)...)
 			rows = o.deviceTable(s.width, v.deviceID)
 		} else {
 			out = append(out, hint("Details  ", "pluxy device show <name>"))
@@ -162,9 +165,6 @@ func (v *live) deviceBody(s screen) []line {
 	if s.height > 9 && len(out) < s.height-4 {
 		out = append(out, nil)
 	}
-	if !linked && len(out) > s.height-4 {
-		out = out[1:]
-	}
 	if len(rows) == 0 {
 		return append(out, toned(quiet, "No accounts from home."))
 	}
@@ -172,6 +172,17 @@ func (v *live) deviceBody(s screen) []line {
 	out = append(out, rows[0])
 	rows = rows[1:]
 	return append(out, v.deviceWindow(rows, s.height-2-len(out))...)
+}
+
+func deviceTitle(prefix line, name string, width, room int) []line {
+	title := toned(strong, name)
+	if prefix.width()+title.width() <= width {
+		return []line{prefix.with(title...)}
+	}
+	if lines := title.wrap(width); len(lines) <= room {
+		return lines
+	}
+	return []line{title.cutMiddle(width)}
 }
 
 func (v *live) deviceWindow(rows []line, room int) []line {
