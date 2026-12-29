@@ -231,6 +231,7 @@ test("before choosing a method and entering a key, sharing names only computers 
   await settle();
   const check = () => {
     expect(page.text()).toContain("2 of 4 linked computers");
+    expect(page.text()).not.toContain(keepLabel);
     expect(page.text()).toContain("Studio");
     expect(page.text()).toContain("Travel");
     expect(page.text()).not.toContain("Desk");
@@ -285,19 +286,89 @@ test("private mode keeps the sharing count without naming computers", async () =
   await page.unmount();
 });
 
-test("a standalone computer has no sharing notice and a linked one defers to its home", async () => {
+const linkedDevice = ok({ state: "linked", core_id: "abc", name: "Laptop", home: { name: "Home" } });
+const keepLabel = "Keep on this computer";
+async function keepHere(root: FakeNode) {
+  const box = field(root, keepLabel);
+  expect(box.checked).toBe(false);
+  box.checked = true;
+  await act(async () => {
+    box.dispatchEvent(new Event("change"));
+  });
+}
+
+test("a subscription can stay here before sign-in opens, and Add another restores the default", async () => {
+  const w = world({ reply: (c) => (c.path === "/link" ? linkedDevice : loginDone(c)) });
+  const page = await w.mount(<AddAccountPage />);
+  expect(page.text()).toContain("all accounts");
+  await keepHere(page.root);
+  await begin(page.root, "Claude subscription");
+  expect(w.posts()[0]?.body).toMatchObject({ method: "browser", only_here: true });
+  await click(must(labelled(page.root, "Add another"), "add another"));
+  expect(field(page.root, keepLabel).checked).toBe(false);
+  await begin(page.root, "Claude subscription");
+  expect(w.posts()[1]?.body).toEqual({ extension: "pluxy/claude", method: "browser", input: {} });
+  await page.unmount();
+});
+
+test("a key keeps its placement through a failed check and a change of link", async () => {
+  jest.useFakeTimers();
+  let link = linkedDevice;
+  const sent = deferred<Reply<unknown>>();
+  const w = world({
+    reply: (c) => {
+      if (c.path === "/link") return link;
+      if (c.method === "POST" && c.path === "/accounts") return sent.promise;
+    },
+  });
+  const page = await w.mount(<AddAccountPage />);
+  await begin(page.root, "API key");
+  await type(field(page.root, "API key"), "example");
+  await keepHere(page.root);
+  link = failure(503, "offline", "unreachable");
+  await advance(5000);
+  expect(page.text()).toContain("Could not check account sharing.");
+  expect(field(page.root, keepLabel).checked).toBe(true);
+  link = local;
+  await click(must(labelled(page.root, "Try again"), "retry"));
+  expect(field(page.root, keepLabel).checked).toBe(true);
+  link = linkedDevice;
+  await advance(5000);
+  expect(field(page.root, keepLabel).checked).toBe(true);
+  await submit(must(all(page.root, "form")[0], "form"));
+  expect(page.text()).not.toContain(keepLabel);
+  expect(w.posts().map((p) => p.body)).toEqual([
+    { extension: "pluxy/claude", method: "api_key", input: { api_key: "example" }, only_here: true },
+  ]);
+  sent.resolve(ok({ login: login("done") }));
+  await page.unmount();
+});
+
+test("Setup can keep a new sign-in here even when sharing cannot be checked", async () => {
+  const w = world({
+    reply: (c) => (c.path === "/link" ? failure(503, "offline", "unreachable") : loginDone(c)),
+  });
+  const page = await w.mount(<AddAccountPage embedded providers={[{ id: "pluxy/claude" }]} />);
+  await keepHere(page.root);
+  await begin(page.root, "Claude subscription");
+  expect(w.posts()[0]?.body).toMatchObject({ only_here: true });
+  await page.unmount();
+});
+
+test("only a linked device offers to keep an account here when sharing is known", async () => {
   const page = await world().mount(<AddAccountPage />);
   expect(withAttr(page.root, "data-part", "sharing-preview")).toHaveLength(0);
+  expect(page.text()).not.toContain(keepLabel);
   await page.unmount();
   const w = world({
     reply: (c) => {
       if (c.path === "/devices") return sharing();
-      if (c.path === "/link")
-        return ok({ state: "linked", core_id: "abc", name: "This computer", home: { name: "Home" } });
+      if (c.path === "/link") return linkedDevice;
     },
   });
   const linked = await w.mount(<AddAccountPage />);
   expect(linked.text()).toContain("your home");
+  expect(linked.text()).toContain(keepLabel);
   expect(linked.text()).not.toContain("Travel");
   await linked.unmount();
 });

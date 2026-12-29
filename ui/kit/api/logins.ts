@@ -59,6 +59,7 @@ export const loginsApi = (host: Host) => ({
     method: string;
     input?: Record<string, string>;
     quota_only?: boolean;
+    only_here?: boolean;
     proxy_url?: string;
     login_proxy_url?: string;
   }) => host.call<{ login: Login }>("POST", "/accounts", request),

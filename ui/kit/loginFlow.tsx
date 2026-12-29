@@ -1,4 +1,4 @@
-import type { TargetedInputEvent } from "preact";
+import type { ComponentChildren, TargetedInputEvent } from "preact";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { type Login, type LoginError, type LoginInput, type LoginMethod, problem } from "./api";
 import type { Reply } from "./host";
@@ -195,6 +195,8 @@ export interface LoginFlowProps {
   identities?: readonly string[];
   keptInputs?: string[];
   quotaOnly?: boolean;
+  onlyHere?: boolean;
+  beforeSubmit?: ComponentChildren;
   loginProxy?: string;
   keepProxy?: boolean;
   replacing?: boolean;
@@ -344,6 +346,7 @@ export function LoginFlow(props: LoginFlowProps) {
           extension: props.extension,
           method: props.method.method,
           input: values,
+          ...(props.onlyHere ? { only_here: true } : {}),
           ...(props.quotaOnly ? { quota_only: true } : {}),
           ...(props.loginProxy ? { login_proxy_url: props.loginProxy } : {}),
           ...(props.loginProxy && props.keepProxy ? { proxy_url: props.loginProxy } : {}),
@@ -648,6 +651,7 @@ export function LoginFlow(props: LoginFlowProps) {
             onReading={fileReading}
             onChange={(name, value) => setValues((all) => ({ ...all, [name]: value }))}
           />
+          {props.beforeSubmit}
           <div class="actions">
             <Button type="submit" variant="primary" disabled={readingFile}>
               {t("continue")}

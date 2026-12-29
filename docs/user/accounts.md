@@ -59,8 +59,9 @@ enter `https://proxy.example.com/v1`. pluxy adds the rest of the path for each r
 For a local server that needs no key, leave the API key blank. `--label` gives the account a name,
 and `--quota-only` adds an account only to show its quota, never to serve requests.
 
-On a computer linked to a home, a new account
-[goes to your home](devices.md#accounts-you-add-on-a-device); `--only-here` keeps it on this computer.
+On a linked computer, pluxy tries to [move new accounts to your home](devices.md#accounts-you-add-on-a-device).
+To keep one here, turn on **Keep on this computer** in **Add an account** before starting sign-in
+or submitting an API key. On the command line, use `--only-here`.
 
 If the sign-in is for an account pluxy already has, pluxy adds nothing and prints the command that
 puts the new sign-in on the existing account (`--update-existing`).

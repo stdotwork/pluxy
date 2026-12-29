@@ -588,12 +588,14 @@ there, nothing changes.
 
 ## Accounts you add on a device
 
-A sign-in or API key you add on a linked device goes to your home by itself. Your home then holds the
-account and lends it back, so it works on the device and on every other one. While your home is offline,
-or while a move is not possible, the account works on the device alone; `pluxy account list` says why,
-and the device tries again by itself.
+By default, a linked device tries to send a new sign-in or API key to your home. Your home then
+holds the account and lends it back to the device. Its sharing settings decide which other devices
+receive it. While your home is offline or a move is blocked, the account works on the device alone.
+Run `pluxy account list` to see why. The device tries again by itself.
 
-To keep an account on the device, add it with `--only-here`. Change your mind later with:
+To keep an account on the device, turn on **Keep on this computer** in **Add an account** before
+starting sign-in or submitting an API key. On the command line, add it with `--only-here`.
+You can change your mind later with these commands.
 
 ```bash
 pluxy account set <account> only_here=false   # send it to your home by itself
