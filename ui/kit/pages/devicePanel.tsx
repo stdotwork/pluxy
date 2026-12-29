@@ -804,7 +804,7 @@ export function ProviderPanel(props: {
                   <AccountName row={row} />
                 </a>
                 <span class="dpane-why">{sharing(row)}</span>
-                {devices.length > 0 && row.account?.source === "login" && !row.account.disabled && (
+                {devices.length > 0 && row.account?.source === "login" && (
                   <Button
                     size="small"
                     variant="ghost"

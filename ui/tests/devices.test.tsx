@@ -2976,7 +2976,7 @@ test("a provider's details list who used it, and which accounts stay on your hom
   expect(pane(m.root).textContent).toContain("Work CodexStays here: it needs a new sign-in here");
 });
 
-test("a turned-off account keeps its request history without suggesting access or sharing", async () => {
+test("a turned-off account keeps its request history and links to the paused sharing choices", async () => {
   const w = world({
     devices: home(laptop),
     traffic: dayOf(trafficOf()),
@@ -2989,8 +2989,10 @@ test("a turned-off account keeps its request history without suggesting access o
   await w.click(provider);
   expect(pane(m.root).textContent).toContain("work laptop20");
   expect(pane(m.root).textContent).toContain("Work CodexTurned off");
-  expect(pane(m.root).textContent).not.toContain("View sharing");
   expect(all(pane(m.root), "a").map((a) => attr(a, "href"))).toContain("#/accounts/acc-1");
+  await w.click(button(pane(m.root), "View sharing"));
+  expect(m.text()).toContain("Sharing is paused");
+  expect(m.text()).toContain("Reported ready 0");
 });
 
 test("mixed provider accounts distinguish turned-off sign-ins from sharing choices", async () => {
@@ -3004,7 +3006,7 @@ test("mixed provider accounts distinguish turned-off sign-ins from sharing choic
   await w.click(provider);
   expect(pane(m.root).textContent).toContain("Work Codex1 of 1 set to receive it");
   expect(pane(m.root).textContent).toContain("SpareTurned off");
-  expect(all(pane(m.root), "button").filter((b) => b.textContent === "View sharing")).toHaveLength(1);
+  expect(all(pane(m.root), "button").filter((b) => b.textContent === "View sharing")).toHaveLength(2);
 });
 
 test("provider and account details count configured recipients, including offline computers", async () => {
