@@ -5,6 +5,7 @@ import { usePrivacy } from "../privacy";
 import { stateText } from "../states";
 import { strings } from "../strings";
 import { Notice, Time } from "../ui";
+import { reportedAccount } from "./accountSharing";
 import { canTest, useTests } from "./accountTest";
 import { type Computer, reportFaults, reportTiming } from "./computers";
 import { Section } from "./detailPane";
@@ -154,7 +155,7 @@ export function DeviceHealth({
                     a.disabled || a.state === "ok" || a.state === "ready" ? "dpane-end" : "device-failed"
                   }
                 >
-                  {stateText(a.disabled ? "disabled" : a.state, "account")}
+                  {reportedAccount(a, timing === "current" ? own : undefined).text}
                 </span>
                 {help && <div class="device-check">{help}</div>}
                 {fix && (

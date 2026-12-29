@@ -1,5 +1,6 @@
 import type { Account } from "../api/accounts";
-import type { Device, LentAccount } from "../api/devices";
+import type { Device, DeviceAccount, LentAccount } from "../api/devices";
+import { isQuotaOnly, quotaOnlyWord } from "../parts/quotaOnly";
 import { stateText, stateTone } from "../states";
 import { strings } from "../strings";
 import { reportTiming } from "./computers";
@@ -25,6 +26,7 @@ const t = strings("accountSharing", {
   provider: "Provider unavailable",
   adding: "Adding provider",
   off: "Sharing is paused while this account is turned off.",
+  quota: "pluxy shows this account’s quota and sends it no requests.",
   unavailable: "Your home isn’t sharing this account.",
   reason: "Sharing unavailable · {why}",
   unknown: "Your home hasn’t reported whether it can share this account.",
@@ -33,11 +35,23 @@ const t = strings("accountSharing", {
 export function sharingNote(a: Account, loan: LentAccount | undefined, privateMode: boolean) {
   if (a.disabled) return t("off");
   if (!loan) return t("unknown");
-  if (loan.lent) return;
+  if (loan.lent) return isQuotaOnly(a) ? t("quota") : undefined;
   return loan.why && !privateMode ? t("reason", { why: loan.why }) : t("unavailable");
 }
 
-function accountReport(d: Device, a: Account) {
+export function reportedAccount(found: DeviceAccount, home?: Account) {
+  const state = found.disabled ? "disabled" : found.state;
+  const tone = stateTone(state, "account");
+  const healthy = ["ok", "ready", "active"].includes(state);
+  const quotaOnly = healthy && home && !home.disabled && isQuotaOnly(home);
+  return {
+    text: quotaOnly ? quotaOnlyWord() : stateText(state, "account"),
+    warn: state === "disabled" || tone === "warn" || tone === "danger",
+    ready: healthy && !quotaOnly,
+  };
+}
+
+function accountReport(d: Device, a: Account, shared: boolean) {
   const provider = d.providers?.find((p) => p.id === a.extension);
   const missing = provider || (a.extension && d.missing_providers?.includes(a.extension));
   const found =
@@ -64,14 +78,12 @@ function accountReport(d: Device, a: Account) {
       warn: false,
       ready: false,
     };
-  const state = found.disabled ? "disabled" : found.state;
-  const tone = stateTone(state, "account");
+  const report = reportedAccount(found, shared && !when ? a : undefined);
   return {
-    text: stateText(state, "account"),
+    ...report,
     at,
     when: [when, partial && t("partial")].filter(Boolean).join(" · "),
-    warn: state === "disabled" || tone === "warn" || tone === "danger",
-    ready: !when && !partial && ["ok", "ready", "active"].includes(state),
+    ready: !when && !partial && report.ready,
   };
 }
 
@@ -94,6 +106,6 @@ export function sharingFor(d: Device, a: Account, loan: LentAccount | undefined)
     home: t(home),
     shared: home === "shared",
     held: home === "update",
-    report: accountReport(d, a),
+    report: accountReport(d, a, home === "shared"),
   };
 }

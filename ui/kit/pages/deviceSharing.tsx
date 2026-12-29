@@ -30,7 +30,7 @@ const t = strings("deviceSharingView", {
   previous: "Previously · {state}",
   about: "How sharing is counted",
   counts:
-    "Reported ready requires a shared account and a complete report from this connection. To check lists the other selected computers. Offline computers can keep access until they reconnect or the sign-in expires.",
+    "Reported ready requires a shared account that can take requests and a complete report from this connection. Each computer’s routing decides when to use the account. To check lists the other selected computers. Offline computers can keep access until they reconnect or the sign-in expires.",
   online: "Online",
   offline: "Offline",
   never: "Not connected yet",

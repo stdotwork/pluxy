@@ -4723,3 +4723,49 @@ test("Sharing includes turned-off accounts and flags a missing home decision", a
   expect(next.text()).toContain("Your home hasn’t reported whether it can share this account.");
   expect(next.text()).toContain("To check 1");
 });
+
+test("Sharing follows quota-only changes without losing disabled, stale or problem reports", async () => {
+  const accounts = [codexAccount];
+  const fromHome = {
+    id: codexAccount.id,
+    source: "home",
+    name: "Work Codex",
+    extension: codexAccount.extension,
+    state: "ok",
+  };
+  const status = { accounts: [fromHome], packages: [], reported_at: EARLIER };
+  const w = world({
+    hash: "#/devices?view=sharing",
+    accounts,
+    devices: home(
+      deviceN(1, { status }),
+      deviceN(2, { status: { ...status, accounts: [{ ...fromHome, disabled: true }] } }),
+      deviceN(3, { status, online: false }),
+      deviceN(4, { status: { ...status, accounts: [{ ...fromHome, state: "needs_login" }] } }),
+      deviceN(5, { status, missing_providers: ["pluxy/codex"] }),
+      deviceN(6, { status: { ...status, more_accounts: 2 } }),
+    ),
+  });
+  const m = await w.mount();
+  const row = (name: string) => buttonWith(m.root, name).textContent;
+  expect(m.text()).toContain("Reported ready 1");
+  accounts[0] = { ...codexAccount, quota_only: true };
+  await w.emit("account.changed");
+  expect(m.text()).toContain("Reported ready 0");
+  expect(row("box-01")).toContain("Quota only");
+  expect(row("box-01")).not.toContain("Ready");
+  expect(row("box-02")).toContain("Turned off");
+  expect(row("box-03")).toContain("Before disconnect");
+  expect(row("box-03")).not.toContain("Quota only");
+  expect(row("box-04")).toContain("Needs sign-in");
+  expect(row("box-05")).toContain("Provider unavailable");
+  expect(row("box-06")).toContain("Partial report");
+  await w.click(buttonWith(m.root, "box-01"));
+  const report = () => all(pane(m.root), "li").find((li) => attr(li, "class") === "device-report-row");
+  expect(report()?.textContent).toContain("Quota only");
+  accounts[0] = codexAccount;
+  await w.emit("account.changed");
+  expect(m.text()).toContain("Reported ready 1");
+  expect(row("box-01")).toContain("Ready");
+  expect(report()?.textContent).toContain("Ready");
+});

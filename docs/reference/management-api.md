@@ -341,7 +341,7 @@ data: {"id":7,"type":"package.changed","at":"2026-12-01T10:00:02.5Z","data":{"id
 | `package.changed` | A package's state, version or error changed |
 | `package.log` | A package on trial wrote a log line |
 | `request.started`, `request.finished` | A client request was accepted, or ended with its usage record |
-| `account.changed` | An account's health, label or turned-off state changed, or it was added or removed. `turned_back_on` is `true` when core turned it on at its `disabled_until` |
+| `account.changed` | An account was added or removed, or its health, label, turned-off state or `quota_only` setting changed. `turned_back_on` is `true` when core turned it on at its `disabled_until` |
 | `outage.changed` | A provider started failing, a model started or stopped standing in for it, or the outage is over (`over`), with `answered` when the provider replied again |
 | `quota.updated` | Core read an account's quota, or a reply showed it |
 | `config.changed` | A new config revision changed the listed `sections` |

@@ -444,3 +444,20 @@ func TestTurningRemoteManagementOffEndsOnlyTheStreamsOfOtherComputers(t *testing
 	expectNext(t, elsewhere, ended)
 	expectNext(t, here, management.EventConfigChanged)
 }
+
+func TestAccountChangedForQuotaOnlyEvenWhenHealthStaysOK(t *testing.T) {
+	r := startRulesCore(t)
+	sub := r.core.Events().Subscribe([]string{management.EventAccountChanged}, "")
+	defer sub.Close()
+	for _, body := range []string{`{"quota_only":true}`, `{"quota_only":false}`} {
+		rec := manageCall(t, r.core.Management(), http.MethodPatch, "/accounts/a", body)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("PATCH %s: %d %s", body, rec.Code, rec.Body)
+		}
+		got, _ := awaitEvent[management.AccountChanged](t, sub, management.EventAccountChanged)
+		if got.ID != "a" || got.State != "ok" || got.OldState != "ok" {
+			t.Fatalf("event after %s = %+v", body, got)
+		}
+	}
+	expectNoEvent(t, sub)
+}
