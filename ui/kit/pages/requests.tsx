@@ -84,8 +84,9 @@ import {
 } from "./requestsVisit";
 import { pageTitle } from "./titles";
 import { ToolMark } from "./toolMark";
-import { useLocalComputer } from "./usageComputers";
+import { offlineBefore, UsageDelay, useLocalComputer } from "./usageComputers";
 import { restName } from "./usageNames";
+import { DEVICE_USAGE_MS } from "./usageRead";
 import { midnight } from "./usageView";
 import { useRunningElsewhere } from "./useComputers";
 
@@ -151,7 +152,6 @@ const t = strings("requests", {
 const NEARBY_MS = 5 * 60_000;
 const SHOW = 50;
 const DEVICE_POLL_MS = 5_000;
-const DEVICE_USAGE_MS = 500;
 const DAY_MS = 86_400_000;
 const PANE_ALONE = 760;
 const PANE_MOTION_MS = 160;
@@ -285,6 +285,12 @@ export function RequestsPage() {
     wanted && shown?.rows.find((e) => (answer?.seq ? e.seq === answer.seq : isWanted(e, wanted)));
   const open = opened?.seq;
   const local = opened && !onAnotherComputer(opened);
+  const otherFilters = filters.model || filters.provider || filters.account || filters.key;
+  const delayed = offlineBefore(
+    nearby ? [] : (currentDevices ?? []),
+    filters.device,
+    filters.until ? Date.parse(filters.until) : undefined,
+  ).filter((d) => filters.device || !otherFilters || shown?.rows.some((e) => e.device === d.id));
   const deviceNames = activityComputerNames(currentDevices, summary.data?.devices, p);
   const here = useLocalComputer(deviceNames.size > 0 || !!filters.device || (!!local && !nearby));
   const computer = local ? here : opened?.device;
@@ -1092,7 +1098,8 @@ export function RequestsPage() {
                 ) : nearby && shown.rows.length === 1 && last?.seq === nearby.seq ? (
                   <p>{t("alone")}</p>
                 ) : (
-                  last && (
+                  last &&
+                  !delayed.length && (
                     <p>
                       {t(hasFilters(filters) || searching ? "endMatching" : "end", {
                         when: endWhen(last.timestamp),
@@ -1256,13 +1263,18 @@ export function RequestsPage() {
           )}
         </Kept>
       )}
+      {!recordOff && !nearby && (
+        <UsageDelay delayed={delayed} nameOf={(id) => deviceNames.get(id) ?? p.id(id)} />
+      )}
       {!recordOff && filters.slow && (
         <p class="req-cost-note">{t("slowNote", { seconds: SLOW_MS / 1_000 })}</p>
       )}
       {!nearby && !recordOff && !filters.slow && (
-        <Kept key={end} by={[visit, accounts.data]}>
+        <Kept key={end} by={[visit, accounts.data, here]}>
           {() => (
             <RequestsChart
+              searching={searching}
+              here={here}
               filters={filters}
               account={accountValue(filters.account, accounts.data?.accounts)}
               hrefOf={(next) => `#/requests?${withSearch(queryOf(next), search)}`}

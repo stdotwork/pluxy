@@ -156,3 +156,22 @@ test("a day picked on the chart opens into its hours, and Any time leads back", 
   await page.getByRole("radio", { name: "Any time", exact: true }).check({ force: true });
   await expect(chart.locator(".ch-column")).toHaveCount(days);
 });
+
+test("the chart counts a burst of requests even while search narrows the list", async ({ page }) => {
+  await open(page);
+  const chart = page.getByRole("region", { name: "Requests over time" });
+  const today = chart.getByRole("link", { name: /^Today/ });
+  const before = await today.getAttribute("aria-label");
+  const count = Number(before?.match(/^Today: ([\d,]+)/)?.[1]?.replaceAll(",", ""));
+  expect(count).toBeGreaterThan(0);
+  const search = page.getByLabel("Search requests");
+  await search.fill("no-match-for-this-trace");
+  await expect(rows(page)).toHaveCount(0);
+  await send("gpt-demo-mini");
+  await send("claude-demo-haiku");
+  await expect(today).toHaveAccessibleName(new RegExp(`^Today: ${(count + 2).toLocaleString()}\\.`));
+  await expect(chart).toContainText("before text search");
+  await search.clear();
+  await expect(chart).not.toContainText("before text search");
+  await expect(rows(page).first()).toContainText("claude-demo-haiku");
+});

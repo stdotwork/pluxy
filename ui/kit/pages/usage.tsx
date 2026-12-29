@@ -414,6 +414,7 @@ function UsageFilters(props: {
   devices: readonly Device[];
   here?: string;
   showingDelay: boolean;
+  live: boolean;
   nameOf: NameOf;
   onView: (view: UsageView) => void;
 }) {
@@ -463,6 +464,7 @@ function UsageFilters(props: {
       })}
       {!(view.picks.device && props.showingDelay) && (
         <ComputerFilter
+          live={props.live}
           here={props.here}
           devices={props.devices}
           selected={view.picks.device}
@@ -493,7 +495,7 @@ export function UsagePage() {
   usePoll(accounts.reload, 60_000);
   const keys = useLoad("keys", api.clientKeys);
   const devices = useLoad("devices", api.devices);
-  const usage = useUsage(view, devices.reload);
+  const usage = useUsage(view, { reloadDevices: devices.reload });
   const devicesInHeader = useSaidInHeader(["devices"]);
   const here = useLocalComputer(
     !!devices.data?.devices.length || !!view.picks.device || view.by === "device",
@@ -567,9 +569,10 @@ export function UsagePage() {
       <UsageFilters
         here={here}
         view={view}
-        read={read}
+        read={isShown ? read : undefined}
         devices={linked}
         showingDelay={delayed.length > 0}
+        live={usage.following && !devices.loading}
         nameOf={nameOf}
         onView={onView}
       />
@@ -588,7 +591,7 @@ export function UsagePage() {
               {t("unknown")}
             </p>
           ) : (
-            <UsageDelay delayed={delayed} nameOf={nameOf} />
+            <UsageDelay delayed={delayed} nameOf={(id) => nameOf("device", id)} />
           )}
           <Phases
             load={load}

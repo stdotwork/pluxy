@@ -97,3 +97,16 @@ test("Usage explains a possible delay even before the first report and opens the
   await warning.getByRole("link", { name: "Desk" }).click();
   await expect(page.getByLabel("Details: Desk")).toBeVisible();
 });
+
+test("Requests keeps the delay and computer link from Usage, even with no rows", async ({ page }) => {
+  await page.goto(`${core.base}/panel/#/usage?range=day&device=${DESK_ID}`);
+  const warning = page.getByRole("status").filter({ hasText: "Usage may be delayed" });
+  await expect(warning).toBeVisible();
+  await page.getByRole("link", { name: "See these requests" }).click();
+  await expect(page.getByRole("heading", { name: "Requests", exact: true })).toBeVisible();
+  await expect(warning.getByRole("link", { name: "Desk" })).toHaveAttribute("href", `#/devices/${DESK_ID}`);
+  await page.getByRole("button", { name: /Computer is Desk/ }).click();
+  await page.goto(`${core.base}/panel/#/requests?device=${"bc".repeat(16)}`);
+  await expect(page.getByRole("button", { name: /Computer is Server/ })).toBeVisible();
+  await expect(warning).toHaveCount(0);
+});

@@ -419,6 +419,36 @@ function requestPage(rows: (typeof finished)[], query: URLSearchParams) {
   });
 }
 
+test("a filtered chart ignores other models and batches arrivals during a slow read", async () => {
+  jest.useFakeTimers();
+  location.hash = "#/requests?model=m";
+  const slow = Promise.withResolvers<Answer>();
+  const chartReads: string[] = [];
+  const page = await mountWith(<RequestsPage />, (path) => {
+    if (path.startsWith("/usage?") && new URL(path, "http://localhost").searchParams.get("model") === "m") {
+      chartReads.push(path);
+      if (chartReads.length === 2) return slow.promise;
+    }
+    return requestsAnswer(path);
+  });
+  expect(chartReads).toHaveLength(1);
+  await page.hear("request.finished", { ...finished, seq: 8, model: "other" });
+  await advance(2000);
+  expect(chartReads).toHaveLength(1);
+  await page.hear("request.finished", { ...finished, seq: 9 });
+  await advance(2000);
+  expect(chartReads).toHaveLength(2);
+  for (const seq of [10, 11, 12]) {
+    await page.hear("request.finished", { ...finished, seq });
+    await advance(2000);
+  }
+  expect(chartReads).toHaveLength(2);
+  slow.resolve(requestsAnswer("/usage?"));
+  await settle();
+  await advance(2000);
+  expect(chartReads).toHaveLength(3);
+});
+
 test("Requests catches up once when queued usage arrives after the device reconnects", async () => {
   jest.useFakeTimers();
   const device = "d".repeat(32);
@@ -443,6 +473,7 @@ test("Requests catches up once when queued usage arrives after the device reconn
   expect(page.root.textContent).toContain("queued-5");
   expect(page.root.textContent).toContain("queued-1");
   expect(page.reads).not.toContain("/devices");
+  expect(page.reads.filter((path) => path.startsWith("/usage?"))).toHaveLength(1);
   expect(reads).toBe(before + 1);
 });
 
