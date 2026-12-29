@@ -5,7 +5,7 @@ import { useNow } from "../parts";
 import { usePrivacy } from "../privacy";
 import { strings } from "../strings";
 import { Notice, useKit } from "../ui";
-import type { Computer } from "./computers";
+import { type Computer, shownNames } from "./computers";
 import {
   AccountChoice,
   accessChoices,
@@ -110,10 +110,11 @@ export function DeviceGroups({
 }: Props) {
   const { api } = useKit();
   const p = usePrivacy();
-  const devices = computers.filter((c) => c.device);
-  const groups = [...new Set(devices.flatMap((c) => (c.device?.group ? [c.device.group] : [])))];
-  const groupName = groupNames(groups, p);
-  const [draft, setDraft] = useState<{ group: string; revision?: string }>();
+  const [draft, setDraft] = useState<{
+    group: string;
+    revision?: string;
+    unlinked: Map<string, string>;
+  }>();
   const edit = draft?.group;
   const [name, setName] = useState("");
   const [find, setFind] = useState("");
@@ -125,6 +126,19 @@ export function DeviceGroups({
   const [warnings, setWarnings] = useState<DeviceLimited[]>([]);
   const [saved, setSaved] = useState<{ group: string; offline: boolean }>();
   const { run, error, clearError } = useRun(reload);
+  const unlinked = new Map(draft?.unlinked);
+  if (draft) {
+    for (const [id, choice] of selection) unlinked.set(id, choice.name);
+    for (const c of computers) unlinked.delete(c.id);
+  }
+  const names =
+    p.on && unlinked.size
+      ? shownNames([...computers, ...[...unlinked].map(([id, name]) => ({ id, name }))], p)
+      : undefined;
+  const current = names ? computers.map((c) => ({ ...c, shown: names.get(c.id) ?? c.shown })) : computers;
+  const devices = current.filter((c) => c.device);
+  const groups = [...new Set(devices.flatMap((c) => (c.device?.group ? [c.device.group] : [])))];
+  const groupName = groupNames(groups, p);
   const gone = !!edit && !groups.includes(edit);
   const stale = !busy && !!edit && (gone || revisions?.[edit] !== draft?.revision);
   const locked = busy || stale || !!retryPreview;
@@ -133,7 +147,7 @@ export function DeviceGroups({
     const selected = devices.filter((c) => c.device?.group === group);
     setFind("");
     clearError();
-    setDraft({ group, revision: revisions && (group ? revisions[group] : "") });
+    setDraft({ group, revision: revisions && (group ? revisions[group] : ""), unlinked: new Map() });
     setName(group);
     setSelection(memberChoices(selected));
     setToolKeys(group ? (selected[0]?.device?.client_key_ids ?? null) : null);
@@ -173,7 +187,7 @@ export function DeviceGroups({
   const accessLocked = locked || needsReview || (members.length > 0 && choices.ambiguous);
   const review = {
     computers: available,
-    members,
+    isMember: (id: string) => selection.has(id),
     choices,
     accounts,
     toolKeys,
@@ -186,7 +200,7 @@ export function DeviceGroups({
         const c = byId.get(id);
         return c?.device?.group
           ? t("moved", { name: c.shown, group: groupName(c.device.group) })
-          : t("unlinked", { name: p.id(choice.name) });
+          : t("unlinked", { name: names?.get(id) ?? p.id(choice.name) });
       })
       .join(" ");
   }
@@ -365,10 +379,11 @@ export function DeviceGroups({
             {retryPreview
               ? retryPreview !== "pending" && <Button onClick={retryPreview}>{t("retry")}</Button>
               : stale && edit && !gone && <Button onClick={() => open(edit)}>{t("refresh")}</Button>}
-            {!locked && unavailable && (
+            {!locked && unavailable && draft && (
               <Button
                 onClick={() => {
                   clearError();
+                  setDraft({ ...draft, unlinked });
                   setSelection(new Map([...selection].filter(([id]) => !missing.has(id))));
                 }}
               >
@@ -400,7 +415,7 @@ export function DeviceGroups({
 
 interface Review {
   computers: Computer[];
-  members: string[];
+  isMember: (id: string) => boolean;
   choices: ReturnType<typeof accessChoices>;
   accounts: string[] | null;
   toolKeys: string[] | null;
@@ -482,14 +497,14 @@ function compare(
 
 function GroupChanges(props: Review & { keys: Choice[] | undefined; keyName?: (id: string) => string }) {
   if (props.stale) return null;
-  const { computers, members, choices, accounts, keys, toolKeys, keyName } = props;
+  const { computers, isMember, choices, accounts, keys, toolKeys, keyName } = props;
   const offered = [...choices.labels].map(([id, name]) => ({ id, name }));
   const groups = new Map<string, { names: string[]; title: "leaving" | "joining" | ""; lines: Line[] }>();
   let delayed = false;
   for (const computer of computers) {
     const { device, id } = computer;
     if (!device) continue;
-    const leaving = !members.includes(id);
+    const leaving = !isMember(id);
     if (leaving && !device.group) continue;
     const title = leaving ? "leaving" : device.group ? "" : "joining";
     const lines: Line[] = [];

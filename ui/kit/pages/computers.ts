@@ -144,14 +144,15 @@ export function shownNames(
   computers: readonly { id: string; name: string }[],
   p: Privacy,
 ): Map<string, string> {
-  const shown = computers.map((c) => ({ id: c.id, name: p.id(c.name) }));
-  const alike = (name: string) => shown.filter((c) => c.name === name).length > 1;
-  return new Map(
-    shown.map(({ id, name }) => [
-      id,
-      p.on && id !== HERE && id !== HOME && alike(name) ? `${name} · ${id.slice(0, 6)}` : name,
-    ]),
-  );
+  const shown = new Map(computers.map((c) => [c.id, p.id(c.name)]));
+  if (!p.on) return shown;
+  const counts = new Map<string, number>();
+  for (const name of shown.values()) counts.set(name, (counts.get(name) ?? 0) + 1);
+  for (const [id, name] of shown) {
+    if (id !== HERE && id !== HOME && (counts.get(name) ?? 0) > 1)
+      shown.set(id, `${name} · ${id.slice(0, 6)}`);
+  }
+  return shown;
 }
 
 export function activityComputerNames(

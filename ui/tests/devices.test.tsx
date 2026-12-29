@@ -3638,6 +3638,42 @@ test("a group compares active choices and future additions, excluding computers 
   expect(review()).not.toContain("added");
 });
 
+test("private group choices keep their distinguishing names when a selected computer unlinks", async () => {
+  const alpha = deviceN(1, { id: "123abc".padEnd(32, "0"), name: "Desk-Alpha", access_revision: "one" });
+  const beta = deviceN(2, { id: "456def".padEnd(32, "0"), name: "Desk-Beta", access_revision: "two" });
+  const devices = { ...home(alpha, beta), group_access_revisions: true };
+  const w = world({ devices, accounts: [codexAccount] });
+  const m = await w.mountTree(
+    <PrivacyContext.Provider value={privacyMasks(true)}>
+      <DevicesPage />
+    </PrivacyContext.Provider>,
+  );
+  const labels = () => all(m.root, "label").map((l) => l.textContent);
+  const a = "D***a · 123abc";
+  const b = "D***a · 456def";
+  await w.click(button(m.root, "New group"));
+  await change(ticks(m.root)[0]);
+  await change(ticks(m.root)[1]);
+  expect(labels()).toContain(a);
+  expect(labels()).toContain(b);
+  w.state.devices = { ...devices, devices: [{ ...beta, access_revision: "three", limited_to: [] }] };
+  await w.emit("devices.changed");
+  expect(m.text()).toContain(`${a} is no longer linked`);
+  expect(labels()).toContain(b);
+  expect(ticks(m.root)[0]?.checked).toBe(true);
+  for (const raw of [alpha.name, beta.name, alpha.id, beta.id]) expect(m.text()).not.toContain(raw);
+  await w.click(button(m.root, "Remove from draft"));
+  expect(m.text()).not.toContain(a);
+  expect(m.text()).toContain(`Access changed for ${b}`);
+  await w.click(button(m.root, "Review changes"));
+  expect(labels()).toContain(b);
+  expect(parts(m.root, "group-changes")[0]?.textContent).toContain(`Joining · ${b}`);
+  await w.click(button(m.root, "Cancel"));
+  await w.click(button(m.root, "New group"));
+  expect(labels()).toContain("D***a");
+  expect(labels()).not.toContain(b);
+});
+
 test("group review masks names, groups long lists and warns if a selected computer moves", async () => {
   const accounts = Array.from({ length: 6 }, (_, i) => ({
     ...codexAccount,
