@@ -519,6 +519,66 @@ test("a new device can recheck sharing and choose tools without adding an accoun
   expect(w.calls.filter((c) => c.method === "POST" && c.path !== "/setup/scan")).toEqual([]);
 });
 
+test("a linked computer can choose tools with its own account while waiting for sharing", async () => {
+  const { w, m } = await mount({
+    firstRun: false,
+    picks: [CLAUDE_RUNS],
+    reply: ({ path }) => {
+      if (path === "/link")
+        return {
+          status: 200,
+          body: { state: "linked", name: "Kitchen", home: { name: "Desk" }, connection: "online" },
+        };
+      if (path === "/models") return { status: 200, body: { models: [{ id: "a", accounts: [WORK.id] }] } };
+    },
+  });
+  expect(primaryOf(m.root).textContent).toBe("Check again");
+  w.state.accounts = [WORK];
+  await press(primaryOf(m.root));
+  expect(text(m.root)).toContain("No accounts from home yet.");
+  expect(text(m.root)).toContain("An account on Kitchen is ready.");
+  expect(text(m.root)).toContain("Save group");
+  expect(primaryOf(m.root).textContent).toBe("Choose tools");
+  await press(buttonIn(foot(m.root), "Check again"));
+  await press(primaryOf(m.root));
+  expect(atStep(m.root)).toBe("tools");
+});
+
+test("link setup needs a ready account with a chat model and counts only shared accounts as received", async () => {
+  place.hash = "#/setup?link";
+  const chat = { id: "a", accounts: [WORK.id, HOME.id] };
+  const shared = { ...HOME, source: "home" } satisfies Account;
+  let models: object[] | undefined = [chat];
+  const { w, m } = await mount({
+    accounts: [WORK, shared],
+    reply: ({ path }) => {
+      if (path === "/link")
+        return { status: 200, body: { state: "linked", name: "Kitchen", connection: "online" } };
+      if (path === "/models") return models ? { status: 200, body: { models } } : { status: 503 };
+    },
+  });
+  expect(text(m.root)).toContain("One account from home.");
+  w.state.accounts = [WORK, { ...shared, disabled: true }];
+  await w.emit("account.changed");
+  expect(text(m.root)).toContain("No shared account is ready");
+  expect(primaryOf(m.root).textContent).toBe("Choose tools");
+  for (models of [
+    undefined,
+    [],
+    [{ id: "old" }],
+    [{ ...chat, chat: false }],
+    [{ id: "a", accounts: [HOME.id] }],
+  ]) {
+    await w.emit("account.changed");
+    expect(primaryOf(m.root).textContent).toBe("Check again");
+    expect(text(m.root)).not.toContain("An account on Kitchen is ready.");
+  }
+  models = [chat];
+  w.state.accounts = [{ ...WORK, quota_only: true }];
+  await press(primaryOf(m.root));
+  expect(primaryOf(m.root).textContent).toBe("Check again");
+});
+
 test("a failed refresh, unavailable account or offline home cannot keep the last success on screen", async () => {
   place.hash = "#/setup?link";
   const link: { connection?: string } = { connection: "online" };
