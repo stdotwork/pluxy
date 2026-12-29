@@ -327,7 +327,9 @@ func (m *Manager) joinLent(held, moved Record, lease *protocol.Credential) error
 	takes := waiting && lease != nil
 	_, err := m.store.Update(held.ID, held.Registration, held.Version, func(r *Record) {
 		r.takeMove(MovedFrom{Move: moved.Moving.Move, At: m.now().UTC()})
-		r.Disabled = r.Disabled && moved.Disabled
+		if !moved.Disabled {
+			r.Disabled, r.OffUntil = false, nil
+		}
 		if takes {
 			r.Credential = *lease
 		}

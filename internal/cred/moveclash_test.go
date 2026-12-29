@@ -208,6 +208,7 @@ func TestAMovedAccountComesBackUnderItsOwnIDWhenTheHomeLendsItAgain(t *testing.T
 	lease := lent("mine").Credential
 	c.moveMineAsWork(t, &lease)
 	c.homeLends(t, 0, nil, leaseOf("work", "home-1st", jane))
+	c.turn(t, "mine", true)
 	c.homeLends(t, 0, nil)
 	c.has(t, "while your home does not lend it", map[string]string{"work": "access-work"})
 	c.m.Close()
@@ -216,6 +217,9 @@ func TestAMovedAccountComesBackUnderItsOwnIDWhenTheHomeLendsItAgain(t *testing.T
 	c.has(t, "after your home lent another user's account of that ID", map[string]string{"work": "access-work"})
 	c.homeLends(t, 0, nil, leaseOf("work", "home-2nd", jane))
 	c.has(t, "after your home lent it again", map[string]string{"mine": "home-2nd", "work": "access-work"})
+	c.isOff(t, "after your home lent it again", "mine", true)
+	c.homeLends(t, 1, nil, leaseOf("work", "home-other", map[string]string{"email": "ann@example.test"}))
+	c.has(t, "another user cannot take the moved account's ID", map[string]string{"work": "access-work"})
 	c.homeLends(t, 0, nil)
 
 	c.homeLends(t, 0, nil, leaseOf("mine", "home-joe", joe))
@@ -367,4 +371,40 @@ func TestAMoveSaysWhichIDTheAccountHasHere(t *testing.T) {
 	if here := c.handOver(t, "work", "move-b", "one", &lease); here != "work" {
 		t.Errorf("moved to an ID that another moved account keeps here, the account is here as %q, want work", here)
 	}
+}
+
+func TestMovingAnActiveAccountOverridesAnEarlierPause(t *testing.T) {
+	c := newClashRig(t, Options{})
+	work := leaseRecord("work")
+	work.Identity = jane
+	c.homeLends(t, 0, nil, work)
+	c.turn(t, "work", true)
+	c.homeLends(t, 0, nil)
+	lease := lent("mine").Credential
+	c.moveMineAsWork(t, &lease)
+	c.homeLends(t, 0, nil, work)
+	c.isOff(t, "after moving the active account here", "work", false)
+	c.homeLends(t, 0, nil)
+	c.m.Close()
+	c.start(t, Options{})
+	c.homeLends(t, 0, nil, work)
+	c.isOff(t, "after the home lends the moved account again", "work", false)
+}
+
+func TestAMoveOverridesAPauseEvenWhenTheFirstLeaseNeverComes(t *testing.T) {
+	c := newClashRig(t, Options{})
+	work := leaseRecord("work")
+	work.Identity = jane
+	c.homeLends(t, 0, nil, work)
+	c.turn(t, "work", true)
+	c.homeLends(t, 0, nil)
+	lease := lent("mine").Credential
+	c.moveMineAsWork(t, &lease)
+	c.now = c.now.Add(HandoverWait + time.Second)
+	c.homeLends(t, 0, nil)
+	c.has(t, "after the move stopped waiting for a lease", nil)
+	c.m.Close()
+	c.start(t, Options{})
+	c.homeLends(t, 0, nil, work)
+	c.isOff(t, "after the home lends the account for the first time since the move", "work", false)
 }

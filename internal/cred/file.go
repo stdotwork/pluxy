@@ -1,6 +1,8 @@
 package cred
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,6 +14,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/stdotwork/pluxy/internal/private"
 )
@@ -309,6 +312,47 @@ func (f FileBackend) LoadKeptIDs() ([]KeptID, error) {
 
 func (f FileBackend) SaveKeptIDs(ids []KeptID) error {
 	return storeError(f.saveBeside(keptIDsName, keptIDsFile{Accounts: ids}))
+}
+
+const pausePrefix = ".lease-pauses-"
+
+func pauseFile(home string) string {
+	return fmt.Sprintf("%s%x", pausePrefix, sha256.Sum256([]byte(home)))
+}
+
+func (f FileBackend) LoadLeasePauses(home string) (map[string]*time.Time, error) {
+	var pauses map[string]*time.Time
+	err := f.loadBeside(pauseFile(home), &pauses)
+	return pauses, storeError(err)
+}
+
+func (f FileBackend) SaveLeasePauses(home string, pauses map[string]*time.Time) error {
+	return storeError(f.saveBeside(pauseFile(home), pauses))
+}
+
+func (f FileBackend) KeepLeasePauses(home string) error {
+	root, err := f.open(false)
+	if err != nil {
+		return storeError(err)
+	}
+	defer root.Close()
+	entries, err := fs.ReadDir(root.FS(), ".")
+	if err != nil {
+		return storeError(err)
+	}
+	keep := pauseFile(home)
+	for _, e := range entries {
+		suffix, ok := strings.CutPrefix(e.Name(), pausePrefix)
+		if !ok || e.Name() == keep || !e.Type().IsRegular() {
+			continue
+		}
+		if digest, err := hex.DecodeString(suffix); err == nil && len(digest) == sha256.Size {
+			if err := root.Remove(e.Name()); err != nil {
+				return storeError(err)
+			}
+		}
+	}
+	return nil
 }
 
 func (f FileBackend) loadBeside(name string, into any) error {

@@ -30,6 +30,7 @@ A link token opens the link routes and nothing else. The management API answers 
 | `state/home-usage.jsonl`, `state/home-usage.json` | Device | Usage records with their home ID and the highest numbers sent and acknowledged |
 | `state/home-usage-saved-*` | Device | Queues set aside on a change of home or during recovery |
 | `credentials/.kept-ids` | Device | IDs of moved accounts that kept another ID than the home's |
+| `credentials/.lease-pauses-<home hash>` | Device | Local pauses on accounts the home has stopped lending |
 | `state/link-ended.json` | Device or former device | Why the last link or request ended |
 
 Every file is mode 0600. A device deletes the `home-*` files when it unlinks, except usage it had
@@ -191,6 +192,18 @@ that pass, marked with the home's core id. It never renews a lent account and ne
 in the last 2 minutes before expiry. A lent account whose ID is one of the device's own is ignored,
 unless the device moved that account to the home. When the link ends, the device removes every lent
 account; a request already running on one finishes.
+
+If a device has turned off an account that the home stops lending, it drops the account and keeps
+the pause until its deadline or the end of the link. The device matches the returning account by
+a hash of the home, account ID at home, extension and provider identity. Without a provider identity,
+a replacement under the same ID and extension also inherits the pause. A local account moved to the
+home keeps its own choice. If writing the pause fails, the device still drops the withdrawn account,
+reports the error and retries the write on the next lease update and at shutdown.
+
+If the device cannot read the pause file for this home, it keeps accounts it already has but waits
+to take new ones until it can read the file. Restore the file named in the log, or remove it to
+forget the saved pauses, then reconnect. Ending the link clears its file. Versions that predate
+this file ignore those pauses.
 
 **Background renewal.** A standalone pluxy renews a sign-in only when something uses it. A home with
 at least one device (or whose devices file cannot be read) renews every lendable sign-in in the

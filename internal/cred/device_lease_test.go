@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -624,4 +625,175 @@ func TestALeaseUnchangedAcrossADeviceRestartIsNotWrittenAgain(t *testing.T) {
 	if after, _ := m.Record("a"); after.Version != before.Version {
 		t.Errorf("an unchanged lease was written again after a restart: version %d -> %d", before.Version, after.Version)
 	}
+}
+
+func TestADeviceRemembersItsPauseWhileItsHomeStopsLending(t *testing.T) {
+	c := newClashRig(t, Options{})
+	work, play := leaseRecord("work"), leaseRecord("play")
+	work.Identity = jane
+	c.homeLends(t, 0, nil, work, play)
+	c.turn(t, "work", true)
+	until := c.now.Add(time.Hour)
+	if _, _, err := c.m.UpdateAccount("play", nil, nil, &Switch{Off: true, Until: &until}, nil); err != nil {
+		t.Fatal(err)
+	}
+	c.homeLends(t, 0, nil)
+	c.has(t, "while neither account is lent", nil)
+	c.m.Close()
+	c.start(t, Options{})
+	c.homeLends(t, 0, nil, work, play)
+	c.isOff(t, "after restarting while it was away", "work", true)
+	if r, ok := c.m.Record("play"); !ok || !r.Disabled || r.OffUntil == nil || !r.OffUntil.Equal(until) {
+		t.Fatalf("play came back off %v until %v, want off until %v", r.Disabled, r.OffUntil, until)
+	}
+	c.turn(t, "work", false)
+	c.homeLends(t, 0, nil)
+	c.now = until
+	c.homeLends(t, 0, nil, work, play)
+	c.isOff(t, "after turning it on", "work", false)
+	c.isOff(t, "after the pause ended", "play", false)
+}
+
+func TestADevicePauseBelongsToOneAccountOnOneLink(t *testing.T) {
+	for _, change := range []string{"identity", "provider", "home", "unlink"} {
+		t.Run(change, func(t *testing.T) {
+			c := newClashRig(t, Options{})
+			work := leaseRecord("work")
+			work.Identity = jane
+			c.homeLends(t, 0, nil, work)
+			c.turn(t, "work", true)
+			c.homeLends(t, 0, nil)
+			switch change {
+			case "identity":
+				work.Identity = joe
+			case "provider":
+				work.Extension = "test/other"
+			case "home":
+				if err := c.m.SetLeaseHome("home-2"); err != nil {
+					t.Fatal(err)
+				}
+			case "unlink":
+				if err := c.m.SetLeaseHome(""); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := c.m.SetLeaseHome("home-1"); err != nil {
+				t.Fatal(err)
+			}
+			c.homeLends(t, 0, nil, work)
+			c.isOff(t, "after a change of "+change, "work", false)
+			if change == "identity" {
+				work.Identity = jane
+				c.homeLends(t, 0, nil, work)
+				c.isOff(t, "after the original account returns", "work", true)
+			}
+		})
+	}
+}
+
+func TestPausesFollowTheirAccountsWhenAnotherUsesTheSameID(t *testing.T) {
+	c := newClashRig(t, Options{})
+	first, second := leaseRecord("work"), leaseRecord("work")
+	first.Identity, second.Identity = jane, joe
+	c.homeLends(t, 0, nil, first)
+	c.turn(t, "work", true)
+	c.homeLends(t, 0, nil)
+	c.homeLends(t, 0, nil, second)
+	until := c.now.Add(time.Hour)
+	if _, _, err := c.m.UpdateAccount("work", nil, nil, &Switch{Off: true, Until: &until}, nil); err != nil {
+		t.Fatal(err)
+	}
+	c.homeLends(t, 0, nil, first)
+	if r, ok := c.m.Record("work"); !ok || !r.Disabled || r.OffUntil != nil {
+		t.Fatalf("the first account came back off %v until %v, want off indefinitely", r.Disabled, r.OffUntil)
+	}
+	other := leaseRecord("work")
+	other.Extension = "test/other"
+	c.homeLends(t, 0, nil, other)
+	c.isOff(t, "on another provider", "work", false)
+	c.m.Close()
+	c.start(t, Options{})
+	c.homeLends(t, 0, nil, second)
+	if r, ok := c.m.Record("work"); !ok || !r.Disabled || r.OffUntil == nil || !r.OffUntil.Equal(until) {
+		t.Fatalf("the second account came back off %v until %v, want off until %v", r.Disabled, r.OffUntil, until)
+	}
+	c.homeLends(t, 0, nil)
+	c.now = until
+	c.homeLends(t, 0, nil, first)
+	c.isOff(t, "at the second account's deadline", "work", true)
+}
+
+func TestADeviceDropsTheLeaseAndRetriesSavingItsPause(t *testing.T) {
+	c := newClashRig(t, Options{})
+	work := leaseRecord("work")
+	c.homeLends(t, 0, nil, work)
+	c.turn(t, "work", true)
+	path := filepath.Join(c.dir, pauseFile("home-1"))
+	if err := os.Mkdir(path, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	errs := c.m.SetLeased("home-1", nil, nil)
+	var unsaved *UnsavedError
+	if len(errs) != 1 || !errors.As(errs[0], &unsaved) {
+		t.Errorf("withdrawing the account returned %v, want the unsaved pause", errs)
+	}
+	c.has(t, "while the pause cannot be saved", nil)
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	c.homeLends(t, 0, nil)
+	c.m.Close()
+	c.start(t, Options{})
+	c.homeLends(t, 0, nil, work)
+	c.isOff(t, "after storage recovered and the device restarted", "work", true)
+}
+
+func TestADeviceWaitsForItsPausesBeforeTakingANewLease(t *testing.T) {
+	t.Run("next lease", func(t *testing.T) { checkPauseRecovery(t, false) })
+	t.Run("shutdown", func(t *testing.T) { checkPauseRecovery(t, true) })
+}
+
+func checkPauseRecovery(t *testing.T, restart bool) {
+	c := newClashRig(t, Options{})
+	work, play, away := leaseRecord("work"), leaseRecord("play"), leaseRecord("away")
+	c.homeLends(t, 0, nil, work, play, away)
+	c.turn(t, "work", true)
+	c.turn(t, "away", true)
+	c.homeLends(t, 0, nil, play, away)
+	c.m.Close()
+	path := filepath.Join(c.dir, pauseFile("home-1"))
+	saved := path + ".saved"
+	if err := os.Rename(path, saved); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("broken"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	store, err := Open(FileBackend{Dir: c.dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.m = NewManager(store, single{&fakeProvider{}}, Options{})
+	t.Cleanup(c.m.Close)
+	if err := c.m.SetLeaseHome("home-1"); err == nil || !strings.Contains(err.Error(), "restore") {
+		t.Fatalf("unreadable pauses: %v, want a recovery instruction", err)
+	}
+	if errs := c.m.SetLeased("home-1", []Record{work, play}, nil); len(errs) == 0 {
+		t.Fatal("the device did not report its unreadable pauses")
+	}
+	c.has(t, "until pauses can be read", map[string]string{"play": play.Credential.AccessToken})
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(saved, path); err != nil {
+		t.Fatal(err)
+	}
+	if restart {
+		c.m.Close()
+		c.start(t, Options{})
+	}
+	c.homeLends(t, 0, nil, work, play, away)
+	c.isOff(t, "withdrawn while the pause file was unreadable", "away", true)
+	c.isOff(t, "after the pause file returned", "work", true)
+	c.isOff(t, "after the pause file returned", "play", false)
 }

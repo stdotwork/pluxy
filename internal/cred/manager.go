@@ -303,7 +303,9 @@ func (m *Manager) Close() {
 			log.Printf("error: credentials: account %s: saving its credential record failed again as core stops, so the next start reads the older record on disk: %v", m.logName(id), err)
 		}
 	}
-	m.store.Close()
+	if err := m.store.Close(); err != nil {
+		log.Printf("error: closing credential store: %v", err)
+	}
 }
 
 func (m *Manager) Accounts() []route.Account {
@@ -1184,6 +1186,9 @@ func (m *Manager) SetLeased(home string, leases []Record, keep []string) []error
 	m.leaseMu.Lock()
 	defer m.leaseMu.Unlock()
 	var errs []error
+	if err := m.store.retryLeaseChoices(); err != nil {
+		errs = append(errs, err)
+	}
 	offered, kept, lent := map[string]bool{}, map[string]bool{}, map[string]bool{}
 	for _, id := range keep {
 		offered[id], kept[id] = true, true
@@ -1219,19 +1224,20 @@ func (m *Manager) dropLeased(home string, kept map[string]bool) []error {
 		if r.Home == "" || r.Home != home || kept[r.idAtHome()] || m.AwaitsLease(r.ID) {
 			continue
 		}
-		if r.HomeID != "" {
-			if err := m.store.KeepID(r); err != nil {
-				errs = append(errs, fmt.Errorf("account %s: its home no longer lends it, but the ID it keeps here could not be saved: %w", route.LogName(r.ID, r.Name()), err))
-				continue
-			}
-		}
-		if err := m.remove(r.ID); err != nil && !errors.Is(err, ErrNotFound) {
+		if err := m.dropLease(r); err != nil {
 			errs = append(errs, err)
-			continue
 		}
-		log.Printf("credentials: account %s removed: its home %s no longer lends it", route.LogName(r.ID, r.Name()), home)
 	}
 	return errs
+}
+
+func (m *Manager) dropLease(r Record) error {
+	removed, err := m.store.dropLease(r)
+	if removed {
+		m.forget(r.ID)
+		log.Printf("credentials: account %s removed: its home %s no longer lends it", route.LogName(r.ID, r.Name()), r.Home)
+	}
+	return err
 }
 
 func (m *Manager) movedCopies(home string) map[string][]Record {
@@ -1245,19 +1251,36 @@ func (m *Manager) movedCopies(home string) map[string][]Record {
 }
 
 func (m *Manager) borrow(home string, r Record, copies []Record) (Record, error) {
-	id, keeps := "", len(copies) > 0
-	if keeps {
+	matching := copies[:0]
+	for _, c := range copies {
+		if sameLeaseOwner(c, r) {
+			matching = append(matching, c)
+		} else if err := m.dropLease(c); err != nil {
+			return Record{}, err
+		}
+	}
+	copies = matching
+	id, key, pause, err := m.store.leaseChoices(home, r)
+	if err != nil && len(copies) == 0 {
+		return Record{}, err
+	}
+	if len(copies) > 0 {
 		id, r.Disabled, r.OffUntil, r.MovedFrom, r.EarlierMoves = copies[0].ID, copies[0].Disabled, copies[0].OffUntil, copies[0].MovedFrom, copies[0].EarlierMoves
-	} else {
-		id, keeps = m.store.KeptID(home, r)
+	} else if pause.Off && (pause.Until == nil || pause.Until.After(m.now())) {
+		r.Disabled, r.OffUntil = true, pause.Until
 	}
 	next, err := m.putLeased(home, r)
-	if keeps && errors.Is(err, ErrConflict) {
+	if id != "" && errors.Is(err, ErrConflict) {
 		r.HomeID, r.ID = r.ID, id
 		next, err = m.putLeased(home, r)
 	}
 	if err != nil {
 		return next, err
+	}
+	if pause.Off {
+		if err := m.store.clearPause(key); err != nil {
+			log.Printf("error: clearing a restored account pause: %v", err)
+		}
 	}
 	for _, c := range copies {
 		if c.ID == next.ID {
@@ -1317,7 +1340,7 @@ func (m *Manager) putLeased(home string, r Record) (Record, error) {
 		case found && (cur.HomeID != "" || r.HomeID != "") && cur.idAtHome() != r.idAtHome():
 			return Record{}, fmt.Errorf("%w: account %q here is the one its home has as %q, so its home's account %q is not used here", ErrConflict, cur.ID, cur.idAtHome(), r.idAtHome())
 		case found && (cur.ID != r.ID || cur.Extension != r.Extension):
-			if err := m.remove(cur.ID); err != nil && !errors.Is(err, ErrNotFound) {
+			if err := m.dropLease(cur); err != nil && !errors.Is(err, ErrNotFound) {
 				return Record{}, err
 			}
 			continue
@@ -1325,6 +1348,9 @@ func (m *Manager) putLeased(home string, r Record) (Record, error) {
 			return cur, nil
 		case found:
 			next, err := m.store.Update(cur.ID, cur.Registration, cur.Version, func(u *Record) {
+				if r.Disabled && !sameLeaseOwner(*u, r) {
+					u.Disabled, u.OffUntil = true, r.OffUntil
+				}
 				u.Home, u.HomeID, u.Credential, u.Account, u.Identity = home, r.HomeID, r.Credential, a, maps.Clone(r.Identity)
 				u.Label, u.Named, u.ProviderLabel, u.PublicID = r.Label, r.Named, r.ProviderLabel, r.PublicID
 				u.State, u.Reason, u.Renewing = StateActive, "", nil
