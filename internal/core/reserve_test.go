@@ -11,9 +11,11 @@ import (
 
 	"github.com/stdotwork/pluxy/internal/link"
 	"github.com/stdotwork/pluxy/internal/route"
+	"github.com/stdotwork/pluxy/internal/server"
 	"github.com/stdotwork/pluxy/internal/usage"
 	"github.com/stdotwork/pluxy/management"
 	"github.com/stdotwork/pluxy/sdk/llm"
+	"github.com/stdotwork/pluxy/sdk/protocol"
 )
 
 func startPricedDevice(t *testing.T, key string) *rulesCore {
@@ -169,6 +171,55 @@ func TestSpendReservationsStayOnTheRequestsLink(t *testing.T) {
 			t.Fatalf("after request %d, %d reservation messages, reserved %v and spent %v", i, messages.Load(), r.Reserved, r.Spent)
 		}
 	}
+}
+
+type heldEndpointInfo struct {
+	*Core
+	release chan struct{}
+}
+
+func (s heldEndpointInfo) Acquire() (*server.Generation, func()) {
+	g, done := s.Core.Acquire()
+	copy := *g
+	copy.Info = func(extension string) protocol.Info {
+		<-s.release
+		return g.Info(extension)
+	}
+	return &copy, done
+}
+
+func TestSharedKeyUsageBeforeAnAttemptWithoutAModel(t *testing.T) {
+	setTestHome(t)
+	home := startLinkCore(t)
+	shared := newKeyOn(t, home, "/client-keys", "Desk")
+	device := startPricedDevice(t, shared.Value).core
+	linkCores(t, home, device)
+	waitFor(t, "shared key", func() bool { return device.Config().KeyLabel(shared.Key.ID) == "Desk" })
+
+	src := heldEndpointInfo{device, make(chan struct{})}
+	body, send := io.Pipe()
+	req := httptest.NewRequest("POST", "/v1/alpha/search", body)
+	req.Header.Set("Authorization", "Bearer "+shared.Value)
+	req.Header.Set("Content-Type", "application/json")
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		defer body.Close()
+		server.NewHandler(src, nil).ServeHTTP(httptest.NewRecorder(), req)
+	}()
+	defer func() { send.Close(); close(src.release); <-done }()
+	if _, err := io.WriteString(send, `{"query":"hi"}`); err != nil {
+		t.Fatal(err)
+	}
+	onHome := func(id string) bool {
+		got := home.home.Running()[device.CoreID()]
+		return len(got) == 1 && got[0].KeyID == id && got[0].Model == "" && got[0].Provider == ""
+	}
+	waitFor(t, "home key during upload", func() bool { return onHome(shared.Key.ID) })
+	device.shared.Set(nil, nil)
+	send.Close()
+	own := device.keyID(shared.Value)
+	waitFor(t, "device key while selecting an account", func() bool { return onHome(own) })
 }
 
 func TestSharedKeyUsageFollowsSharingAtRouting(t *testing.T) {

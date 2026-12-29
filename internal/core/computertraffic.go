@@ -52,7 +52,7 @@ func (c *Core) followRunning() {
 		}
 	})
 	c.bgWG.Go(func() {
-		last := []management.ComputerRequest{}
+		var last, lastShared []management.ComputerRequest
 		var lastGeneration uint64
 		for {
 			select {
@@ -63,10 +63,13 @@ func (c *Core) followRunning() {
 			generation := c.LinkGeneration()
 			now, shared := c.runningHere(generation)
 			if generation == lastGeneration && slices.Equal(now, last) {
-				continue
+				if slices.Equal(shared, lastShared) {
+					continue
+				}
+			} else {
+				c.publishRunning("", now)
 			}
-			last, lastGeneration = now, generation
-			c.publishRunning("", now)
+			last, lastShared, lastGeneration = now, shared, generation
 			c.node.SetRunning(generation, shared)
 			select {
 			case <-c.bgCtx.Done():

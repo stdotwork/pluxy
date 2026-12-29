@@ -76,13 +76,13 @@ type running struct {
 	endpoint string
 	client   netip.Addr
 	keyID    string
-	homeKey  *usage.Key
 	cancel   context.CancelFunc
 	changed  func()
 
 	stopped atomic.Bool
 
 	mu          sync.Mutex
+	homeKey     *usage.Key
 	format      string
 	model       string
 	stream      bool
@@ -158,14 +158,21 @@ func (q *Requests) end(e *running) {
 	q.changed()
 }
 
-func (e *running) describe(req llm.Request) {
+func (e *running) describe(req *llm.Request, home *usage.Key) {
 	if e == nil {
 		return
 	}
 	e.mu.Lock()
-	e.model, e.stream = req.Model, req.Stream
-	if req.Native != nil && req.Native.Format != "" {
-		e.format = req.Native.Format
+	if req == nil && e.homeKey == home {
+		e.mu.Unlock()
+		return
+	}
+	e.homeKey = home
+	if req != nil {
+		e.model, e.stream = req.Model, req.Stream
+		if req.Native != nil && req.Native.Format != "" {
+			e.format = req.Native.Format
+		}
 	}
 	e.mu.Unlock()
 	if e.changed != nil {
@@ -205,7 +212,7 @@ func (e *running) progress(p host.Progress) {
 
 func (e *running) byOperator() bool { return e != nil && e.stopped.Load() }
 
-func (e *running) view() management.RunningRequest {
+func (e *running) view() (management.RunningRequest, *usage.Key) {
 	v := management.RunningRequest{ID: e.id, StartedAt: e.start.UTC(), Endpoint: e.endpoint, KeyID: e.keyID}
 	if e.client.IsValid() {
 		v.ClientIP = e.client.String()
@@ -213,7 +220,7 @@ func (e *running) view() management.RunningRequest {
 	e.mu.Lock()
 	v.Format, v.Model, v.Stream = e.format, e.model, e.stream
 	v.Account, v.AccountName, v.Provider, v.UpstreamModel, v.Attempts = e.account, e.accountName, e.provider, e.upstream, e.attempts
-	upload := e.upload
+	upload, home := e.upload, e.homeKey
 	e.mu.Unlock()
 	if at := e.progressed.Load(); at != 0 {
 		v.ProgressAt, v.Replying = new(time.Unix(0, at).UTC()), e.replying.Load()
@@ -225,7 +232,7 @@ func (e *running) view() management.RunningRequest {
 	case upload.running():
 		v.State, v.Upload = management.RequestUploading, &management.RequestUpload{Sent: upload.sent, Size: upload.size}
 	}
-	return v
+	return v, home
 }
 
 func (q *Requests) List() []management.RunningRequest {
@@ -248,7 +255,8 @@ func (q *Requests) Visit(visit func(management.RunningRequest, uint64, *usage.Ke
 		return cmp.Or(a.start.Compare(b.start), cmp.Compare(a.seq, b.seq))
 	})
 	for _, e := range es {
-		visit(e.view(), e.linkGen, e.homeKey)
+		request, home := e.view()
+		visit(request, e.linkGen, home)
 	}
 }
 
@@ -262,7 +270,7 @@ func (q *Requests) Cancel(id string) (management.RunningRequest, bool) {
 	if e == nil {
 		return management.RunningRequest{}, false
 	}
-	v := e.view()
+	v, _ := e.view()
 	e.stopped.Store(true)
 	e.cancel()
 	return v, true

@@ -738,6 +738,81 @@ func TestRequestsConcurrentStartEndCancel(t *testing.T) {
 	}
 }
 
+func TestRequestsKeyAtRouting(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		before, after bool
+	}{
+		{"start sharing", false, true},
+		{"stop sharing", true, false},
+		{"stay shared", true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := newRequestsCore(t)
+			shared := &SharedKeys{}
+			c.g.Config.UseSharedKeys(shared)
+			set := func(on bool) {
+				var keys []SharedKey
+				if on {
+					keys = []SharedKey{{ID: "desk", Label: "Desk", SHA256: sha256.Sum256([]byte(c.key))}}
+				}
+				shared.Set(keys, nil)
+			}
+			set(tc.before)
+			h := c.holding(replyStart, replyEnd)
+			body, send := io.Pipe()
+			r := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", body)
+			r.Header.Set("Authorization", "Bearer "+c.key)
+			r.Header.Set("Content-Type", "application/json")
+			w := httptest.NewRecorder()
+			done := make(chan struct{})
+			go func() {
+				defer close(done)
+				defer body.Close()
+				NewHandler(c, nil).ServeHTTP(w, r)
+			}()
+			finish := sync.OnceFunc(func() { send.Close(); close(h.release); <-done })
+			defer finish()
+			if _, err := io.WriteString(send, heldChatBody); err != nil {
+				t.Fatal(err)
+			}
+			check := func(stage, id string, home *usage.Key, on bool) {
+				t.Helper()
+				if id != "id-of-k" || on != (home != nil) || home != nil && *home != (usage.Key{ID: "desk", Label: "Desk"}) {
+					t.Errorf("%s: local %q, home %+v, want id-of-k, sharing %v", stage, id, home, on)
+				}
+			}
+			active := func(stage string, on bool) {
+				t.Helper()
+				if c.q.Len() != 1 {
+					t.Fatalf("%s: expected one running request", stage)
+				}
+				c.q.Visit(func(r management.RunningRequest, _ uint64, home *usage.Key) {
+					check(stage, r.KeyID, home, on)
+				})
+			}
+			active("upload", tc.before)
+			set(tc.after)
+			send.Close()
+			waitEntered(t, h, 1)
+			active("provider", tc.after)
+			var want []string
+			if tc.after {
+				want = []string{"desk"}
+			}
+			if keys := c.g.Config.CallerOf(c.key).Keys; !slices.Equal(keys, want) {
+				t.Errorf("caller keys %v, want %v", keys, want)
+			}
+			finish()
+			if w.Code != http.StatusOK {
+				t.Fatal(w.Code)
+			}
+			e := c.lastEvent(t)
+			check("usage", e.KeyID, e.HomeKey, tc.after)
+		})
+	}
+}
+
 func TestRequestsKeepNoClientKey(t *testing.T) {
 	const key = "client-key-the-registry-must-not-keep-7Qm2"
 	c := newRequestsCoreWith(t, key, false, nil)

@@ -218,7 +218,7 @@ func (s *wsSocket) setTurn(t *wsTurn) {
 func (t *socketTurn) routed(g *Generation, m *meter) route.Request {
 	s := t.s
 	session, parent := sessionKey(t.r, t.body)
-	rr := route.Request{LLM: t.asSent, Tenant: tenant(t.r), Caller: g.meteredCaller(t.r, m), Session: session, Parent: parent, Pin: strings.TrimSpace(t.r.Header.Get(PinHeader))}
+	rr := route.Request{LLM: t.asSent, Tenant: tenant(t.r), Caller: g.routedCaller(t.r, m, nil), Session: session, Parent: parent, Pin: strings.TrimSpace(t.r.Header.Get(PinHeader))}
 	switch {
 	case rr.Pin != "":
 	case t.whole:
