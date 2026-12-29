@@ -16,6 +16,8 @@ import { deviceState, recipientSummary } from "./devices.helpers";
 const t = strings("deviceSharingView", {
   account: "Account",
   open: "Open account",
+  gone: "The selected account is no longer available.",
+  choose: "Choose another account",
   title: "Account sharing",
   find: "Find a computer or group",
   show: "Show computers",
@@ -76,16 +78,46 @@ export function DeviceSharing(props: {
   useLayoutEffect(() => setSearch(""), [p.on]);
   const accounts = useMemo(() => props.accounts?.filter((a) => a.source === "login") ?? [], [props.accounts]);
   const options = useMemo(() => accountOptions(accounts, p), [accounts, p]);
-  const account = accounts.find((a) => a.id === props.account) ?? accounts[0];
+  const account = props.account === undefined ? accounts[0] : accounts.find((a) => a.id === props.account);
   useEffect(() => {
     if (account && account.id !== props.account) props.choose(account.id);
   }, [account?.id, props.account]);
-  if (!account)
+  if (!accounts.length)
     return (
       <p class="dnet-caption">
         {!props.accounts ? t(props.stale ? "failed" : "loading") : t("empty")}{" "}
         <a href="#/accounts">{t("accounts")}</a>
       </p>
+    );
+
+  const header = (
+    <header class="dlist-head">
+      <h2 tabIndex={-1}>{t("title")}</h2>
+      <Select
+        label={t("account")}
+        value={account?.id ?? ""}
+        options={account ? options : [{ value: "", label: t("choose"), disabled: true }, ...options]}
+        onChange={(id) => {
+          props.choose(id);
+          setFilter("all");
+          setSearch("");
+        }}
+      />
+      {account && (
+        <a href={accountHref(account.id)}>
+          {t("open")} <Icon name="arrowUpRight" size={13} />
+        </a>
+      )}
+    </header>
+  );
+  if (!account)
+    return (
+      <section class="dlist dshare" aria-label={t("title")}>
+        {header}
+        <p class="dnet-caption" role="status">
+          {t("gone")}
+        </p>
+      </section>
     );
 
   const { devices } = props;
@@ -108,22 +140,7 @@ export function DeviceSharing(props: {
   const rows = matches.filter((r) => filter === "all" || r.kind === filter);
   return (
     <section class="dlist dshare" aria-label={t("title")}>
-      <header class="dlist-head">
-        <h2 tabIndex={-1}>{t("title")}</h2>
-        <Select
-          label={t("account")}
-          value={account.id}
-          options={options}
-          onChange={(id) => {
-            props.choose(id);
-            setFilter("all");
-            setSearch("");
-          }}
-        />
-        <a href={accountHref(account.id)}>
-          {t("open")} <Icon name="arrowUpRight" size={13} />
-        </a>
-      </header>
+      {header}
       <p class="dnet-caption" role="status">
         {recipientSummary(devices.devices, account.id)} <Info label={t("about")}>{t("counts")}</Info>
         {note && ` · ${note}`} {props.stale && t("stale")}

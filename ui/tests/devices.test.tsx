@@ -4647,12 +4647,13 @@ test("Sharing distinguishes a ready report from a previous connection, a partial
 
 test("a provider can open Sharing for an account even when the computer has sent no requests", async () => {
   const spare = { ...codexAccount, id: "spare", label: "Other" };
+  const accounts = [codexAccount, spare];
   const w = world({
     devices: {
       ...home({ ...laptop, limited_to: [spare.id] }),
       accounts: [codexAccount, spare].map(({ id }) => ({ id, lent: true })),
     },
-    accounts: [codexAccount, spare],
+    accounts,
     traffic: dayOf(),
   });
   const m = await w.mount();
@@ -4665,6 +4666,15 @@ test("a provider can open Sharing for an account even when the computer has sent
   expect(location.hash).toBe("#/devices?view=sharing");
   expect(m.text()).toContain("1 of 1 set to receive it");
   expect(m.text()).toContain(laptop.name);
+  expect(all(m.root, "a").map((a) => attr(a, "href"))).toContain("#/accounts/spare");
+
+  accounts.pop();
+  await w.emit("account.changed");
+  expect(m.text()).toContain("The selected account is no longer available.");
+  expect(m.text()).not.toContain("Open account");
+  expect(m.text()).not.toContain("set to receive it");
+  accounts.push(spare);
+  await w.emit("account.changed");
   expect(all(m.root, "a").map((a) => attr(a, "href"))).toContain("#/accounts/spare");
 });
 

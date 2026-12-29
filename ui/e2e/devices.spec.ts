@@ -496,7 +496,18 @@ test("Sharing compares a chosen account, keeps filters and focus on a phone, and
     await picker.click();
     await expect(section.getByRole("option")).toHaveCount(2);
     await expect(section).not.toContainText(/regional development|sharing-[ab]|studio-|Workstations/);
+    await picker.press("Escape");
+    expect((await core.mgmt("DELETE", "/accounts/sharing-b")).status).toBe(204);
+    ids.pop();
+    await expect(section.getByRole("status")).toContainText("The selected account is no longer available.");
+    const openAccount = section.getByRole("link", { name: "Open account" });
+    await expect(openAccount).toHaveCount(0);
+    await picker.press("End");
+    await picker.press("Enter");
+    await expect(openAccount).toHaveAttribute("href", "#/accounts/sharing-a");
+    await expect(section).toContainText("99 of 100 set to receive it");
   } finally {
+    await page.unrouteAll({ behavior: "wait" });
     for (const id of ids) await core.mgmt("DELETE", `/accounts/${id}`);
   }
 });
