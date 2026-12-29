@@ -106,6 +106,10 @@ end up in your shell history.
 
 ## Import an account from a file
 
+In **Add an account**, choose **Import from CLIProxyAPI** to select one or more files.
+On a linked computer, turn on **Keep on this computer** before choosing files to keep
+every account in that batch here. With the switch off, pluxy tries to move them to your home.
+
 ```bash
 pluxy account import service-account.json
 pluxy account import ~/.codex/auth.json

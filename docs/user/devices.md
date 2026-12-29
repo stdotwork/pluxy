@@ -602,7 +602,7 @@ Run `pluxy account list` to see why. The device tries again by itself.
 
 To keep an account on the device, turn on **Keep on this computer** in **Add an account** before
 starting sign-in or submitting an API key. Check the home name and connection below the switch.
-The choice applies to this account only.
+For **Import from CLIProxyAPI**, the switch applies to every file you select together.
 
 <img alt="Keep on this computer is on. Studio is online, but this account will stay on the device." src="../assets/screens/keep-here.webp" width="390">
 
@@ -615,9 +615,9 @@ pluxy account set <account> only_here=true    # keep it here, if it has not gone
 pluxy account move-to-home <account>          # move it now and say how that went
 ```
 
-**Move to your home** on the account's page in the panel moves it now too. These stay on the device until
-you send them: accounts it had before it linked, ones brought over from CLIProxyAPI, and ones that had
-not gone yet when an earlier link ended.
+You can also choose **Move to your home** on the account's page. Accounts you had before
+linking, accounts from a [whole CLIProxyAPI setup](switching-from-cliproxyapi.md) and accounts
+that hadn’t moved when an earlier link ended stay on the device until you send them.
 
 A move needs:
 
