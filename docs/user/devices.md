@@ -503,7 +503,7 @@ pluxy device add --accounts work-claude                         # for each compu
 pluxy device approve amber-otter-maple --accounts work-claude   # for a computer that asks
 pluxy device accounts laptop work-claude,work-codex             # later: only these
 pluxy device accounts laptop none
-pluxy device accounts laptop all                                # all current and future accounts
+pluxy device accounts laptop all                                # every account the home can lend, now and later
 ```
 
 Run `pluxy device show laptop` to check its group, accounts and tool keys first.
@@ -513,8 +513,10 @@ With `--yes`, `--json` or input from a file or pipe, the command saves without a
 To keep the computer in its group, [edit the group](#choose-accounts-for-a-group).
 
 An account the device loses is removed there at once, or when it next connects. The command lists the
-keys it had that keep working until you replace them at the provider. An account you add to your home
-later is not among the chosen ones until you name it. Before approving, check **Devices** or run
+keys it had that keep working until you replace them at the provider. If you chose accounts by ID,
+new accounts stay off until you add their IDs to the list.
+
+Before approving, check **Devices** or run
 `pluxy device list` to see which accounts the computer will get. If it replaces a linked computer,
 approval keeps its account and tool key choices but leaves it outside the group. Choose a group
 to use that group's choices instead. Use `--accounts all` to give it every
