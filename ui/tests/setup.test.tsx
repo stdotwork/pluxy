@@ -1262,21 +1262,100 @@ test("a failed request on the configured model replaces a previous success only 
   expect(w.sent("POST", "/setup/clients/codex/test")).toHaveLength(1);
 });
 
-test("returning to a pending check from Tools never sends it twice", async () => {
+const OTHER = client("codex", "Codex", { state: "configured", key_id: "key-2", model: "model-b" });
+
+test("returning to a pending check from Tools resumes the remaining tests once", async () => {
   const pending = Promise.withResolvers<{ status: number; body: object }>();
   const { w, m } = await mount({
     ...READY,
-    reply: (c) => (c.path.endsWith("/test") ? pending.promise : undefined),
+    clients: [KEYED, OTHER],
+    reply: (c) => (c.path === "/setup/clients/claude-code/test" ? pending.promise : undefined),
   });
   await checkTools(m.root);
-  await checkTools(m.root);
-  expect(w.sent("POST", "/setup/clients/claude-code/test")).toHaveLength(1);
-  expect(states(m.root)).toEqual(["sending"]);
+  await press(buttonIn(foot(m.root), "Back"));
+  await press(buttonIn(foot(m.root), "Check connection"));
+  expect(states(m.root)).toEqual(["sending", "waiting"]);
   await act(async () =>
     pending.resolve({ status: 200, body: { result: { ok: true, model: "model-a", latency_ms: 50 } } }),
   );
   await flush();
+  expect(w.sent("POST", "/setup/clients/claude-code/test")).toHaveLength(1);
+  expect(w.sent("POST", "/setup/clients/codex/test")).toHaveLength(1);
+  expect(states(m.root)).toEqual(["passed", "passed"]);
+});
+
+test("returning through the rail does not continue a check or claim a missing result", async () => {
+  const pending = Promise.withResolvers<{ status: number; body: object }>();
+  const { w, m } = await mount({
+    ...READY,
+    clients: [KEYED, OTHER],
+    reply: (c) => (c.path === "/setup/clients/claude-code/test" ? pending.promise : undefined),
+  });
+  await checkTools(m.root);
+  await press(buttonIn(foot(m.root), "Back"));
+  await goRail(m.root, "done");
+  await act(async () =>
+    pending.resolve({ status: 200, body: { result: { ok: true, model: "model-a", latency_ms: 50 } } }),
+  );
+  await flush();
+  expect(w.sent("POST", "/setup/clients/codex/test")).toHaveLength(0);
+  expect(states(m.root)).toEqual(["passed", "waiting"]);
+  expect(heading(m.root).textContent).toBe("Try it now or finish setup");
+});
+
+test("a tool found by both core and desktop uses the core settings and sends one test per check", async () => {
+  const hermes = client("hermes", "Hermes Agent", { state: "configured" });
+  const { w, m } = await mount(
+    { ...READY, clients: [{ ...hermes, key_id: "key-1", model: "model-a" }] },
+    { extraTools: [hermes] },
+  );
+  await w.emit("request.finished", finished());
   expect(states(m.root)).toEqual(["passed"]);
+  await checkTools(m.root);
+  expect(w.sent("POST", "/setup/clients/hermes/test")).toHaveLength(1);
+  await checkTools(m.root);
+  expect(w.sent("POST", "/setup/clients/hermes/test")).toHaveLength(2);
+});
+
+test("an incoming message must identify one tool by key and starting model", async () => {
+  const shared = { ...OTHER, key_id: KEYED.key_id };
+  const { w, m } = await mount({ ...READY, clients: [KEYED, shared] });
+  await w.emit("request.finished", finished({ model: "model-b" }));
+  expect(states(m.root)).toEqual(["waiting", "passed"]);
+  await w.emit("request.finished", finished({ id: "other", model: "model-a", failed: true }));
+  expect(states(m.root)).toEqual(["failed", "passed"]);
+});
+
+test("resuming skips a completed tool and ignores a replacement found while away", async () => {
+  const pending = Promise.withResolvers<{ status: number; body: object }>();
+  const { w, m } = await mount({
+    ...READY,
+    clients: [KEYED, OTHER, client("hermes", "Hermes", { state: "configured" })],
+    reply: (c) => (c.path === "/setup/clients/codex/test" ? pending.promise : undefined),
+  });
+  await checkTools(m.root);
+  expect(states(m.root)).toEqual(["passed", "sending", "waiting"]);
+  await press(buttonIn(foot(m.root), "Back"));
+  w.state.setup.found.clients = [KEYED, OTHER, client("gemini", "Gemini", { state: "configured" })];
+  fakeWindow().dispatch("focus");
+  await flush();
+  await press(buttonIn(foot(m.root), "Check connection"));
+  await act(async () =>
+    pending.resolve({ status: 200, body: { result: { ok: true, model: "model-b", latency_ms: 50 } } }),
+  );
+  await flush();
+  expect(states(m.root)).toEqual(["passed", "passed", "waiting"]);
+  expect(w.calls.filter((c) => c.path.endsWith("/test")).map((c) => c.path)).toEqual([
+    "/setup/clients/claude-code/test",
+    "/setup/clients/codex/test",
+  ]);
+});
+
+test("when the same key and model identify two tools, a message proves neither", async () => {
+  const shared = { ...OTHER, key_id: KEYED.key_id, model: KEYED.model };
+  const { w, m } = await mount({ ...READY, clients: [KEYED, shared] });
+  await w.emit("request.finished", finished());
+  expect(states(m.root)).toEqual(["waiting", "waiting"]);
 });
 
 test("an old response cannot replace a newer check after a tool is reconnected", async () => {

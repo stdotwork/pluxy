@@ -1,5 +1,5 @@
 import type { ComponentChildren } from "preact";
-import { useLayoutEffect } from "preact/hooks";
+import { useLayoutEffect, useRef } from "preact/hooks";
 import type { Account, QuotaLimit, SetupClient } from "../api";
 import { Button } from "../base";
 import { Icon, type IconName } from "../icons";
@@ -109,26 +109,37 @@ function useProofs(clients: SetupClient[]) {
   };
   useCoreEvents(["request.finished"], (signal) => {
     const e = signal.kind === "event" ? finishedEvent(signal.event) : undefined;
-    const client = e?.key_id ? clients.find((c) => c.key_id === e.key_id) : undefined;
-    if (e && client) s.setProof(client.id, (now) => afterRequest(now, e, client.model));
+    if (!e?.key_id) return;
+    const keyed = clients.filter((c) => c.key_id === e.key_id);
+    const exact = keyed.filter((c) => c.model === e.model);
+    const matches = exact.length ? exact : keyed.filter((c) => !c.model);
+    const client = matches.length === 1 && matches[0];
+    if (client) s.setProof(client.id, (now) => afterRequest(now, e, client.model));
   });
-  const ids = clients.map((c) => c.id).join(" ");
+  const queue = useRef<readonly SetupClient[]>([]);
+  const ids = JSON.stringify(clients.map((c) => [c.id, c.key_id, c.model]));
   useLayoutEffect(() => {
-    if (!s.takeToolCheck()) return;
-    let live = true;
-    const run = async () => {
-      for (const client of clients) {
-        if (!live) return;
-        if (needsOwnRequest(client, s.accounts, s.models))
-          s.setProof(client.id, () => ({ phase: "waiting" }));
-        else await test(client);
-      }
-    };
-    void run();
-    return () => {
-      live = false;
-    };
+    queue.current = s.takeToolCheck();
   }, [ids]);
+  useLayoutEffect(() => {
+    if (!queue.current.length || clients.some((c) => s.proofs[c.id]?.phase === "sending")) return;
+    for (const client of clients) {
+      if (s.proofs[client.id]) continue;
+      if (
+        !queue.current.some(
+          (c) => c.id === client.id && c.key_id === client.key_id && c.model === client.model,
+        )
+      )
+        continue;
+      if (needsOwnRequest(client, s.accounts, s.models)) {
+        s.setProof(client.id, () => ({ phase: "waiting" }));
+      } else {
+        void test(client);
+        return;
+      }
+    }
+    queue.current = [];
+  }, [ids, s.proofs]);
   return test;
 }
 

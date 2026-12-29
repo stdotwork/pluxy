@@ -76,6 +76,5 @@ export function sumOf(proofs: readonly (Proof | undefined)[]): ProofSum {
   const has = (phase: Proof["phase"]) => proofs.some((p) => p?.phase === phase);
   if (has("sending")) return "sending";
   if (has("failed")) return "failed";
-  if (has("passed")) return "passed";
-  return "waiting";
+  return proofs.every((p) => p?.phase === "passed") ? "passed" : "waiting";
 }
