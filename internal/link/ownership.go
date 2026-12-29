@@ -192,7 +192,8 @@ func (h *Home) olderDeviceLeft(d storedDevice) error {
 	defer h.owner.renewals.Unlock()
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if d.LimitedTo != nil || h.owner.replaced.By != "" {
+	i := h.devices.index(d.ID)
+	if i < 0 || h.devices.list[i].TokenSHA256 != d.TokenSHA256 || h.devices.list[i].LimitedTo != nil || h.owner.replaced.By != "" {
 		return nil
 	}
 	return h.pause(replacement{By: d.ID, Older: true})

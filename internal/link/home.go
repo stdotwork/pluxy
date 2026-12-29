@@ -652,12 +652,16 @@ func (h *Home) settle(r *request, a answer) {
 }
 
 func (h *Home) Remove(id string) (management.DeviceRemoved, error) {
+	return h.remove(id, "")
+}
+
+func (h *Home) remove(id, registration string) (management.DeviceRemoved, error) {
 	if h.devices.broken != nil {
 		return management.DeviceRemoved{}, h.devices.broken
 	}
 	h.mu.Lock()
 	i := h.devices.index(id)
-	if i < 0 {
+	if i < 0 || registration != "" && h.devices.list[i].TokenSHA256 != registration {
 		h.mu.Unlock()
 		return management.DeviceRemoved{}, ErrNotFound
 	}

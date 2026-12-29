@@ -172,7 +172,7 @@ func (h *Home) serveLeave(w http.ResponseWriter, r *http.Request, gate Gate) {
 			return
 		}
 	}
-	if _, err := h.Remove(d.ID); err != nil && !errors.Is(err, ErrNotFound) {
+	if _, err := h.remove(d.ID, d.TokenSHA256); err != nil && !errors.Is(err, ErrNotFound) {
 		log.Printf("error: %v", err)
 		respond.Error(w, http.StatusInternalServerError, "internal", "your home could not save its devices file")
 		return

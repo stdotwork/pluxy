@@ -197,8 +197,8 @@ func NewNode(path, endedPath string, self Self, validConfig func(json.RawMessage
 		home = n.link.HomeID
 	}
 	if err == nil {
-		n.keys.load(home)
-		n.settings.load(home)
+		n.keys.load(home, l.LeaseLink)
+		n.settings.load(home, l.LeaseLink)
 		n.usage.load(home)
 	}
 	return n
@@ -1200,7 +1200,7 @@ func (n *Node) fromHome(p *peer, l *homeLink) handlers {
 			return nil
 		}),
 		msgKeys: on(func(_ context.Context, m keysMessage) error {
-			n.keep(l, func() { n.keys.set(l.HomeID, m.HomeKeys) })
+			n.keep(l, func() { n.keys.set(l.HomeID, l.LeaseLink, m.HomeKeys) })
 			return nil
 		}),
 		msgSettings: func(_ context.Context, raw json.RawMessage) error {
