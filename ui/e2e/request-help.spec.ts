@@ -214,24 +214,32 @@ for (const width of [700, 860, 1280]) {
 
 for (const width of [320, 390, 1280]) {
   test(`a request's figures show the first token's time in full at ${width}px wide`, async ({ page }) => {
-    await page.route("**/v0/management/usage/events?*", async (route) => {
-      const response = await route.fetch();
-      const body = await response.json();
-      const events = body.events.map((event: object) => ({
-        ...event,
-        latency_ms: 717,
-        ttft_ms: 1234,
-        tokens: { input_tokens: 12_345, output_tokens: 1234, total_tokens: 13_579 },
-      }));
-      await route.fulfill({ response, json: { ...body, events } });
-    });
+    const event = {
+      seq: 1,
+      id: "trace-priced",
+      timestamp: new Date().toISOString(),
+      endpoint: "/v1/responses",
+      model: "gpt-demo-large",
+      provider: "demo/codex",
+      account: "build-api",
+      account_kind: "api_key",
+      stream: true,
+      failed: false,
+      status: 200,
+      latency_ms: 1717,
+      ttft_ms: 1234,
+      cost_usd: 0.02,
+      tokens: { input_tokens: 12_345, output_tokens: 1234, total_tokens: 13_579 },
+    };
+    await page.route("**/v0/management/usage/events?*", (route) =>
+      route.fulfill({ json: { events: [event], next: event.seq, more: false, lost: false } }),
+    );
     await page.setViewportSize({ width, height: 844 });
     await openPanel(page, core, "/panel/#/requests");
     await signIn(page, core);
     await page
       .locator('[data-part="request-row"]')
       .filter({ hasText: "gpt-demo-large", has: page.locator(".req-cost", { hasText: "$" }) })
-      .first()
       .getByRole("button", { expanded: false })
       .click();
     const figures = page.locator(".request-tiles dd");
