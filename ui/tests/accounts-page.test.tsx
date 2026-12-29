@@ -259,6 +259,18 @@ test("a failed reload keeps the rows under the stale notice", async () => {
   expect(rowNames(page.root)).toEqual(["work-01", "work-02"]);
 });
 
+test("Accounts on an empty linked computer offers to check sharing or add an account", async () => {
+  const page = await mount([reply()], {
+    get: { "/link": { state: "linked", core_id: "desk", name: "Desk", connection: "online" } },
+  });
+  expect(page.text()).toContain("On your home, open Devices");
+  expect(page.text()).not.toContain("Which accounts do you pay for?");
+  const links = all(page.root, "a").filter((a) => attr(a, "href") === "#/add-account");
+  expect(links.length).toBeGreaterThan(0);
+  for (const link of links) expect(link.textContent).toBe("Add an account");
+  expect(all(page.root, "a").map((a) => attr(a, "href"))).toContain("#/setup?link");
+});
+
 test("when core has no accounts, the page says what an account is and offers to add one", async () => {
   const page = await mount([reply()]);
   expect(page.text()).toContain("Which accounts do you pay for?");

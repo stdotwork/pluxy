@@ -31,6 +31,7 @@ import { EndedNotice, HomePanel, HomeTrouble, LinkToHome, NotToldNotice, Waiting
 import { ComputerPanel, Day, ProviderPanel, Running } from "./devicePanel";
 import { Meta, useRun } from "./deviceParts";
 import { MissingProviders } from "./deviceProviders";
+import { DeviceSharing } from "./deviceSharing";
 import { isHome, type LentRow, lentRows, linkAddress, linkingNow } from "./devices.helpers";
 import { ComputerList } from "./devicesList";
 import { DevicesMap } from "./devicesMap";
@@ -39,6 +40,7 @@ import { GuestAccess } from "./guestAccess";
 import { groupAccounts } from "./home.helpers";
 import { BecomeHome, HomeCare, MoveHome, type NextCode, SignInAgain, StillHere } from "./homeFlow";
 import { count } from "./hourly";
+import { LinkedEmpty } from "./linkedEmpty";
 import { LinkRequests } from "./linkRequests";
 import { SettingGroup } from "./settingGroup";
 import { pageTitle } from "./titles";
@@ -55,6 +57,8 @@ const t = strings("devices", {
   view: "Device view",
   map: "Map",
   list: "List",
+  sharing: "Sharing",
+  backSharing: "Back to sharing",
   backList: "Back to the list",
   backMap: "Back to the map",
   introLinked:
@@ -128,6 +132,10 @@ export function DevicesPage() {
   const [flow, setFlow] = useState<"move" | "restore" | "become">();
   const addButton = useRef<HTMLButtonElement>(null);
   const showList = address.view === "list";
+  const [sharingAccount, setSharingAccount] = useState<string>();
+  const canShare = state.data?.link.state === "none" && state.data.devices.devices.length > 0;
+  const showSharing = canShare && address.view === "sharing";
+  const showMap = !showList && !showSharing;
   const focusList = useRef(false);
   const previousPick = useRef<string | undefined>(undefined);
   const map = useRef<HTMLDivElement>(null);
@@ -174,18 +182,20 @@ export function DevicesPage() {
     }
     const before = was.current;
     was.current = link;
-    if (pane && last !== address.pick && !pane.contains(document.activeElement))
+    if (pane && last !== address.pick && !pane.contains(document.activeElement)) {
       pane.focus({ preventScroll: true });
+      if (!showMap) pane.scrollIntoView?.({ block: "nearest" });
+    }
     if (document.activeElement !== document.body) return;
     const node = (at: string) => map.current?.querySelector<HTMLElement>(at);
     if (linked && before !== undefined && before !== link) return node(`[data-node="${HOME}"]`)?.focus();
-    if (showList && last && !address.pick) {
+    if (!showMap && last && !address.pick) {
       const row = node(`[data-computer="${CSS.escape(last)}"]`);
       return (row ?? node(".dlist-head h2"))?.focus();
     }
     if (!focused || focused.isConnected) return;
     if (pane && inPane) return pane.focus({ preventScroll: true });
-    if (showList) return node(".dlist-head h2")?.focus();
+    if (!showMap) return node(".dlist-head h2")?.focus();
     const button = addButton.current?.getClientRects().length ? addButton.current : undefined;
     (button ?? node('[data-node="add"]') ?? node('[tabindex="0"]'))?.focus();
   });
@@ -194,6 +204,7 @@ export function DevicesPage() {
     networkOf(
       {
         ...view,
+        staleDevices: state.phase === "failed",
         traffic,
         siblings,
         accounts: accounts.data?.accounts,
@@ -259,7 +270,16 @@ export function DevicesPage() {
     go({ view: "list", pick: undefined, filter, find: "" }, address.pick ? "replace" : "push");
   };
   const switchView = (view: DevicesAddress["view"]) =>
-    go({ view, pick: pickedProvider(address.pick) ? undefined : address.pick }, "replace");
+    go(
+      {
+        view,
+        pick:
+          pickedProvider(address.pick) || (view === "sharing" && address.pick === HERE)
+            ? undefined
+            : address.pick,
+      },
+      "replace",
+    );
   const add = () => {
     if (!view) return;
     if (view.devices.codes) setAdding({});
@@ -364,21 +384,24 @@ export function DevicesPage() {
                   }}
                 >
                   <div class="devices-toolbar">
-                    <Overview network={network} linked={linked} show={showList ? undefined : show} />
+                    <Overview network={network} linked={linked} show={showMap ? show : undefined} />
                     {(!alone || showList) && (
                       <SegmentedControl
                         label={t("view")}
-                        value={address.view}
+                        value={showMap ? "map" : address.view}
                         choices={[
                           { value: "map", label: t("map"), mark: "devices" },
                           { value: "list", label: t("list"), mark: "list" },
+                          ...(canShare
+                            ? [{ value: "sharing", label: t("sharing"), mark: "share" } as const]
+                            : []),
                         ]}
                         onChange={switchView}
                       />
                     )}
                   </div>
                   <div class="device-shortcuts">
-                    {!showList && <MapActions network={network} show={show} />}
+                    {showMap && <MapActions network={network} show={show} />}
                     {localOnly ? (
                       <p class="dnet-caption">
                         {t("hereOnly")}{" "}
@@ -396,7 +419,18 @@ export function DevicesPage() {
                   ) : (
                     <DeviceUpdates computers={network.computers} reload={state.reload} pick={pick} />
                   )}
-                  {showList ? (
+                  {showSharing ? (
+                    <DeviceSharing
+                      accounts={accounts.data?.accounts}
+                      devices={view.devices}
+                      computers={network.computers}
+                      stale={previewFailed}
+                      account={sharingAccount}
+                      choose={setSharingAccount}
+                      pick={address.pick}
+                      onPick={pick}
+                    />
+                  ) : showList ? (
                     <ComputerList
                       computers={network.computers}
                       filter={address.filter}
@@ -421,7 +455,10 @@ export function DevicesPage() {
                       alone={alone}
                     />
                   )}
-                  {network.providers.length === 0 && accounts.data && (
+                  {linked && accounts.phase === "ready" && accounts.data?.accounts.length === 0 && (
+                    <LinkedEmpty link={view.link} caption />
+                  )}
+                  {!linked && !showSharing && network.providers.length === 0 && accounts.data && (
                     <p class="dnet-caption">
                       {rich(t("noAccounts"), { accounts: <a href="#/accounts">{t("accountsPlace")}</a> })}
                     </p>
@@ -450,7 +487,11 @@ export function DevicesPage() {
                 </div>
                 <Picked
                   rows={accessRows}
-                  back={t(showList ? "backList" : "backMap")}
+                  back={t(showSharing ? "backSharing" : showList ? "backList" : "backMap")}
+                  onSharing={(id) => {
+                    setSharingAccount(id);
+                    switchView("sharing");
+                  }}
                   key={`${address.pick}:${session}`}
                   ready={ready}
                   pick={address.pick}
@@ -595,6 +636,7 @@ const ownAccounts = (network: Network, own = true): LentRow[] =>
   network.providers.flatMap((n) => n.accounts).filter((row) => isOwnRow(row) === own);
 
 function Picked(props: {
+  onSharing: (id: string) => void;
   rows: LentRow[];
   back: string;
   pick?: string;
@@ -616,6 +658,7 @@ function Picked(props: {
     return (
       <ProviderPanel
         node={node}
+        onSharing={props.onSharing}
         back={props.back}
         network={network}
         hereFilter={view.link.core_id}

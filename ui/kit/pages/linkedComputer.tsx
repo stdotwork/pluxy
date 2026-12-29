@@ -12,7 +12,7 @@ import type { LentRow } from "./devices.helpers";
 const t = strings("linkedComputer", {
   linked: "{name} is linked.",
   joined: "Joined {group}.",
-  connecting: "It connects now…",
+  connecting: "Waiting for it to connect.",
   connected: "It is connected.",
   shares: { one: "This home shares one account.", other: "This home shares {count} accounts." },
   chosenNone: "No accounts were chosen.",
@@ -23,7 +23,10 @@ const t = strings("linkedComputer", {
     other:
       "{count} accounts were on it already and stay there: {names}. To use one on all your computers, open it there and choose Move to your home.",
   },
-  tools: "Last step: connect its coding tools. Open Tools in its pluxy, or run this there:",
+  group: "In Devices, open the group, choose accounts and select Save group.",
+  access: "In Devices, select {name}. Under Accounts from home, choose an account and select Save access.",
+  check: "On the linked computer, choose Check again in Setup. Connect tools once an account is ready.",
+  tools: "Once an account is ready, open Tools on the linked computer or run this there.",
 });
 
 function Line(props: { done?: boolean; children: ComponentChildren }) {
@@ -81,8 +84,15 @@ export function LinkedComputer(props: {
       <MissingProviders name={name} problem={problem} online={d.online} device={d.id} reload={props.reload} />
       {!needsProvider && (
         <>
-          <p>{t("tools")}</p>
-          <CommandLine command="pluxy setup" />
+          {!lent.length && d.limited_to && <p>{t(d.group ? "group" : "access", { name })}</p>}
+          {lent.length > 0 && d.online ? (
+            <>
+              <p>{t("tools")}</p>
+              <CommandLine command="pluxy setup" />
+            </>
+          ) : (
+            <p>{t("check")}</p>
+          )}
         </>
       )}
     </section>

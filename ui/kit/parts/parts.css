@@ -415,13 +415,6 @@
     font-size: var(--px-font-size-small);
   }
 
-  .setting-key {
-    overflow-wrap: anywhere;
-    color: var(--px-color-text-muted);
-    font-family: var(--px-font-mono);
-    font-size: var(--px-font-size-mono);
-  }
-
   .setting-control {
     display: flex;
     flex-wrap: wrap;

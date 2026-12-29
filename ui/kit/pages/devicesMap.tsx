@@ -71,6 +71,8 @@ const t = strings("devicesMap", {
   account: "Check account",
   accounts: { one: "{count} account", other: "{count} accounts" },
   noAccount: "No account here",
+  turnedOff: { one: "{count} account turned off", other: "{count} accounts turned off" },
+  someOff: "{off} of {count} turned off",
   notLent: "{held} of {count} not lent",
   more: { one: "{count} more computer", other: "{count} more computers" },
   moreIn: "Show all computers",
@@ -206,6 +208,7 @@ function ComputerText({ computer: c }: { computer: Computer }) {
             {t("running", { count: running })}
           </strong>
         )}
+        {c.routing?.issue && <span class="dnet-problem">{c.routing.issue}</span>}
         {problem && <Problem computer={c} />}
         {needsUpdate(c) && <span class="dnet-problem">{t("outdated")}</span>}
       </span>
@@ -240,7 +243,7 @@ export function ComputerTags({ computer }: { computer: Computer }) {
 function aboutComputer(c: Computer, here: string): string {
   const state = t(c.isHome && c.state === "offline" ? "linkDown" : c.state);
   const problem = c.state !== "offline" && problemText(c);
-  const status = [state, accountAccess(c), problem, needsUpdate(c) && t("outdated")]
+  const status = [state, accountAccess(c), c.routing?.issue, problem, needsUpdate(c) && t("outdated")]
     .filter(Boolean)
     .join(", ");
   const text = c.traffic
@@ -257,6 +260,8 @@ function aboutComputer(c: Computer, here: string): string {
 
 export function providerAccounts(node: ProviderNode): string {
   const total = node.accounts.length;
+  const off = node.disabled.length;
+  if (off) return total ? t("someOff", { count: total + off, off }) : t("turnedOff", { count: off });
   if (total === 0) return t("noAccount");
   const held = node.accounts.filter((a) => isOwnRow(a) && !a.lent).length;
   return held > 0 && held < total ? t("notLent", { count: total, held }) : t("accounts", { count: total });

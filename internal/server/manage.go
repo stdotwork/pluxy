@@ -465,7 +465,7 @@ func (m *Management) view(r cred.Record) AccountView {
 	if r.Home != "" {
 		source = "home"
 	}
-	v := AccountView{ID: r.ID, Name: r.Name(), Source: source, Extension: r.Extension, Kind: r.Credential.Kind, State: r.State,
+	v := AccountView{ID: r.ID, HomeID: r.HomeID, Name: r.Name(), Source: source, Extension: r.Extension, Kind: r.Credential.Kind, State: r.State,
 		Disabled: r.Disabled, DisabledUntil: r.OffUntil, Reason: r.Reason, Label: r.Label, Version: r.Version, SignIn: r.SignInID(), ExpiresAt: r.Credential.ExpiresAt,
 		Refreshable: m.creds.Refreshable(r), RenewalError: m.creds.LastRenewalError(r)}
 	v.SettingsRevision = m.storedRevision(r)

@@ -129,8 +129,14 @@ func (o *overview) deviceRows(width int) []line {
 		if d.Requests != nil {
 			hour, today = fmt.Sprint(d.Requests.LastHour), fmt.Sprint(d.Requests.Today)
 		}
-		name := line{swatch(slotOf("computer", d.ID), "● "), {text: d.Name}}
-		rows = append(rows, []line{name, o.deviceConnection(d), text(hour), text(today)})
+		rows = append(rows, []line{deviceName(d, width), o.deviceConnection(d, width), deviceReport(d), text(hour), text(today)})
 	}
-	return fitGrid([]column{{head: "Device", min: 12}, {head: "Connection", min: 10}, {head: "Last hour", right: true, drop: 2}, {head: "Requests today", right: true, drop: 1}}, rows, width)
+	hour, today := "Last hour", "Requests today"
+	if width < 72 {
+		hour, today = "1h", "Today"
+	}
+	return fitGrid([]column{
+		{head: "Device", min: 9}, {head: "Connection", min: 10}, {head: "Last report"},
+		{head: hour, right: true, drop: 2}, {head: today, right: true, drop: 1},
+	}, rows, width)
 }

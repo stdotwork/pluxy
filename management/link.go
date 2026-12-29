@@ -66,8 +66,8 @@ type Device struct {
 
 	Requests *DeviceRequests `json:"requests,omitempty"`
 
-	// Status is what the device last reported of its own accounts and packages, kept until
-	// this home stops or the device is removed.
+	// Status holds the last report until this home stops or the device is removed.
+	// RoutingState is available only for a report from the current connection.
 	Status *DeviceStatus `json:"status,omitempty"`
 
 	HeldBack *DeviceHeldBack `json:"held_back,omitempty"`
@@ -120,6 +120,8 @@ type DeviceTool struct {
 }
 
 type DeviceStatus struct {
+	Current      *bool           `json:"current,omitempty"`
+	RoutingState string          `json:"routing_state,omitempty"`
 	Tools        []DeviceTool    `json:"tools,omitempty"`
 	ReportedAt   time.Time       `json:"reported_at"`
 	Accounts     []DeviceAccount `json:"accounts"`
@@ -129,14 +131,15 @@ type DeviceStatus struct {
 }
 
 type DeviceAccount struct {
-	ID        string `json:"id"`
-	Name      string `json:"name"`
-	Label     string `json:"label,omitempty"`
-	Extension string `json:"extension,omitempty"`
-	Source    string `json:"source"`
-	State     string `json:"state"`
-	Reason    string `json:"reason,omitempty"`
-	Disabled  bool   `json:"disabled,omitempty"`
+	ID            string `json:"id"`
+	HomeAccountID string `json:"home_account_id,omitempty"`
+	Name          string `json:"name"`
+	Label         string `json:"label,omitempty"`
+	Extension     string `json:"extension,omitempty"`
+	Source        string `json:"source"`
+	State         string `json:"state"`
+	Reason        string `json:"reason,omitempty"`
+	Disabled      bool   `json:"disabled,omitempty"`
 }
 
 type DevicePackage struct {

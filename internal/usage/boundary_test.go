@@ -370,17 +370,31 @@ func TestCalendarReusesOnlyUnchangedHours(t *testing.T) {
 	f.Model = "m"
 	check("local", []int64{2, 2, 3, 1, 2, 2, 2}, 7)
 	midnight := first.AddDate(0, 0, 2)
-	s.Add(Event{Timestamp: midnight, Model: "m"})
+	s.Add(Event{Timestamp: midnight, Model: "m", Device: "d", DeviceName: "desk"})
 	s.Flush()
 	check("local", []int64{2, 2, 4, 1, 2, 2, 2}, 8)
-	if res, err := s.Import([]Event{{Timestamp: midnight.Add(time.Second), Model: "m"}}); err != nil || res.Imported != 1 {
+	if res, err := s.Import([]Event{{Timestamp: midnight.Add(time.Second), Model: "m", Device: "d", DeviceName: "laptop"}}); err != nil || res.Imported != 1 {
 		t.Fatalf("import %+v: %v", res, err)
 	}
 	check("local", []int64{2, 2, 5, 1, 2, 2, 2}, 9)
 	check("local", []int64{2, 2, 5, 1, 2, 2, 2}, 9)
+	device := Filter{Since: f.Since, Until: f.Until, Device: "d",
+		WeekHour: &WeekHour{Weekday: time.Wednesday, Hour: 23, Zone: zone, UTCHourStart: true}}
+	checkDevice := func(basis string, day int) {
+		t.Helper()
+		got := s.SummarizeDetail(device, 24*time.Hour, 0, Detail{Zone: zone, Calendar: true, Split: ByDevice, Clock: true})
+		if got.DayBasis != basis || got.Requests != 2 || len(got.Series) != 7 || got.Series[day].Requests != 2 ||
+			len(got.Split) != 1 || got.Split[0].Name != "d" || got.Split[0].Label != "laptop" ||
+			!slices.Equal(got.Split[0].Series, got.Series[day:day+1]) ||
+			!slices.Equal(got.Clock, []ClockHour{{Weekday: 3, Hour: 23, Requests: 2}}) {
+			t.Fatalf("device usage: %s, %v, %v, %v", got.DayBasis, got.Series, got.Split, got.Clock)
+		}
+	}
+	checkDevice("local", 2)
 	s.keepDays.Store(1)
 	s.prune()
 	check("approximate", []int64{4, 4, 2, 2, 2, 2, 2}, 9)
+	checkDevice("approximate", 1)
 	f.Model = "absent"
 	check("local", []int64{0, 0, 0, 0, 0, 0, 0}, 9)
 }

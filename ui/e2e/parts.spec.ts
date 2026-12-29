@@ -163,7 +163,7 @@ for (const theme of THEMES) {
             '[data-part="badge"]',
             ".setting-name",
             ".setting-description",
-            ".setting-key",
+            ".setting-note",
             ".setting-saving",
             ".setting-why",
             ".confirm-question",

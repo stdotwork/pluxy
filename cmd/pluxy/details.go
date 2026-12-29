@@ -122,14 +122,20 @@ func (o *overview) accountModelLines(id string, r management.AccountModelsReply,
 	return out
 }
 
-func (o *overview) deviceDetail(d management.Device, width int) []line {
-	now := toned(good, "online")
-	if !d.Online {
-		now = toned(quiet, "offline")
-		if d.LastSeen != nil {
-			now = now.say(quiet, " for "+shortSpan(o.at.Sub(*d.LastSeen)))
-		}
+func reportTime(d management.Device) string {
+	when := reportTiming(d)
+	if d.Status == nil || d.Status.ReportedAt.IsZero() {
+		return cmp.Or(when, "time unknown")
 	}
+	at := d.Status.ReportedAt.Local().Format(time.DateTime)
+	if when != "" {
+		return at + " (" + when + ")"
+	}
+	return at
+}
+
+func (o *overview) deviceDetail(d management.Device, width int) []line {
+	now := o.deviceConnection(d, width)
 	head := line{swatch(slotOf("computer", d.ID), "● "), {text: d.Name, tone: strong}, {text: "  "}}
 	out := []line{append(head, now...).cut(width), nil}
 	if len(d.MissingProviders) > 0 {
@@ -142,6 +148,14 @@ func (o *overview) deviceDetail(d management.Device, width int) []line {
 	if s := d.Status; s == nil {
 		out = append(append(out, toned(quiet, "It has not said which accounts it runs since this pluxy started.").wrap(width)...), nil)
 	} else {
+		out = append(out, toned(strong, "Last report  ").say(plainTone, reportTime(d)).wrap(width)...)
+		if summary, detail := reportedRouting(d); detail != "" {
+			t := quiet
+			if summary != "" {
+				t = warn
+			}
+			out = append(out, toned(t, detail).wrap(width)...)
+		}
 		var rows [][]line
 		accounts := slices.Clone(s.Accounts)
 		slices.SortStableFunc(accounts, func(a, b management.DeviceAccount) int {
@@ -156,29 +170,35 @@ func (o *overview) deviceDetail(d management.Device, width int) []line {
 			rows = append(rows, []line{{swatch(slotOf("provider", a.Extension), "● "), {text: cmp.Or(a.Label, a.Name, a.ID)}}, toned(t, state), toned(quiet, "from "+from), toned(quiet, a.Reason)})
 		}
 		if len(rows) > 0 {
-			out = append(out, fitGrid([]column{{head: "Accounts it can use", min: 10}, {}, {drop: 1}, {min: 10, wraps: true}}, rows, width)...)
-		} else {
-			out = append(out, text("It runs no account."))
+			out = append(out, fitGrid([]column{{head: "Accounts", min: 10}, {}, {drop: 1}, {min: 10, wraps: true}}, rows, width)...)
+		} else if s.MoreAccounts == 0 {
+			out = append(out, text("No accounts reported."))
 		}
 		if s.MoreAccounts > 0 {
-			out = append(out, toned(quiet, "and "+itoa(s.MoreAccounts)+" more"))
+			out = append(out, toned(quiet, plural(int64(s.MoreAccounts), "account")+" omitted"))
+		}
+		for _, tool := range s.Tools {
+			t := quiet
+			if tool.State == management.ClientStateNeedsUpdate {
+				t = warn
+			}
+			out = append(out, text(cmp.Or(tool.Name, tool.ID)+"  ").say(t, tool.State).wrap(width)...)
 		}
 		out = append(out, nil)
 		var broken []problem
 		for _, p := range s.Packages {
-			if p.Error != "" {
-				broken = append(broken, problem{tone: bad, title: providerTitle(p.ID) + " stopped on " + d.Name, why: sentence(p.Error)})
+			if packageProblem(p) {
+				broken = append(broken, problem{tone: bad, title: providerTitle(p.ID) + "  " + p.State, why: sentence(p.Error)})
 			}
+		}
+		if s.MorePackages > 0 {
+			out = append(out, toned(quiet, plural(int64(s.MorePackages), "package")+" omitted"))
 		}
 		if len(broken) > 0 {
 			out = append(append(out, problemLines(broken, width)...), nil)
 		}
 	}
-	uses := "every account here"
-	if d.LimitedTo != nil {
-		uses = cmpOr(o.accountNames(*d.LimitedTo), "no account from here")
-	}
-	facts := [][2]string{{"Gets", uses}, {"System", osName(d.OS)}, {"pluxy", d.Version}, {"Address", d.Address}}
+	facts := [][2]string{{"Group", d.Group}, {"Home access", o.homeAccess(d)}, {"System", osName(d.OS)}, {"pluxy", d.Version}, {"Address", d.Address}}
 	if d.Requests != nil {
 		facts = append(facts, [2]string{"Today", countOf(int(d.Requests.Today), "request", "requests")})
 	}

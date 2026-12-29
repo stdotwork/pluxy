@@ -262,6 +262,7 @@ const (
 
 type Account struct {
 	ID             string         `json:"id"`
+	HomeID         string         `json:"-"`
 	PublicID       string         `json:"public_id"`
 	Source         string         `json:"source"`
 	Extension      string         `json:"extension,omitempty"`

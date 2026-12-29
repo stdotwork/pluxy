@@ -14,6 +14,7 @@ import type {
 import type { UsageGroup } from "../api/usage";
 import { providerName } from "../parts/account";
 import { type Privacy, privacyMasks } from "../privacy";
+import { strings } from "../strings";
 import { parseTime } from "../time";
 import { deviceState, homeName, isHome, type LentRow, lentRows, osName } from "./devices.helpers";
 
@@ -40,6 +41,7 @@ export interface Computer {
   version?: string;
   os?: string;
   problem?: ComputerProblem;
+  routing?: ReturnType<typeof routingReport>;
   outdated: boolean;
   traffic?: ComputerTraffic;
   trafficSince?: string;
@@ -49,6 +51,7 @@ export interface Computer {
 export interface ProviderNode {
   id: string;
   accounts: LentRow[];
+  disabled: LentRow[];
 }
 
 export interface Network {
@@ -78,12 +81,28 @@ function lacking(details: MissingProvider[]): ComputerProblem {
 
 const PASSES: readonly string[] = ["ok", "ready", "exhausted", "cooling"];
 
-export function reportTiming(d: Device) {
+export function reportTiming(d: Device, source: "status" | "providers" = "status") {
   if (!d.online) return "offline";
+  if (source === "status" && d.status?.current !== undefined)
+    return d.status.current ? "current" : "previous";
   const since = parseTime(d.since);
-  const reported = parseTime(d.status?.reported_at);
+  const reported = parseTime(source === "providers" ? d.missing_reported_at : d.status?.reported_at);
   if (!since || !reported) return "unknown";
   return reported < since ? "previous" : "current";
+}
+
+const routing = strings("computerRouting", {
+  failed: "Routing change failed",
+  rejected: "Routing change rejected",
+  incompatible: "Incompatible routing",
+});
+
+export function routingReport(d: Device) {
+  const state = d.status?.routing_state;
+  if (!state || reportTiming(d) !== "current") return;
+  if (state === "failed" || state === "rejected" || state === "incompatible")
+    return { state, issue: routing(state) };
+  if (state === "applying" || state === "applied") return { state };
 }
 
 export function needsUpdate(c: Computer) {
@@ -145,11 +164,7 @@ export function activityComputerNames(
 
 type Unshown = Omit<Computer, "shown">;
 
-function deviceComputer(
-  d: Device,
-  homeVersion: string | undefined,
-  traffic: ComputerTraffic | undefined,
-): Unshown {
+function deviceComputer(d: Device, input: NetworkInput, traffic: ComputerTraffic | undefined): Unshown {
   const state = deviceState(d);
   return {
     id: d.id,
@@ -161,7 +176,8 @@ function deviceComputer(
     version: d.version,
     os: osName(d.os),
     problem: problemOf(d),
-    outdated: olderThan(d.version, homeVersion),
+    routing: input.staleDevices ? undefined : routingReport(d),
+    outdated: olderThan(d.version, input.version),
     traffic,
     device: d,
   };
@@ -195,6 +211,7 @@ function onlineThenName(a: Unshown, b: Unshown) {
 }
 
 export interface NetworkInput {
+  staleDevices?: boolean;
   link: LinkStatus;
   devices: DevicesReply;
   traffic?: ComputersTraffic;
@@ -223,7 +240,7 @@ export function networkOf(input: NetworkInput, p: Privacy = privacyMasks(false))
   const away = link.connection !== "online" || input.siblings?.why === "away";
   const toldHome = told.find((c) => c.home);
   const others = [
-    ...devices.devices.map((d) => deviceComputer(d, version, traffic.get(d.id))),
+    ...devices.devices.map((d) => deviceComputer(d, input, traffic.get(d.id))),
     ...told.filter((c) => !c.home).map((c) => siblingComputer(c, link.home?.version, away)),
   ].sort(onlineThenName);
   const home: Unshown | undefined = linked
@@ -268,13 +285,17 @@ function providerNodes(input: NetworkInput, computers: readonly Computer[]): Pro
     if (row) list.push(row);
     nodes.set(id, list);
   };
-  for (const row of rows) if (!row.account?.disabled) add(row.extension, row);
+  for (const row of rows) add(row.extension, row);
   for (const c of computers) for (const f of flowsOf(c)) add(f.provider);
   const used = new Map<string, number>();
   for (const c of computers)
     for (const f of flowsOf(c)) used.set(f.provider, (used.get(f.provider) ?? 0) + f.requests);
   return [...nodes]
-    .map(([id, accounts]) => ({ id, accounts }))
+    .map(([id, rows]) => ({
+      id,
+      accounts: rows.filter((row) => !row.account?.disabled),
+      disabled: rows.filter((row) => row.account?.disabled),
+    }))
     .sort(
       (a, b) =>
         (used.get(b.id) ?? 0) - (used.get(a.id) ?? 0) || providerName(a.id).localeCompare(providerName(b.id)),
@@ -371,7 +392,7 @@ export function passes(c: Computer, filter: ComputerFilter, find = ""): boolean 
     case "failed":
       return failures(c) > 0;
     case "attention":
-      return (c.problem !== undefined && c.problem.kind !== "adding") || needsUpdate(c);
+      return !!c.routing?.issue || (c.problem !== undefined && c.problem.kind !== "adding") || needsUpdate(c);
     default: {
       const _exhaustive: never = filter;
       return _exhaustive;
@@ -617,7 +638,7 @@ export const machineKind = (c: Pick<Computer, "name" | "os">): MachineKind =>
   MACHINE_WORDS.find(([, words]) => words.test(c.name))?.[0] ?? (c.os === "macOS" ? "laptop" : "desktop");
 
 export interface DevicesAddress {
-  view: "map" | "list";
+  view: "map" | "list" | "sharing";
   pick?: string;
   filter: ComputerFilter;
   find: string;
@@ -634,15 +655,18 @@ export function devicesAddress(hash: string): DevicesAddress {
   } catch {}
   const find = q.get("find") ?? "";
   const view = q.get("view") ?? (find || filter !== "all" ? "list" : "map");
-  return { view: view === "list" ? "list" : "map", pick: id, filter, find };
+  return { view: view === "sharing" || view === "list" ? view : "map", pick: id, filter, find };
 }
 
 export function devicesHash(a: Partial<DevicesAddress>): string {
   const q = new URLSearchParams();
-  if (a.filter && a.filter !== "all") q.set("show", a.filter);
-  if (a.find) q.set("find", a.find);
-  if (a.view === "list" && !q.size) q.set("view", "list");
-  if (a.view === "map" && q.size) q.set("view", "map");
+  if (a.view === "sharing") q.set("view", "sharing");
+  else {
+    if (a.filter && a.filter !== "all") q.set("show", a.filter);
+    if (a.find) q.set("find", a.find);
+    if (a.view === "list" && !q.size) q.set("view", "list");
+    if (a.view === "map" && q.size) q.set("view", "map");
+  }
   const query = q.toString();
   return `#/devices${a.pick ? `/${encodeURIComponent(a.pick)}` : ""}${query ? `?${query}` : ""}`;
 }

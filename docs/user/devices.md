@@ -37,8 +37,10 @@ ChatGPT account. Each of the three linked computers has one request in progress.
    If you enter your home’s address instead, choose **Ask to link**. On your home, check which
    accounts to share and choose **Approve** only if both computers show the same match phrase.
 3. Stay in **Setup** on the second computer. If it says **No accounts from home yet**, open
-   **Devices** on your home and select the second computer. Under **Accounts from home**, tick
-   an account and choose **Save access**. If **Setup** still shows none, select **Check again**.
+   **Devices** on your home and select the second computer. If it belongs to a group, open the
+   [group](#choose-accounts-for-a-group), choose accounts for all members and select **Save group**.
+   To change just this computer, tick an account under **Accounts from home** and select **Save access**.
+   This takes it out of its group. If **Setup** still shows none, select **Check again**.
 4. Once an account is ready, select **Choose tools**, then **Connect** beside your coding tool.
    Select **Check connection** to test it. A test can use quota or cost money.
 
@@ -99,12 +101,26 @@ The view updates every two seconds. Press `r` to check again now, or use the up 
 keys to scroll a long list. Press Esc to return to your accounts. There, `r` asks providers for
 fresh limits.
 
+On your home, compare **Last report** with **Home access** in `pluxy device list`.
+**Home access** shows which accounts you chose to share. **Last report** counts all accounts
+the computer reported, including its own. If it reported a problem, you’ll see a routing
+warning or a count of account, extension and tool problems.
+Run `pluxy device show <name>` to see the details. For a routing warning, run
+`pluxy link status` on that computer. A report that routing was applied can predate
+your latest changes.
+If the report says **before disconnect** or **before reconnect**, wait for a fresh report.
+
 In the panel, open **Devices** and choose **List**. **Needs attention** shows current problems
 and computers behind on updates. **Failed requests** shows computers with recent failures,
 even after they recover.
 
-Select a computer and check **Last report** for account and extension problems. If it says
-**Before reconnect** or **Before disconnect**, wait for a fresh report before acting on it.
+Select a computer and check **Last report** for account, extension and routing problems. If it
+says **Before reconnect** or **Before disconnect**, wait for a fresh report before acting on it.
+
+An online computer can still have trouble applying a routing change. On your home, choose the
+computer in **Overview** or **Devices**. Under **Last report**, follow the advice for that computer.
+**Home routing applied** means the computer reported a successful change. A newer change may
+still be on its way.
 
 A tool pointing to pluxy reports its name, identifier and connection state. Tool settings, paths
 and key values stay on that computer.
@@ -119,6 +135,30 @@ on the other computer. Accounts managed on that computer need attention there.
 
 If a provider is missing, use **Try again now** when offered. An unverified extension needs someone
 at the computer to review it. A tool pointing to an old address needs reconnecting in Tools there.
+
+## Check one account across computers
+
+On your home, open **Devices**, choose **Sharing** and pick an account. You can also select a
+provider on the map and choose **View sharing** beside an account. **Requests by computer**
+shows recent activity. Sharing includes computers that haven’t sent a request.
+
+**Selection** shows which computers should receive the account. **From home** shows whether
+your home shares it with each one. **Last report** shows what that computer reported, even if
+the selection has changed since then.
+
+In this example, the home shares Design plan with all three computers. Desk reported it
+ready. Someone turned it off on StudioBook. Lab went offline, so its last report describes
+the account before it disconnected.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../assets/screens/sharing-dark.webp">
+  <img alt="Sharing shows one computer reporting ready and two to check. Select StudioBook or Lab to open its details." src="../assets/screens/sharing-light.webp" width="100%">
+</picture>
+
+Choose **To check** to find selected computers without a confirmed ready report. For example,
+a computer may be offline, missing a provider or running an older pluxy. A partial report can
+leave out accounts. Select a computer to check its details or change its access. Choose
+**Open account** to manage the account on your home.
 
 ## Choose accounts for one computer
 

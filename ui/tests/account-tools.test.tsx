@@ -1602,3 +1602,28 @@ test("a setup read that failed is tried again on the next round", async () => {
   await page.tick();
   expect(await page.tick()).toEqual(usageReads);
 });
+
+test("Linked computers respects quota only while keeping local problems visible", async () => {
+  const a = account({ quota_only: true });
+  const reported = { id: a.id, name: "Team", extension: a.extension, source: "home", state: "ok" };
+  const status = { current: true, accounts: [reported], packages: [], reported_at: "2026-12-25T12:00:00Z" };
+  const devices = [
+    { id: "a", name: "Studio", online: true, status },
+    {
+      id: "b",
+      name: "Desk",
+      online: true,
+      status: { ...status, accounts: [{ ...reported, disabled: true }] },
+    },
+  ];
+  const page = await open(a, undefined, {
+    reply: ({ path }) =>
+      path === "/devices"
+        ? { status: 200, body: { devices, accounts: [{ id: a.id, lent: true }] } }
+        : undefined,
+  });
+  await painted();
+  expect(page.text()).toContain("Last report · Quota only");
+  expect(page.text()).toContain("Last report · Turned off");
+  expect(page.text()).not.toContain("Last report · Ready");
+});

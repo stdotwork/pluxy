@@ -341,7 +341,7 @@ data: {"id":7,"type":"package.changed","at":"2026-12-01T10:00:02.5Z","data":{"id
 | `package.changed` | A package's state, version or error changed |
 | `package.log` | A package on trial wrote a log line |
 | `request.started`, `request.finished` | A client request was accepted, or ended with its usage record |
-| `account.changed` | An account's health, label or turned-off state changed, or it was added or removed. `turned_back_on` is `true` when core turned it on at its `disabled_until` |
+| `account.changed` | An account was added or removed, or its health, label, turned-off state or `quota_only` setting changed. `turned_back_on` is `true` when core turned it on at its `disabled_until` |
 | `outage.changed` | A provider started failing, a model started or stopped standing in for it, or the outage is over (`over`), with `answered` when the provider replied again |
 | `quota.updated` | Core read an account's quota, or a reply showed it |
 | `config.changed` | A new config revision changed the listed `sections` |
@@ -486,6 +486,20 @@ Served by `link.go`, `move.go` and `network.go`. How the link works is in
 | `POST /home/take-over` | Restore your old home's sign-ins. If a single record fails validation, the 400 response includes its zero-based `backup_index` in `accounts` alongside `error`. `home_told` means the old home acknowledged the pause. `renewal_pause` here and in `GET /devices` explains when sign-ins are waiting for confirmation |
 | `POST /home/keep` | Confirm this is the only home that should renew the paused sign-ins. Returns 409 when there is no paused home to keep |
 | `GET /network`; `POST`, `DELETE /network/{method}/share` | How other computers reach core, and sharing it over Tailscale |
+
+On a home, `GET /devices` includes each device's last `status` report, if available. The home
+records when it received the report in `status.reported_at`.
+
+- In `status.accounts`, `id` identifies the account on the device. For an account with
+  `source: "home"`, use `home_account_id` to match the account on the home when the IDs differ.
+  Otherwise use `id`. Older versions omit `home_account_id` even when the IDs differ.
+- `status.current` is true if the report arrived on the current connection and false if the
+  device is offline or has reconnected without reporting yet. Older homes omit this field.
+  Connection and report times can match even when a report came from a previous connection.
+- `status.routing_state` is the last `routing_sync.state` the device reported on this connection.
+  The values are listed below. Treat a missing value as unknown, including on older versions.
+  A report can lag behind changes. `applied` does not confirm that the device has the home's
+  latest routing.
 
 On a linked device, `GET /link` reports two optional fields independently of `connection`.
 Treat a missing field as unknown, including on older cores.

@@ -277,6 +277,7 @@ function Specimen() {
           name="Port"
           description="Where your coding tools reach pluxy on this computer."
           configKey="port"
+          note="Saved. Until pluxy restarts, it answers at 127.0.0.1:8316."
           disabled="pluxy runs as a service, so its port is set where the service is."
         >
           <input aria-label="Port" value="8317" />

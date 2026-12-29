@@ -16,14 +16,26 @@ func TestTheHomeShowsHowADeviceGetsOnWithEachProviderAndCanAskItToInstallThem(t 
 	p := newPair(t)
 	var asked atomic.Int32
 	p.node.OnInstall(func() { asked.Add(1) })
-	retry := time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC)
-	p.node.SetMissing([]management.MissingProvider{{ID: "pluxy/kimi", State: management.ProviderFailed, Why: "no\x07 network", RetryAt: &retry}})
+	start := time.Now().UTC().Truncate(time.Second)
+	retry := start.Add(time.Minute)
+	var seconds atomic.Int64
+	p.home.now = func() time.Time { return start.Add(time.Duration(seconds.Load()) * time.Second) }
+	p.node.SetMissing([]management.MissingProvider{{ID: "pluxy/kimi", State: management.ProviderQueued}})
 	p.approve(t, p.link(t).Match)
 	device := func() management.Device { return list(t, p.home).Devices[0] }
+	eventually(t, "the home shows the queued provider", func() bool {
+		d := device()
+		return len(d.Providers) == 1 && d.Providers[0].State == management.ProviderQueued && d.MissingReportedAt != nil
+	})
+	seconds.Store(10)
+	p.node.SetMissing([]management.MissingProvider{{ID: "pluxy/kimi", State: management.ProviderFailed, Why: "no\x07 network", RetryAt: &retry}})
 	eventually(t, "the home shows why", func() bool {
 		d := device().Providers
 		return len(d) == 1 && d[0].State == management.ProviderFailed && d[0].Why == "no network" && d[0].RetryAt.Equal(retry)
 	})
+	if got := device().MissingReportedAt; got == nil || !got.Equal(start.Add(10*time.Second)) {
+		t.Errorf("failure reported at %v, want the time of the failure, ten seconds after queueing", got)
+	}
 	if _, err := p.home.AskToInstall(t.Context(), nodeID); err != nil {
 		t.Fatal(err)
 	}

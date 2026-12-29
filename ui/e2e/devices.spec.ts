@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { goTo, openPanel, signIn, useCore } from "./support";
+import { closeSettings, goTo, openPanel, signIn, useCore } from "./support";
 
 const core = useCore();
 
@@ -199,7 +199,10 @@ test("with many computers the map stays short, the list has them all, and the fi
   }));
   await page.route("**/v0/management/devices", async (route) => {
     const reply = await route.fetch();
-    await route.fulfill({ response: reply, json: { ...(await reply.json()), devices } });
+    await route.fulfill({
+      response: reply,
+      json: { ...(await reply.json()), devices, linking: { open: true } },
+    });
   });
   await openPanel(page, core);
   await signIn(page, core);
@@ -233,10 +236,25 @@ test("with many computers the map stays short, the list has them all, and the fi
   const rows = page.locator(".dlist-row");
   await expect(rows).toHaveCount(21);
   const deepRow = rows.filter({ hasText: "machine-19" });
+  await deepRow.evaluate((row) => row.scrollIntoView({ block: "center" }));
   await deepRow.click();
   const details = page.getByLabel("Details: machine-19");
-  await expect(details.getByRole("heading", { name: /^machine-19/ })).toBeInViewport({ ratio: 1 });
+  const heading = details.getByRole("heading", { name: /^machine-19/ });
+  await expect(heading).toBeInViewport({ ratio: 1 });
   await expect(deepRow).toBeInViewport();
+  await expect(details).toBeFocused();
+  await page.goBack();
+  await expect(deepRow).toBeFocused();
+  await page.goForward();
+  await expect(details).toBeFocused();
+  await expect(heading).toBeInViewport({ ratio: 1 });
+  await page.keyboard.press("Escape");
+  await expect(deepRow).toBeFocused();
+
+  await deepRow.evaluate((row) => row.scrollIntoView({ block: "center" }));
+  await page.keyboard.press("Enter");
+  await expect(details).toBeFocused();
+  await expect(heading).toBeInViewport({ ratio: 1 });
   await page.keyboard.press("Escape");
   await expect(deepRow).toBeFocused();
   await page.getByRole("radio", { name: /^Offline/ }).check();
@@ -405,5 +423,91 @@ test("a phone follows a computer to its provider and back to filtered history", 
     await expect(page.locator(`[data-node="${id}"]`)).toBeFocused();
   } finally {
     await core.mgmt("DELETE", `/devices/${id}`);
+  }
+});
+
+test("Sharing compares a chosen account, keeps filters and focus on a phone, and hides names", async ({
+  page,
+}) => {
+  const ids = ["sharing-a", "sharing-b"];
+  const name = "Account for the regional development and support group";
+  for (const id of ids) {
+    const added = await core.mgmt<{ login: { id: string } }>("POST", "/accounts", {
+      id,
+      extension: "test/alpha",
+      method: "api_key",
+      input: { api_key: `ak-${crypto.randomUUID()}`, label: `${name} ${id}` },
+    });
+    expect(added.status).toBe(202);
+    await expect
+      .poll(
+        async () =>
+          (await core.mgmt<{ login: { state: string } }>("GET", `/logins/${added.body.login.id}`)).body.login
+            .state,
+      )
+      .toBe("done");
+  }
+  try {
+    const time = new Date().toISOString();
+    const devices = Array.from({ length: 100 }, (_, i) => ({
+      id: String(i + 1).padStart(32, "0"),
+      name: `studio-${i + 1}`,
+      linked_at: time,
+      match: "one-two-three",
+      online: true,
+      since: time,
+      group: i === 99 ? "Workstations" : undefined,
+      limited_to: i === 99 ? ["sharing-b"] : ["sharing-a"],
+    }));
+    await page.route("**/v0/management/devices", async (route) => {
+      const response = await route.fetch();
+      await route.fulfill({ response, json: { ...(await response.json()), devices } });
+    });
+    await openPanel(page, core);
+    await signIn(page, core);
+    await goTo(page, "Devices");
+    await page.getByRole("radio", { name: "Sharing", exact: true }).check();
+    const section = page.getByRole("region", { name: "Account sharing" });
+    const picker = section.getByRole("combobox", { name: "Account" });
+    await expect(section.getByRole("listitem")).toHaveCount(100);
+    await page.setViewportSize({ width: 320, height: 740 });
+    await picker.press("End");
+    await picker.press("Enter");
+    await expect(picker).toContainText("sharing-b");
+    await expect(section).toContainText("1 of 100 set to receive it");
+    const row = section.getByRole("button", { name: /^studio-100/ });
+    expect(await picker.evaluate((el) => el.getBoundingClientRect().right)).toBeLessThanOrEqual(320);
+    expect(await row.evaluate((el) => el.getBoundingClientRect().right)).toBeLessThanOrEqual(320);
+    await section.getByRole("radio", { name: "To check 1", exact: true }).check();
+    const search = section.getByRole("searchbox");
+    await search.fill("Workstation");
+    await row.press("Enter");
+    await page.getByRole("button", { name: "Back to sharing" }).click();
+    await expect(row).toBeFocused();
+    await expect(search).toHaveValue("Workstation");
+    await expect(picker).toContainText("sharing-b");
+    await expect(section.getByRole("radio", { name: "To check 1", exact: true })).toBeChecked();
+    expect(new URL(page.url()).hash).toBe("#/devices?view=sharing");
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await goTo(page, "General");
+    await page.getByRole("switch", { name: "Hide names" }).check();
+    await closeSettings(page);
+    await expect(search).toHaveValue("");
+    await picker.click();
+    await expect(section.getByRole("option")).toHaveCount(2);
+    await expect(section).not.toContainText(/regional development|sharing-[ab]|studio-|Workstations/);
+    await picker.press("Escape");
+    expect((await core.mgmt("DELETE", "/accounts/sharing-b")).status).toBe(204);
+    ids.pop();
+    await expect(section.getByRole("status")).toContainText("The selected account is no longer available.");
+    const openAccount = section.getByRole("link", { name: "Open account" });
+    await expect(openAccount).toHaveCount(0);
+    await picker.press("End");
+    await picker.press("Enter");
+    await expect(openAccount).toHaveAttribute("href", "#/accounts/sharing-a");
+    await expect(section).toContainText("99 of 100 set to receive it");
+  } finally {
+    await page.unrouteAll({ behavior: "wait" });
+    for (const id of ids) await core.mgmt("DELETE", `/accounts/${id}`);
   }
 });

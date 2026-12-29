@@ -1,6 +1,7 @@
 import { Fragment, type Ref, type RefObject } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type Account, type AccountChange, problem, runningExtensions } from "../api";
+import { LINK_CHANGED } from "../api/devices";
 import { Button, Empty, LinkButton, PlanPill, Search, Select, StateChip } from "../base";
 import { Icon } from "../icons";
 import { Kept } from "../kept";
@@ -39,7 +40,7 @@ import { accountIdentities, usePrivacy } from "../privacy";
 import { usePageRefresh } from "../refresh";
 import { useRootMark } from "../rootMark";
 import { strings } from "../strings";
-import { BUSY_SHOWS_AFTER_MS, Notice, PageHead, useCoreEvents, useKit, useThemeState } from "../ui";
+import { BUSY_SHOWS_AFTER_MS, Notice, PageHead, useCoreEvents, useKit, useLoad, useThemeState } from "../ui";
 import { LastShared } from "./accountComputers";
 import { AccountPanel } from "./accountPanel";
 import {
@@ -67,6 +68,7 @@ import { TagDialog } from "./accountTags";
 import { canTest, type TestState, useTests } from "./accountTest";
 import { ConfigDialog } from "./configDialog";
 import { READ_MS, staleOf, usageQuery } from "./home.helpers";
+import { LinkedEmpty } from "./linkedEmpty";
 import { NotSignedIn, notSignedIn, SignInLinks } from "./notSignedIn";
 import { RenameDialog } from "./renameDialog";
 import { RoundNotice, unreachable, useRound } from "./round";
@@ -446,9 +448,31 @@ const LIST_EVENTS = [
   "devices.changed",
   "package.changed",
   "config.changed",
-  "link.changed",
+  LINK_CHANGED,
   "core.started",
 ];
+
+function NoAccounts({ services }: { services: readonly string[] }) {
+  const link = useLoad("link", useKit().api.linkStatus);
+  useCoreEvents([LINK_CHANGED], link.reload);
+  if (link.phase === "loading") return <StatePane kind="loading" title={t("loading")} rows={0} />;
+  if (link.data?.state === "linked")
+    return <LinkedEmpty link={link.phase === "ready" ? link.data : undefined} />;
+  return (
+    <>
+      <Empty
+        question={t("emptyQuestion")}
+        sentence={t("emptySentence")}
+        actions={
+          <LinkButton href="#/add-account" variant="primary" icon="plus">
+            {t("add")}
+          </LinkButton>
+        }
+      />
+      <NotSignedIn services={services} />
+    </>
+  );
+}
 
 function useAccountList(active: boolean) {
   const { api } = useKit();
@@ -495,7 +519,7 @@ function useAccountList(active: boolean) {
     }
     const { type, data } = signal.event;
     pending.current.add("accounts");
-    if (type === "link.changed" || (type === "account.changed" && membershipChanged(data))) {
+    if (type === LINK_CHANGED || (type === "account.changed" && membershipChanged(data))) {
       settling.current ??= setTimeout(() => {
         settling.current = undefined;
         if (!pending.current.has("accounts")) return;
@@ -875,16 +899,7 @@ function AccountList({ data }: { data: ReturnType<typeof useAccountPool> }) {
       <>
         {head}
         <div class="accounts-page al-list">
-          <Empty
-            question={t("emptyQuestion")}
-            sentence={t("emptySentence")}
-            actions={
-              <LinkButton href="#/add-account" variant="primary" icon="plus">
-                {t("add")}
-              </LinkButton>
-            }
-          />
-          <NotSignedIn services={unsigned} />
+          <NoAccounts services={unsigned} />
         </div>
       </>
     );

@@ -93,7 +93,7 @@ type Home struct {
 	conns          map[string]*homeConn
 	statuses       map[string]management.DeviceStatus
 	running        map[string][]management.ComputerRequest
-	missing        map[string][]management.MissingProvider
+	missing        map[string]providerReport
 	storing        map[string]*sync.Mutex
 	usageStored    map[string]uint64
 	lent           []json.RawMessage
@@ -110,7 +110,7 @@ type Home struct {
 }
 
 func NewHome(path string, self Self) *Home {
-	h := &Home{self: self, now: time.Now, devices: openDevices(path), requests: map[string]*request{}, conns: map[string]*homeConn{}, statuses: map[string]management.DeviceStatus{}, running: map[string][]management.ComputerRequest{}, missing: map[string][]management.MissingProvider{}, storing: map[string]*sync.Mutex{}, usageStored: map[string]uint64{},
+	h := &Home{self: self, now: time.Now, devices: openDevices(path), requests: map[string]*request{}, conns: map[string]*homeConn{}, statuses: map[string]management.DeviceStatus{}, running: map[string][]management.ComputerRequest{}, missing: map[string]providerReport{}, storing: map[string]*sync.Mutex{}, usageStored: map[string]uint64{},
 		sharedKeys: sharedCopy[HomeKeys]{equal: HomeKeys.equal}, sharedSettings: sharedCopy[HomeSettings]{equal: HomeSettings.equal}, sharedAddresses: sharedCopy[[]management.HomeAddress]{equal: slices.Equal[[]management.HomeAddress]}}
 	h.ctx, h.stop = context.WithCancel(context.Background())
 	h.checkOwnership(path)
@@ -430,7 +430,8 @@ func (h *Home) requestView(r *request) management.LinkRequest {
 func (h *Home) view(d storedDevice) management.Device {
 	v := management.Device{Group: d.Group, ClientKeyIDs: d.ClientKeyIDs, ID: d.ID, Name: d.Name, OS: d.OS, Version: d.Version, Match: d.Match, Code: d.Code, LinkedAt: d.LinkedAt,
 		LastSeen: d.LastSeen, Address: d.Address, LimitedTo: d.LimitedTo, AccessRevision: d.accessRevision()}
-	if c := h.conns[d.ID]; c != nil {
+	c := h.conns[d.ID]
+	if c != nil {
 		if c.update != nil {
 			u := *c.update
 			v.Update = &u
@@ -439,10 +440,16 @@ func (h *Home) view(d storedDevice) management.Device {
 		v.Online, v.Since, v.LastSeen, v.HeldBack = true, &since, &seen, h.heldBack(c, d.LimitedTo, d.ClientKeyIDs)
 	}
 	v.MissingProviders, v.MissingReportedAt = slices.Clone(d.Missing), d.MissingAt
-	if p := h.missing[d.ID]; len(p) > 0 && p[0].State != "" {
-		v.Providers = slices.Clone(p)
+	if report := h.missing[d.ID]; len(report.providers) > 0 && report.providers[0].State != "" {
+		v.Providers = slices.Clone(report.providers)
+		v.MissingReportedAt = &report.at
 	}
 	if s, ok := h.statuses[d.ID]; ok {
+		current := c != nil && c.reported
+		s.Current = &current
+		if !current {
+			s.RoutingState = ""
+		}
 		s.Tools = slices.Clone(s.Tools)
 		s.Accounts, s.Packages = slices.Clone(s.Accounts), slices.Clone(s.Packages)
 		v.Status = &s
@@ -606,6 +613,7 @@ func (h *Home) approve(id string, choose func(*storedDevice) error) (management.
 	}
 	delete(h.statuses, d.ID)
 	if c := h.conns[d.ID]; c != nil {
+		c.relinked = true
 		go c.end("linked again")
 	}
 	h.settle(r, answer{State: answerApproved, Token: token, CoreID: h.self.CoreID, Name: h.self.Name})

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { Account } from "../api";
-import { DEVICE_ASKED, DEVICES_CHANGED, LINK_CHANGED, type LinkStatus } from "../api/devices";
+import { DEVICE_ASKED, DEVICES_CHANGED, type LinkStatus } from "../api/devices";
 import { Button, LinkButton } from "../base";
 import { DEVICES_ADDRESS } from "../homeLink";
 import type { Reply } from "../host";
@@ -33,6 +33,7 @@ import {
   type SetupFacts,
   servingKindNow,
   settleApply,
+  usedAccounts,
   workingAccounts,
 } from "./setup.helpers";
 import { LinkChoice, SETUP_LINK, SetupChoice } from "./setupChoice";
@@ -89,8 +90,9 @@ const t = strings("setupAccounts", {
   lost: "Your home is not answering. Check that pluxy is running there and both computers can reach each other.",
   connecting: "Connecting to your home…",
   none: "No accounts from home yet.",
+  local: "An account on {device} is ready.",
   share:
-    "On {home}, open Devices and select {device}. Under Accounts from home, choose an account and select Save access.",
+    "On {home}, open Devices and select {device}. If it belongs to a group, open the group, choose accounts for all members and select Save group. Otherwise, choose an account under Accounts from home and select Save access.",
   notReady: "No shared account is ready yet. Check the accounts and providers in Devices.",
   received: {
     one: "One account from home. Choose which coding tools to connect.",
@@ -327,10 +329,9 @@ function linkWords(link: LinkStatus, accounts: Account[], p: Privacy): string | 
 
 function useHome() {
   const { api } = useKit();
-  const link = useLoad("link", api.linkStatus);
+  const { link } = useSetupState();
   const devices = useLoad("devices", api.devices);
-  const live = useCoreEvents([LINK_CHANGED], link.reload);
-  useCoreEvents([DEVICES_CHANGED, DEVICE_ASKED], devices.reload);
+  const live = useCoreEvents([DEVICES_CHANGED, DEVICE_ASKED], devices.reload);
   return { link, devices, live };
 }
 
@@ -374,22 +375,28 @@ export function LinkStep({ nav }: { nav: SetupNav }) {
     device: p.id(current?.name) || t("here"),
     home: p.id(homeName(current?.home)) || t("home"),
   };
-  const shared = s.accounts.filter((a) => a.source === "home");
-  const available = workingAccounts(shared, s.running, s.used).filter(
-    (a) => s.used?.has(a.id) && accountCondition(a, s.running).group === "serving",
-  );
+  const chat = usedAccounts(s.models?.filter((model) => model.chat !== false));
+  const available =
+    s.accountRead === "ready" && s.running && chat
+      ? workingAccounts(s.accounts, s.running, s.used).filter(
+          (a) => chat.has(a.id) && accountCondition(a, s.running).group === "serving",
+        )
+      : [];
+  const fromHome = available.filter((a) => a.source === "home").length;
   const result = () => {
     if (link.loading || (linked ? s.accountRead === "loading" : devices.loading)) return "checking";
     if (!linked || !current.connection) return "unknown";
     if (current.connection === "connecting") return "connecting";
     if (current.connection !== "online") return "lost";
     if (s.accountRead !== "ready" || !s.running || !s.used) return "unknown";
-    if (available.length) return "received";
-    return shared.length || current.providers?.length ? "notReady" : "none";
+    if (fromHome) return "received";
+    return s.accounts.some((a) => a.source === "home") || current.providers?.length ? "notReady" : "none";
   };
   const status = result();
   const busy = status === "checking";
   const ready = status === "received";
+  const local =
+    linked && !busy && !ready && available.some((a) => a.source === "login" || a.source === "config");
   return (
     <StepScreen
       key={current?.state}
@@ -398,19 +405,20 @@ export function LinkStep({ nav }: { nav: SetupNav }) {
       nav={{ ...nav, back: undefined }}
       hero={{ icon: ready ? "check" : "devices", tone: ready ? "ok" : "warn", busy }}
       extra={
-        <Button size="small" variant="ghost" onClick={back}>
-          {t("own")}
+        <Button size="small" variant="ghost" onClick={local ? reload : back}>
+          {t(local ? "check" : "own")}
         </Button>
       }
       primary={
-        ready ? undefined : (
+        ready || local ? undefined : (
           <Button size="small" variant="primary" busy={busy} onClick={reload}>
             {t("check")}
           </Button>
         )
       }
     >
-      <p role="status">{t(status, { count: available.length })}</p>
+      <p role="status">{t(status, { count: fromHome })}</p>
+      {local && <p>{t("local", names)}</p>}
       {ready && <SetupPicture at="accounts" go={nav.go} />}
       {status === "none" && <p>{t("share", names)}</p>}
       {!busy && !ready && status !== "none" && <a href={DEVICES_ADDRESS}>{t("devices")}</a>}

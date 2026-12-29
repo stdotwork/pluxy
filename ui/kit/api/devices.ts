@@ -65,7 +65,11 @@ export interface ProviderConsent {
   sha256: string;
 }
 
+type RoutingState = "unknown" | "applying" | "applied" | "rejected" | "incompatible" | "failed";
+
 export interface DeviceStatus {
+  current?: boolean;
+  routing_state?: RoutingState;
   tools?: { id: string; name: string; state: string }[];
   reported_at: string;
   accounts: DeviceAccount[];
@@ -76,6 +80,7 @@ export interface DeviceStatus {
 
 export interface DeviceAccount {
   id: string;
+  home_account_id?: string;
   name: string;
   label?: string;
   extension?: string;
@@ -265,7 +270,7 @@ export interface LinkAttempt {
 export interface LinkStatus {
   usage_pending?: number;
   routing_sync?: {
-    state: "unknown" | "applying" | "applied" | "rejected" | "incompatible" | "failed";
+    state: RoutingState;
     last_applied_at?: string;
   };
   switch_revision?: string;

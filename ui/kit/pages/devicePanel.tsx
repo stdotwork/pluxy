@@ -6,6 +6,7 @@ import type { Reply } from "../host";
 import { Icon } from "../icons";
 import { accountHref, ProviderMark, providerColour, providerName } from "../parts";
 import { usePrivacy } from "../privacy";
+import { stateText } from "../states";
 import { rich, strings } from "../strings";
 import { clockText, parseTime } from "../time";
 import { ConfirmButton, Facts, Notice, Time, useCoreEvents, useKit, useLoad } from "../ui";
@@ -109,7 +110,9 @@ const t = strings("devicePanel", {
   homeOff: "While this home is offline, existing sign-ins may work until they expire.",
   alone: "Your tools on this computer send their requests through this pluxy.",
   openAccounts: "Open Accounts",
-  usedBy: "Used by",
+  byComputer: "Requests by computer",
+  viewSharing: "View sharing",
+  viewFor: "View sharing for {name}",
   fromTo: "{total} from {computer} to {provider}",
   failedRequests: { one: "{count} failed request", other: "{count} failed requests" },
   yours: "Accounts",
@@ -554,13 +557,14 @@ export function ComputerPanel(props: {
   };
   const filter = c.here ? props.hereFilter : d?.id;
   const failed = failures(c);
-  const urgent = c.problem?.kind === "health";
+  const urgent = !!c.routing?.issue || c.problem?.kind === "health";
   const health = d?.status && (
     <DeviceHealth
       key={d.id}
       name={c.shown}
       device={d}
       status={d.status}
+      routing={c.routing}
       rows={props.rows}
       failed={failed > 0}
       reload={props.reload}
@@ -729,6 +733,7 @@ function ComputerProviders(props: {
 export function ProviderPanel(props: {
   back: string;
   node: ProviderNode;
+  onSharing: (id: string) => void;
   hereFilter: string;
   network: Network;
   pick: (id: string) => void;
@@ -738,7 +743,9 @@ export function ProviderPanel(props: {
   const totals = useTotals(props.hereFilter);
   const privacy = usePrivacy();
   const devices = network.computers.flatMap((c) => c.device ?? []);
+  const accounts = [...node.accounts, ...node.disabled];
   const sharing = (row: LentRow) => {
+    if (row.account?.disabled) return stateText("disabled", "account");
     if (!isOwnRow(row)) return t("fromHome");
     if (!devices.length) return null;
     if (row.lent) return recipientSummary(devices, row.id);
@@ -766,7 +773,7 @@ export function ProviderPanel(props: {
         </>
       }
     >
-      <Section title={t("usedBy")} end={<span class="dpane-total">{t("day")}</span>}>
+      <Section title={t("byComputer")} end={<span class="dpane-total">{t("day")}</span>}>
         {users.length === 0 ? (
           <p class="dpane-quiet">{t("noRequests")}</p>
         ) : (
@@ -787,16 +794,27 @@ export function ProviderPanel(props: {
         )}
       </Section>
       <Section title={t("yours")}>
-        {node.accounts.length === 0 ? (
+        {accounts.length === 0 ? (
           <p class="dpane-quiet">{t("noOwn")}</p>
         ) : (
           <ul class="dpane-list">
-            {node.accounts.map((row) => (
+            {accounts.map((row) => (
               <li key={row.id} class="dpane-account">
                 <a class="dpane-main" href={accountHref(row.id)}>
                   <AccountName row={row} />
                 </a>
                 <span class="dpane-why">{sharing(row)}</span>
+                {devices.length > 0 && row.account?.source === "login" && (
+                  <Button
+                    size="small"
+                    variant="ghost"
+                    label={t("viewFor", { name: privacy.id(row.name) })}
+                    icon="share"
+                    onClick={() => props.onSharing(row.id)}
+                  >
+                    {t("viewSharing")}
+                  </Button>
+                )}
               </li>
             ))}
           </ul>

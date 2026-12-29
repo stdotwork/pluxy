@@ -291,8 +291,16 @@ func TestRoutingSyncFollowsActiveRoutesThroughFailureAndRecovery(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &status); err != nil || len(status.RoutingSync) != 2 || status.RoutingSync["state"] == nil || status.RoutingSync["last_applied_at"] == nil {
 		t.Fatalf("unexpected routing_sync fields: %v", status.RoutingSync)
 	}
-	if rec := manageCall(t, home.Management(), http.MethodGet, "/devices", ""); rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), "routing_sync") {
-		t.Fatal("the home must not report the device's local routing status")
+	reported := func(home *Core, state string) {
+		t.Helper()
+		waitFor(t, "GET /devices shows routing "+state, func() bool {
+			s := devicesOf(t, home).Devices[0].Status
+			return s != nil && s.Current != nil && *s.Current && s.RoutingState == state
+		})
+		rec := manageCall(t, home.Management(), http.MethodGet, "/devices", "")
+		if rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), "routing_sync") || strings.Contains(rec.Body.String(), "last_applied_at") {
+			t.Fatal("the home must not report the device's local routing history")
+		}
 	}
 	path := device.opts.ConfigPath
 	good, err := os.ReadFile(path)
@@ -303,6 +311,7 @@ func TestRoutingSyncFollowsActiveRoutesThroughFailureAndRecovery(t *testing.T) {
 	addChain("new")
 	await("failed")
 	check("failed", applied.LastAppliedAt)
+	reported(home, "failed")
 	if r.chatModel("smart") != http.StatusOK || r.chatModel("new") == http.StatusOK {
 		t.Fatal("failed routing replaced the active routes")
 	}
@@ -311,6 +320,7 @@ func TestRoutingSyncFollowsActiveRoutesThroughFailureAndRecovery(t *testing.T) {
 		t.Fatal(err)
 	}
 	await("applied")
+	reported(home, "applied")
 	recovered := linkOf(t, device).RoutingSync
 	if recovered.LastAppliedAt == nil || !recovered.LastAppliedAt.After(*applied.LastAppliedAt) || r.chatModel("new") != http.StatusOK {
 		t.Fatalf("repaired config did not activate new routing: %+v", recovered)
@@ -326,6 +336,7 @@ func TestRoutingSyncFollowsActiveRoutesThroughFailureAndRecovery(t *testing.T) {
 	waitFor(t, "the replacement home's settings arrive", func() bool {
 		return linkOf(t, device).RoutingSync.State == "applying"
 	})
+	reported(other, "applying")
 	if got := linkOf(t, device); got.Home.CoreID != other.CoreID() || got.RoutingSync.LastAppliedAt != nil {
 		t.Fatalf("new home inherited routing history: %+v", got.RoutingSync)
 	}

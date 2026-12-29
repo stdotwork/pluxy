@@ -856,6 +856,20 @@ describe("the page", () => {
     expect(page.calls).not.toContain("GET /link/computers");
   });
 
+  test("Overview links to routing failures only for computers that reported on this connection", async () => {
+    const since = "2026-12-01T01:00:00Z";
+    const status = { reported_at: since, accounts: [], packages: [], routing_state: "failed" };
+    const devices = [
+      { ...desk, id: "lap", since, status: { ...status, current: true } },
+      { ...desk, id: "study", since, status: { ...status, current: false } },
+    ];
+    const page = await mount([good], { devices: () => ({ ...alone, devices }) });
+    const link = (href: string) => all(page.root, "a").find((a) => attr(a, "href") === href)?.textContent;
+    expect(link("#/devices/lap")).toContain("Routing change failed");
+    expect(link("#/devices/study")).not.toContain("Routing change failed");
+    expect(link("#/devices?show=attention")).toContain("1 needs attention");
+  });
+
   test("provider installation and old account reports are not calls for help", async () => {
     const installing = { ...desk, providers: [{ id: codex, state: "installing" }] };
     const previous = {
@@ -929,6 +943,21 @@ describe("the page", () => {
     await page.emit({ type: "computers.running", data: { computer: "d3", running } });
     expect(links().find((a) => attr(a, "href") === "#/devices/d3")?.textContent).toContain("1 running");
     expect(page.text()).toContain("On Laptop");
+  });
+
+  test("empty Overview checks the link and missing providers before suggesting sharing", async () => {
+    const linked = { state: "linked", core_id: "lap", name: "Laptop", connection: "online" };
+    let reply = ok({ ...linked, providers: [{ id: codex, state: "needs_ok" }] });
+    const page = await mount([{ ...good, accounts: list() }], { link: () => reply });
+    expect(page.text()).toContain("Check providers in Devices");
+    expect(page.text()).not.toContain("No accounts from home yet");
+    reply = ok(linked);
+    await page.emit({ type: "link.changed" });
+    expect(page.text()).toContain("No accounts from home yet");
+    reply = hiccup;
+    await page.emit({ type: "link.changed" });
+    expect(page.text()).not.toContain("No accounts from home yet");
+    expect(page.text()).toContain("Check again in Setup");
   });
 
   test("a linked Overview follows loss of home and never presents a cached link as online", async () => {
@@ -1694,7 +1723,14 @@ describe("the page", () => {
           round.accounts = active ? one : list();
           for (let i = 0; i < 5; i++) await page.emit({ type: "account.changed" });
           await page.refresh();
-          expect(page.text().includes("Which AI account should pluxy use?")).toBe(!active);
+          expect(page.text().includes("Which AI account should pluxy use?")).toBe(!active && !linked);
+          expect(page.text().includes("No accounts from home yet")).toBe(!active && linked);
+          if (linked && !active) {
+            const links = all(page.root, "a").map((a) => attr(a, "href"));
+            expect(links).toContain("#/setup?link");
+            expect(links).toContain("#/add-account");
+            expect(page.text()).toContain("On your home, open Devices");
+          }
           expect(progress()).toContain(active ? "1 step left." : "2 steps left.");
           expect(progress()).toContain(active ? "Accounts (done)" : "Accounts (to do)");
           expect(progress()).toContain("Coding tools (to do)");

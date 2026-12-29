@@ -1,11 +1,11 @@
 import { useState } from "preact/hooks";
 import type { Account } from "../api";
-import { DEVICES_CHANGED, type Device, LINK_CHANGED } from "../api/devices";
+import { DEVICES_CHANGED, LINK_CHANGED } from "../api/devices";
 import { Icon } from "../icons";
 import { usePrivacy } from "../privacy";
-import { stateText, stateTone } from "../states";
 import { strings } from "../strings";
 import { useCoreEvents, useKit, useLoad } from "../ui";
+import { sharingFor, sharingNote } from "./accountSharing";
 import { devicesHash, HOME, shownNames } from "./computers";
 import { homeName, recipientSummary, selectsAccount } from "./devices.helpers";
 import { ruleOf } from "./whoMayUse.helpers";
@@ -17,24 +17,13 @@ const t = strings("accountComputers", {
     other: "{count} computers have no other account from home.",
   },
   delay: "Offline computers may keep access until they reconnect or it expires.",
-  all: "All accounts",
-  chosen: "Selected",
-  none: "No accounts",
-  excluded: "Not selected",
   group: "{name} group",
   online: "Online",
   offline: "Offline",
   connecting: "Connecting…",
   report: "Last report · {state}",
-  missing: "No report for this account",
-  provider: "Provider unavailable",
-  adding: "Adding provider",
   old: "Update pluxy to share this account",
   config: "Accounts in the settings file stay on this computer.",
-  off: "Sharing is paused while this account is turned off.",
-  unavailable: "Your home isn’t sharing this account.",
-  reason: "Sharing unavailable · {why}",
-  unknown: "Your home hasn’t reported whether it can share this account.",
   failed: "Could not check account sharing.",
   retry: "Try again",
   more: "Show all {count} computers",
@@ -88,26 +77,6 @@ export function ManagedOnHome({ compact = false }: { compact?: boolean }) {
   );
 }
 
-function report(d: Device, a: Account) {
-  const line = (text: string, warn = false) => (
-    <span class={warn ? "device-failed" : "dpane-quiet"}>{text}</span>
-  );
-  const last = (state: string, warn: boolean) => line(t("report", { state }), warn);
-  if (d.held_back?.accounts && ruleOf(a).kind !== "every") return line(t("old"), true);
-  const provider = d.providers?.find((p) => p.id === a.extension);
-  if (provider || (a.extension && d.missing_providers?.includes(a.extension))) {
-    const adding = provider?.state === "queued" || provider?.state === "installing";
-    return last(t(adding ? "adding" : "provider"), !adding);
-  }
-  const found = d.status?.accounts.find(
-    (r) => r.source === "home" && r.id === a.id && r.extension === a.extension,
-  );
-  if (!found) return line(t("missing"));
-  const state = found.disabled ? "disabled" : found.state;
-  const tone = stateTone(state, "account");
-  return last(stateText(state, "account"), state === "disabled" || tone === "warn" || tone === "danger");
-}
-
 export function AccountComputers({ account: a, compact = false }: { account: Account; compact?: boolean }) {
   const { api } = useKit();
   const p = usePrivacy();
@@ -127,7 +96,7 @@ export function AccountComputers({ account: a, compact = false }: { account: Acc
   if (!devices?.length) return null;
   if (a.source === "config") return <p class="dpane-quiet">{t("config")}</p>;
   const loan = read.data?.accounts?.find((r) => r.id === a.id);
-  const reason = !p.on && loan?.why;
+  const note = sharingNote(a, loan, p.on);
   const names = shownNames(devices, p);
   const rows = all ? devices : devices.slice(0, 4);
   const Heading = compact ? "h3" : "h2";
@@ -137,25 +106,10 @@ export function AccountComputers({ account: a, compact = false }: { account: Acc
         <Heading>{t("title")}</Heading>
         <span class="dpane-total">{recipientSummary(devices, a.id)}</span>
       </header>
-      {(a.disabled || !loan?.lent) && (
-        <p class="dpane-quiet">
-          {a.disabled
-            ? t("off")
-            : reason
-              ? t("reason", { why: reason })
-              : t(loan ? "unavailable" : "unknown")}
-        </p>
-      )}
+      {note && <p class="dpane-quiet">{note}</p>}
       <ul class={compact ? "account-computers" : "account-computers account-card"}>
         {rows.map((d) => {
-          const included = selectsAccount(d, a.id);
-          const choice = !d.limited_to
-            ? "all"
-            : included
-              ? "chosen"
-              : d.limited_to.length
-                ? "excluded"
-                : "none";
+          const { selected, choice, shared, held, report } = sharingFor(d, a, loan);
           return (
             <li key={d.id}>
               <a href={devicesHash({ pick: d.id })}>
@@ -168,9 +122,18 @@ export function AccountComputers({ account: a, compact = false }: { account: Acc
                     {d.group && ` · ${t("group", { name: p.id(d.group) })}`}
                   </span>
                 </span>
-                <span class="account-selection" data-selected={included || undefined}>
-                  {t(choice)}
-                  {included && loan?.lent && !a.disabled && report(d, a)}
+                <span class="account-selection" data-selected={selected || undefined}>
+                  {choice}
+                  {held && <span class="device-failed">{t("old")}</span>}
+                  {shared && (
+                    <span class={report.warn ? "device-failed" : "dpane-quiet"}>
+                      {report.when
+                        ? `${report.when} · ${report.text}`
+                        : report.at
+                          ? t("report", { state: report.text })
+                          : report.text}
+                    </span>
+                  )}
                 </span>
                 <Icon name="chevron" size={14} />
               </a>

@@ -4,16 +4,22 @@ import { accountHref, accountStatus, ProviderMark } from "../parts";
 import { usePrivacy } from "../privacy";
 import { stateText } from "../states";
 import { strings } from "../strings";
-import { Time } from "../ui";
+import { Notice, Time } from "../ui";
+import { reportedAccount } from "./accountSharing";
 import { canTest, useTests } from "./accountTest";
-import { reportFaults, reportTiming } from "./computers";
+import { type Computer, reportFaults, reportTiming } from "./computers";
 import { Section } from "./detailPane";
-import type { LentRow } from "./devices.helpers";
+import { homeAccountId, type LentRow, selectsAccount } from "./devices.helpers";
 import { ToolMark } from "./toolMark";
 
 const t = strings("deviceHealth", {
   title: "Last report",
   previous: "Before reconnect",
+  applying: "Applying home routing…",
+  applied: "Home routing applied",
+  incompatible: "Check pluxy versions on {name} and your home.",
+  failed: "Check the config file on {name}.",
+  rejected: "Check the logs on {name}.",
   offline: "Before disconnect",
   unknown: "Report timing unknown",
   here: "Open account at home",
@@ -38,6 +44,7 @@ export function DeviceHealth({
   device,
   name,
   status: s,
+  routing,
   rows,
   failed,
   reload,
@@ -45,6 +52,7 @@ export function DeviceHealth({
   device: Device;
   name: string;
   status: DeviceStatus;
+  routing?: Computer["routing"];
   rows: readonly LentRow[];
   failed: boolean;
   reload: () => void;
@@ -55,12 +63,10 @@ export function DeviceHealth({
   const timing = reportTiming(device);
   const privacy = usePrivacy();
   const reports = s.accounts.map((a) => {
-    const home = a.source === "home" ? accounts.get(a.id) : undefined;
+    const id = homeAccountId(a);
+    const home = id && accounts.get(id);
     const own =
-      home &&
-      home.source === "login" &&
-      home.extension === a.extension &&
-      (!device.limited_to || device.limited_to.includes(a.id))
+      home && home.source === "login" && home.extension === a.extension && selectsAccount(device, home.id)
         ? home
         : undefined;
     const status = own && accountStatus(own, { now });
@@ -85,7 +91,7 @@ export function DeviceHealth({
       signIn && (a.source === "login" || a.source === "config")
         ? t(a.source === "config" ? "key" : "signIn", { name })
         : undefined;
-    return { a, own, fix, test, help, result: tests.results.get(a.id) };
+    return { a, own, fix, test, help, result: own && tests.results.get(own.id) };
   });
   const more = (s.more_accounts ?? 0) + (s.more_packages ?? 0);
   const faults = reportFaults(device);
@@ -93,6 +99,14 @@ export function DeviceHealth({
   return (
     <Section title={t("title")} end={<Time value={s.reported_at} />}>
       {timing !== "current" && <p class="dpane-quiet">{t(timing)}</p>}
+      {routing?.issue && (
+        <Notice tone="warn">
+          <strong>{routing.issue}.</strong> {t(routing.state, { name })}
+        </Notice>
+      )}
+      {(routing?.state === "applying" || routing?.state === "applied") && (
+        <p class="dpane-quiet">{t(routing.state)}</p>
+      )}
       {s.tools?.length ? (
         <ul class="dpane-list">
           {s.tools.map((tool) => (
@@ -139,7 +153,7 @@ export function DeviceHealth({
                     a.disabled || a.state === "ok" || a.state === "ready" ? "dpane-end" : "device-failed"
                   }
                 >
-                  {stateText(a.disabled ? "disabled" : a.state, "account")}
+                  {reportedAccount(a, timing === "current" ? own : undefined).text}
                 </span>
                 {help && <div class="device-check">{help}</div>}
                 {fix && (

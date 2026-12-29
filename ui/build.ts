@@ -2,6 +2,7 @@ import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "nod
 import { join } from "node:path";
 import { version as oxcVersion } from "oxc-minify/package.json";
 import { dist as out, report } from "./perf/budget";
+import { groupText } from "./perf/groupText";
 import { dedupeSelectors } from "./perf/selectors";
 
 const PREFIX = "/panel/";
@@ -19,8 +20,9 @@ function failed(logs: unknown[]): never {
 const contentHash = (data: string | Uint8Array) => Bun.hash(data).toString(36).padStart(8, "0").slice(-8);
 
 const minify = process.argv.includes("--dev") ? undefined : (await import("oxc-minify")).minify;
-const options = { module: true, compress: false, mangle: true };
-const revision = minify ? `${contentHash(JSON.stringify([oxcVersion, options]))}-` : "";
+const options = { module: true, compress: { target: "es2015" }, mangle: true };
+const textRevision = contentHash(readFileSync(join(ui, "perf", "groupText.ts")));
+const revision = minify ? `${contentHash(JSON.stringify([oxcVersion, options, textRevision]))}-` : "";
 
 const built = await Bun.build({
   entrypoints: [join(ui, "panel", "index.html")],
@@ -36,7 +38,7 @@ if (!built.success) failed(built.logs);
 async function writeOutput(file: Bun.BuildArtifact) {
   const path = join(out, file.path);
   if (!minify || !path.endsWith(".js")) return Bun.write(path, file);
-  const { code, errors } = await minify(file.path, await file.text(), options);
+  const { code, errors } = await minify(file.path, groupText(await file.text()), options);
   if (errors.length) failed(errors);
   return Bun.write(path, code);
 }

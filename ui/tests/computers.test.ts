@@ -163,6 +163,7 @@ test("a quiet computer is still joined to the services it may use, and only to t
   const nodes = ["x", "y", "z"].map((id) => ({
     id,
     accounts: [{ id: `acc-${id}`, name: id, extension: id, lent: id !== "z" }],
+    disabled: [],
   }));
   const to = (more: Partial<Computer>) => joinedTo(computer("a", {}, more), nodes);
   expect(to({ device: device("a") })).toEqual(["x", "y"]);

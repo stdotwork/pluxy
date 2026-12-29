@@ -1363,7 +1363,7 @@ Core refuses a type it does not know, or one whose permission is missing.
 | Event type | Sent when | `data` | Permission |
 | --- | --- | --- | --- |
 | `request.finished` | A client request ends | Its usage record, as `usage.query` gives it | `usage.read` |
-| `account.changed` | An account's health changes, or it is added or removed | `id`, `public_id`, `label`, `provider`, `old_state`, `state`, `until` | `accounts.read` |
+| `account.changed` | An account is added or removed, or its health, label, turned-off state or `quota_only` setting changes | `id`, `public_id`, `label`, `provider`, `old_state`, `state`, `until` | `accounts.read` |
 | `quota.updated` | Core reads an account's quota, or a reply shows it | A reading, as `quota.get` gives it | `quota.read` |
 | `package.changed` | A package is installed, removed, turned on or off, or its program's state changes | `id`, `version`, `old_state`, `state`, `error` | none |
 | `config.changed` | A new config revision changes a part of the config | `revision`, `sections`, `reason`. Never a value | none |

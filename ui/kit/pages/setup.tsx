@@ -1,6 +1,7 @@
 import type { ComponentChildren } from "preact";
 import { useContext, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { problem, runningExtensions, type SetupClient } from "../api";
+import { LINK_CHANGED } from "../api/devices";
 import { Focus, FocusedContext } from "../focus";
 import { Icon } from "../icons";
 import { StatePane, tryAgainWord } from "../parts";
@@ -75,7 +76,7 @@ type Screen = StepId | "link";
 
 function stepInHistory(): Screen | undefined {
   const step: unknown = history.state?.[STEP_IN_HISTORY];
-  return isStep(step) ? step : location.hash === SETUP_LINK ? "link" : undefined;
+  return isStep(step) || step === "link" ? step : location.hash === SETUP_LINK ? "link" : undefined;
 }
 
 function Rail(props: {
@@ -170,6 +171,8 @@ export function SetupPage(props: { options?: SetupOptions }) {
   const packages = useLoad("packages", api.packages);
   const status = useLoad("status", api.status);
   const models = useLoad("models", api.servedModels);
+  const link = useLoad("link", api.linkStatus);
+  useCoreEvents([LINK_CHANGED], link.reload);
   const setup = loaded.data;
   const accountList = accounts.data?.accounts;
   const running = useMemo(() => runningExtensions(status.data), [status.data]);
@@ -216,11 +219,16 @@ export function SetupPage(props: { options?: SetupOptions }) {
   const started = useRef(false);
   useEffect(() => {
     if (started.current || !ready || !facts) return;
+    const saved = stepInHistory();
+    let step = saved ?? resumeStep(facts);
+    if (!saved && step === "accounts" && facts.accounts.length === 0) {
+      if (link.phase === "loading") return;
+      if (link.data?.state === "waiting" || link.data?.state === "linked") step = "link";
+    }
     started.current = true;
-    const step = stepInHistory() ?? resumeStep(facts);
     history.replaceState({ [STEP_IN_HISTORY]: step }, "");
     setAt(step);
-  }, [ready]);
+  }, [ready, link.phase]);
   useEffect(() => {
     const travelled = () => {
       const step = stepInHistory();
@@ -324,6 +332,7 @@ export function SetupPage(props: { options?: SetupOptions }) {
   const state: SetupState = {
     setup,
     accounts: accountList,
+    link,
     packages: packages.data?.packages,
     running,
     used,

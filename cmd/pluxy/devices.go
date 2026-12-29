@@ -218,7 +218,7 @@ func runDevices(x *invocation) error {
 		}
 		if len(r.Devices) > 0 {
 			joined := slices.ContainsFunc(r.Devices, func(d management.Device) bool { return d.Code != "" })
-			rows := [][]string{{"NAME", "STATE", "VERSION", "OS", "LAST SEEN", "ADDRESS", "LAST HOUR", "TODAY", "MISSING PROVIDERS", "ID"}}
+			rows := [][]string{{"NAME", "STATE", "LAST REPORT", "VERSION", "OS", "LAST SEEN", "ADDRESS", "LAST HOUR", "TODAY", "MISSING PROVIDERS", "ID"}}
 			if joined {
 				rows[0] = append(rows[0], "JOIN CODE")
 			}
@@ -234,7 +234,7 @@ func runDevices(x *invocation) error {
 				if d.LastSeen != nil {
 					seen = d.LastSeen.Local().Format(time.DateTime)
 				}
-				rows = append(rows, []string{x.cell(d.Name), state, dash(x.cell(d.Version)), dash(x.cell(osName(d.OS))), seen, dash(d.Address), hour, today, dash(x.cell(strings.Join(d.MissingProviders, ", "))), d.ID})
+				rows = append(rows, []string{x.cell(d.Name), state, deviceReport(d).plain(), dash(x.cell(d.Version)), dash(x.cell(osName(d.OS))), seen, dash(d.Address), hour, today, dash(x.cell(strings.Join(d.MissingProviders, ", "))), d.ID})
 				if joined {
 					rows[len(rows)-1] = append(rows[len(rows)-1], dash(d.Code))
 				}
@@ -242,7 +242,7 @@ func runDevices(x *invocation) error {
 			x.table(rows)
 			for _, d := range r.Devices {
 				if d.LimitedTo != nil {
-					x.printf("%s\n", deviceGets(x, d))
+					x.printf("home access saved here: %s\n", deviceGets(x, d))
 				}
 				if d.HeldBack != nil {
 					x.printf("%s runs a pluxy too old for accounts and keys with limits, so it does not get %s. Update pluxy on it.\n", x.cell(d.Name), heldBackText(*d.HeldBack))
@@ -264,8 +264,8 @@ func runDevices(x *invocation) error {
 			}
 		}
 		if len(r.Accounts) > 0 && len(r.Devices) > 0 {
-			x.printf("\naccounts lent to the devices:\n")
-			rows := [][]string{{"ACCOUNT", "LENT", "WHY NOT"}}
+			x.printf("\naccounts at home:\n")
+			rows := [][]string{{"ACCOUNT", "CAN SHARE", "WHY NOT"}}
 			for _, a := range r.Accounts {
 				lent := "no"
 				if a.Lent {
@@ -659,9 +659,7 @@ func runDeviceShow(x *invocation) error {
 	}
 	printDeviceKeys(x, d)
 	printUpdateStatus(x, d.Update, d.Version)
-	if d.LimitedTo != nil {
-		x.printf("%s\n", deviceGets(x, d))
-	}
+	x.printf("home access saved here: %s\n", deviceGets(x, d))
 	if d.Code != "" {
 		x.printf("it joined with join code %s at %s\n", d.Code, d.LinkedAt.Local().Format(time.DateTime))
 	}
@@ -675,7 +673,10 @@ func runDeviceShow(x *invocation) error {
 		x.printf("it has not reported its accounts and packages since this pluxy started: a device reports them each time it connects, unless its pluxy is older than this one\n")
 		return nil
 	}
-	x.printf("as it reported at %s:\n", s.ReportedAt.Local().Format(time.DateTime))
+	x.printf("last report: %s\n", reportTime(d))
+	if _, detail := reportedRouting(d); detail != "" {
+		x.printf("%s\n", detail)
+	}
 	for _, tool := range s.Tools {
 		x.printf("%s: %s\n", x.cell(tool.Name), x.cell(tool.State))
 	}

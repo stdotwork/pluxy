@@ -6,26 +6,8 @@
     --r-chip: calc(var(--px-shape-radius) * 0.5);
     --r-small: calc(var(--px-shape-radius) * 0.75);
     --r-card: calc(var(--px-shape-radius) * 1.5);
-    --r-panel: calc(var(--px-shape-radius) * 1.75);
     --r-dialog: calc(var(--px-shape-radius) * 2);
     --under-card: transparent;
-    --b-grain-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='256' height='256'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
-  }
-
-  .b-grain {
-    position: relative;
-    isolation: isolate;
-  }
-
-  .b-grain::before {
-    content: "";
-    position: absolute;
-    z-index: -1;
-    inset: 0;
-    background-image: var(--b-grain-image);
-    background-size: 256px 256px;
-    opacity: var(--px-grain-opacity);
-    pointer-events: none;
   }
 
   @supports not selector(::-webkit-scrollbar) {
