@@ -204,6 +204,7 @@ export function DevicesPage() {
     networkOf(
       {
         ...view,
+        staleDevices: state.phase === "failed",
         traffic,
         siblings,
         accounts: accounts.data?.accounts,

@@ -4432,6 +4432,58 @@ test("reconnecting leaves the previous report readable until a new one confirms 
   expect(m.text()).toContain("Needs attention 1");
 });
 
+test("a same-second reconnect waits for this connection’s report before suggesting fixes", async () => {
+  const status = {
+    reported_at: laptop.since,
+    current: false,
+    accounts: [],
+    packages: [],
+    tools: [{ id: "codex", name: "Codex", state: "needs-update" }],
+  };
+  const d = { ...laptop, status };
+  const w = world({ devices: home(d), hash: `#/devices/${d.id}?view=list` });
+  const m = await w.mount();
+  expect(pane(m.root).textContent).toContain("Before reconnect");
+  expect(pane(m.root).textContent).toContain("Needed reconnecting");
+  expect(m.text()).toContain("Needs attention 0");
+  w.state.devices = home({ ...d, since: undefined, status: { ...status, current: true } });
+  await w.emit("devices.changed");
+  expect(pane(m.root).textContent).toContain("Reconnect in Tools on work laptop");
+  expect(m.text()).toContain("Needs attention 1");
+});
+
+test("home shows a routing failure while online and clears it on a new report", async () => {
+  const status = { reported_at: laptop.since, accounts: [], packages: [], current: true };
+  const d: Device = { ...laptop, status: { ...status, routing_state: "failed" } };
+  let read = 200;
+  const w = world({ devices: home(d), devicesRead: async () => read });
+  const m = await w.mount();
+  expect(nodeOf(m.root, d.id).textContent).toContain("Routing change failed");
+  await w.click(nodeOf(m.root, d.id));
+  const report = () => pane(m.root).textContent;
+  expect(report()).toContain("Check the config file on work laptop");
+  read = 503;
+  await w.emit("devices.changed");
+  expect(m.text()).not.toContain("Routing change failed");
+  read = 200;
+  for (const state of ["rejected", "incompatible", "applying", "applied"] as const) {
+    w.state.devices = home({ ...d, status: { ...status, routing_state: state } });
+    await w.emit("devices.changed");
+    expect(report()).toContain(
+      {
+        rejected: "Routing change rejected",
+        incompatible: "Check pluxy versions",
+        applying: "Applying home routing",
+        applied: "Home routing applied",
+      }[state],
+    );
+  }
+  expect(nodeOf(m.root, d.id).textContent).not.toContain("Routing");
+  w.state.devices = home({ ...d, status: { ...status, current: false, routing_state: "applied" } });
+  await w.emit("devices.changed");
+  expect(report()).not.toContain("Home routing applied");
+});
+
 test("the failure filter includes healthy and faulty computers and keeps their request links", async () => {
   const d = { ...laptop, limited_to: [] };
   const w = world({

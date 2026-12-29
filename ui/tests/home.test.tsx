@@ -856,6 +856,20 @@ describe("the page", () => {
     expect(page.calls).not.toContain("GET /link/computers");
   });
 
+  test("Overview links to routing failures only for computers that reported on this connection", async () => {
+    const since = "2026-12-01T01:00:00Z";
+    const status = { reported_at: since, accounts: [], packages: [], routing_state: "failed" };
+    const devices = [
+      { ...desk, id: "lap", since, status: { ...status, current: true } },
+      { ...desk, id: "study", since, status: { ...status, current: false } },
+    ];
+    const page = await mount([good], { devices: () => ({ ...alone, devices }) });
+    const link = (href: string) => all(page.root, "a").find((a) => attr(a, "href") === href)?.textContent;
+    expect(link("#/devices/lap")).toContain("Routing change failed");
+    expect(link("#/devices/study")).not.toContain("Routing change failed");
+    expect(link("#/devices?show=attention")).toContain("1 needs attention");
+  });
+
   test("provider installation and old account reports are not calls for help", async () => {
     const installing = { ...desk, providers: [{ id: codex, state: "installing" }] };
     const previous = {

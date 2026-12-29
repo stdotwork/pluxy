@@ -4,9 +4,9 @@ import { accountHref, accountStatus, ProviderMark } from "../parts";
 import { usePrivacy } from "../privacy";
 import { stateText } from "../states";
 import { strings } from "../strings";
-import { Time } from "../ui";
+import { Notice, Time } from "../ui";
 import { canTest, useTests } from "./accountTest";
-import { reportFaults, reportTiming } from "./computers";
+import { type Computer, reportFaults, reportTiming } from "./computers";
 import { Section } from "./detailPane";
 import type { LentRow } from "./devices.helpers";
 import { ToolMark } from "./toolMark";
@@ -14,6 +14,11 @@ import { ToolMark } from "./toolMark";
 const t = strings("deviceHealth", {
   title: "Last report",
   previous: "Before reconnect",
+  applying: "Applying home routing…",
+  applied: "Home routing applied",
+  incompatible: "Check pluxy versions on {name} and your home.",
+  failed: "Check the config file on {name}.",
+  rejected: "Check the logs on {name}.",
   offline: "Before disconnect",
   unknown: "Report timing unknown",
   here: "Open account at home",
@@ -38,6 +43,7 @@ export function DeviceHealth({
   device,
   name,
   status: s,
+  routing,
   rows,
   failed,
   reload,
@@ -45,6 +51,7 @@ export function DeviceHealth({
   device: Device;
   name: string;
   status: DeviceStatus;
+  routing?: Computer["routing"];
   rows: readonly LentRow[];
   failed: boolean;
   reload: () => void;
@@ -93,6 +100,14 @@ export function DeviceHealth({
   return (
     <Section title={t("title")} end={<Time value={s.reported_at} />}>
       {timing !== "current" && <p class="dpane-quiet">{t(timing)}</p>}
+      {routing?.issue && (
+        <Notice tone="warn">
+          <strong>{routing.issue}.</strong> {t(routing.state, { name })}
+        </Notice>
+      )}
+      {(routing?.state === "applying" || routing?.state === "applied") && (
+        <p class="dpane-quiet">{t(routing.state)}</p>
+      )}
       {s.tools?.length ? (
         <ul class="dpane-list">
           {s.tools.map((tool) => (

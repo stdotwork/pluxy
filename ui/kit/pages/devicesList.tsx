@@ -122,6 +122,7 @@ export function ComputerList(props: {
                     <span class="dnet-muted">
                       <Kept by={[c.state, c.since, c.isHome]}>{() => <StateLine computer={c} />}</Kept>
                     </span>
+                    {c.routing?.issue && <span class="dnet-problem">{c.routing.issue}</span>}
                     {c.problem ? (
                       <Problem computer={c} />
                     ) : running > 0 ? (

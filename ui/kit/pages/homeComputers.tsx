@@ -6,7 +6,16 @@ import { strings } from "../strings";
 import { clockText } from "../time";
 import { useKit } from "../ui";
 import { requestsHref } from "./activity";
-import { type ComputerProblem, devicesHash, HERE, HOME, olderThan, problemOf, shownNames } from "./computers";
+import {
+  type ComputerProblem,
+  devicesHash,
+  HERE,
+  HOME,
+  olderThan,
+  problemOf,
+  routingReport,
+  shownNames,
+} from "./computers";
 import { deviceState, onThisComputer } from "./devices.helpers";
 
 const t = strings("home.computers", {
@@ -161,7 +170,7 @@ export function HomeComputers(props: {
       name: d.name,
       state,
       online: state === "online",
-      issue: props.staleDevices ? undefined : issue(d, problem, props.version),
+      issue: props.staleDevices ? undefined : (routingReport(d)?.issue ?? issue(d, problem, props.version)),
       adding: problem?.kind === "adding",
       count: time && (state === "online" || report?.requests) ? report?.requests : undefined,
       running: state === "online" && !last ? (report?.running.length ?? 0) : 0,

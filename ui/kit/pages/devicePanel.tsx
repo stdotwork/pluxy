@@ -556,13 +556,14 @@ export function ComputerPanel(props: {
   };
   const filter = c.here ? props.hereFilter : d?.id;
   const failed = failures(c);
-  const urgent = c.problem?.kind === "health";
+  const urgent = !!c.routing?.issue || c.problem?.kind === "health";
   const health = d?.status && (
     <DeviceHealth
       key={d.id}
       name={c.shown}
       device={d}
       status={d.status}
+      routing={c.routing}
       rows={props.rows}
       failed={failed > 0}
       reload={props.reload}

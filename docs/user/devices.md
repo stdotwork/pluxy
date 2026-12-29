@@ -114,8 +114,13 @@ In the panel, open **Devices** and choose **List**. **Needs attention** shows cu
 and computers behind on updates. **Failed requests** shows computers with recent failures,
 even after they recover.
 
-Select a computer and check **Last report** for account and extension problems. If it says
-**Before reconnect** or **Before disconnect**, wait for a fresh report before acting on it.
+Select a computer and check **Last report** for account, extension and routing problems. If it
+says **Before reconnect** or **Before disconnect**, wait for a fresh report before acting on it.
+
+An online computer can still have trouble applying a routing change. On your home, choose the
+computer in **Overview** or **Devices**. Under **Last report**, follow the advice for that computer.
+**Home routing applied** means the computer reported a successful change. A newer change may
+still be on its way.
 
 A tool pointing to pluxy reports its name, identifier and connection state. Tool settings, paths
 and key values stay on that computer.
