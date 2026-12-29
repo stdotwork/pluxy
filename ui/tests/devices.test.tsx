@@ -4751,11 +4751,13 @@ test("Sharing keeps an unavailable account's selection separate from old reports
     },
   };
   let status = 200;
+  let accountStatus = 200;
   const w = world({
     hash: "#/devices?view=sharing",
     accounts: [codexAccount],
     devices: { ...home(device), accounts: [{ id: codexAccount.id, lent: false, why }] },
     devicesRead: async () => status,
+    accountsRead: () => accountStatus,
   });
   const m = await w.mountTree(
     <PrivacyContext.Provider value={privacyMasks(true)}>
@@ -4770,8 +4772,16 @@ test("Sharing keeps an unavailable account's selection separate from old reports
   w.state.devices = home(device);
   await w.emit("devices.changed");
   expect(m.text()).toContain("Reported ready 1");
+  accountStatus = 503;
+  await w.emit("account.changed");
+  expect(m.text()).toContain("Reported ready 0");
+  expect(m.text()).toContain("Previously · Ready");
+  expect(m.text()).toContain("Online");
   status = 503;
   await w.emit("devices.changed");
+  expect(m.text()).toContain("Unknown");
+  accountStatus = 200;
+  await w.emit("account.changed");
   expect(m.text()).toContain("Reported ready 0");
   expect(m.text()).toContain("Showing the last known choices and reports.");
   expect(m.text()).not.toContain("Online");

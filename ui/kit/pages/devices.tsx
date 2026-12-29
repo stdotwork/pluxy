@@ -5,6 +5,7 @@ import { Button, SegmentedControl, StateChip } from "../base";
 import { Info } from "../base/info";
 import { forgetLinkForm, linkFormAsked } from "../homeLink";
 import { Icon } from "../icons";
+import { Kept } from "../kept";
 import { accountHref, StatePane } from "../parts";
 import { usePrivacy } from "../privacy";
 import { usePageRefresh } from "../refresh";
@@ -433,16 +434,20 @@ export function DevicesPage() {
                     <DeviceUpdates computers={network.computers} reload={state.reload} pick={pick} />
                   )}
                   {showSharing ? (
-                    <DeviceSharing
-                      accounts={accounts.data?.accounts}
-                      devices={view.devices}
-                      computers={network.computers}
-                      stale={previewFailed}
-                      account={sharingAccount}
-                      choose={setSharingAccount}
-                      pick={address.pick}
-                      onPick={pick}
-                    />
+                    <Kept by={[view, stale, previewFailed, accounts.data, p, address, sharingAccount]}>
+                      {() => (
+                        <DeviceSharing
+                          accounts={accounts.data?.accounts}
+                          devices={view.devices}
+                          computers={network.computers}
+                          stale={previewFailed}
+                          account={sharingAccount}
+                          choose={setSharingAccount}
+                          pick={address.pick}
+                          onPick={pick}
+                        />
+                      )}
+                    </Kept>
                   ) : showList ? (
                     <ComputerList
                       computers={network.computers}
