@@ -733,6 +733,7 @@ test("a confirmed appearance clears a lost reply before a slower theme file fini
   await choose(group, "Dark");
   expect(group.textContent).toContain("cannot reach pluxy");
   expect(w.core.appearance.mode).toBe("dark");
+  expect(w.state().choices.appearance).toBe("system");
 
   w.core.current = "t3/nightfall";
   w.core.files.set(w.core.current, JSON.parse(nightfallText));
@@ -741,6 +742,7 @@ test("a confirmed appearance clears a lost reply before a slower theme file fini
     await loading.promise;
     await settle();
     expect(checkedWords(group)).toEqual(["Dark"]);
+    expect(w.state().choices.appearance).toBe("dark");
     expect(notices(m.root)).toEqual([]);
     expect(buttons(group)).not.toContain("Try again");
     expect(w.core.count("PATCH /appearance")).toBe(1);
@@ -772,4 +774,28 @@ test("a failed appearance read keeps the retry until pluxy confirms different ch
   expect(group.textContent).not.toContain("Saved");
   expect(notices(m.root)).toEqual([]);
   expect(w.core.count("PATCH /appearance")).toBe(1);
+});
+
+test("Reset layout shows one pending save and cannot submit twice", async () => {
+  const w = world();
+  const m = await w.mount(<ThemesPage />);
+  const layout = section(m.root, "Layout");
+  await choose(layout, "Flat");
+  const release = Promise.withResolvers<void>();
+  const call = w.host.call;
+  w.host.call = async (method, path, body) => {
+    if (method === "PATCH" && path === "/appearance") await release.promise;
+    return call(method, path, body);
+  };
+  const reset = buttonIn(layout, "Reset layout");
+  await press(reset);
+  expect(reset.disabled).toBe(true);
+  expect(layout.textContent).toContain("Saving…");
+  await press(reset);
+  release.resolve();
+  await settle();
+  expect(w.core.count("PATCH /appearance")).toBe(2);
+  expect(reset.disabled).toBe(false);
+  expect(layout.textContent).not.toContain("Saving…");
+  expect(w.core.appearance.layout).toEqual({});
 });

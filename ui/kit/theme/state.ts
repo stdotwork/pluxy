@@ -87,6 +87,8 @@ export class ThemeState {
   private api: ReturnType<typeof themesApi>;
   private last: Promise<unknown> = Promise.resolve();
   private rereading = false;
+  private disconnected = false;
+  private confirmed: Choices;
   private unauthorized: () => void = () => {};
   themeId: string;
   choices: Choices;
@@ -116,6 +118,7 @@ export class ThemeState {
       ...readChoices(this.readJSON<unknown>(PREF_CHOICES, {})),
       safe: host.prefs.get(PREF_SAFE) === "1",
     };
+    this.confirmed = this.choices;
 
     const applied = this.readJSON<{ id?: unknown; file?: unknown }>(PREF_APPLIED, {});
     if (typeof applied.id === "string") {
@@ -277,6 +280,7 @@ export class ThemeState {
     const { safe: _s2, css: _c2, ...after } = next;
     if (JSON.stringify(before) === JSON.stringify(after)) {
       if (this.appearanceSave?.error) {
+        this.saveChoices(next);
         this.appearanceSave = undefined;
         for (const fn of this.listeners) fn();
       }
@@ -284,7 +288,7 @@ export class ThemeState {
     }
     this.appearanceSave = undefined;
     this.choices = next;
-    this.saveChoices();
+    this.saveChoices(next);
     this.update();
   }
 
@@ -301,17 +305,21 @@ export class ThemeState {
   }
 
   private async pushAppearance(save = this.appearanceSave): Promise<void> {
+    const sent = this.choices;
     const r = await this.api.setAppearance(this.appearancePatch()).catch(() => ({ status: 0 }));
     const error = ok(r) ? undefined : this.failure(r) || `core answered ${r.status}`;
+    if (error === undefined) this.saveChoices(sent);
     if (this.appearanceSave !== save) return;
     if (!save?.saving && !save?.error && !error) return;
     this.appearanceSave = { field: save?.field ?? "appearance", saving: false, error };
     for (const fn of this.listeners) fn();
   }
 
-  private saveChoices() {
-    const { safe: _safe, ...rest } = this.choices;
-    this.host.prefs.set(PREF_CHOICES, JSON.stringify(rest));
+  private saveChoices(confirmed: Choices) {
+    if (this.disconnected) return;
+    this.confirmed = confirmed;
+    const { safe: _safe, ...rest } = confirmed;
+    this.host.prefs.set(PREF_CHOICES, JSON.stringify({ ...rest, css: this.choices.css }));
   }
 
   private queue<T>(work: () => Promise<T>): Promise<T> {
@@ -326,6 +334,7 @@ export class ThemeState {
   }
 
   connect(unauthorized: () => void = () => {}): () => void {
+    this.disconnected = false;
     this.unauthorized = unauthorized;
     const reread = () => {
       if (this.doc.visibilityState !== "hidden") void this.refresh();
@@ -337,6 +346,7 @@ export class ThemeState {
       await this.read(true);
     });
     return () => {
+      this.disconnected = true;
       this.unauthorized = () => {};
       this.win.removeEventListener("focus", reread);
       this.doc.removeEventListener("visibilitychange", reread);
@@ -496,7 +506,6 @@ export class ThemeState {
     if (value === undefined) delete layout[option];
     else layout[option] = value;
     this.choices = { ...this.choices, layout };
-    this.saveChoices();
     this.sendAppearance(option);
     this.update();
   }
@@ -505,7 +514,7 @@ export class ThemeState {
     this.choices = { ...this.choices, ...change };
     if ("density" in change && change.density === undefined) delete this.choices.density;
     if ("plans" in change && change.plans === undefined) delete this.choices.plans;
-    this.saveChoices();
+    if ("css" in change) this.saveChoices(this.confirmed);
     if ("appearance" in change) this.sendAppearance("appearance");
     else if ("plans" in change) this.sendAppearance("plans");
     else if ("density" in change) this.sendAppearance("density");
@@ -513,9 +522,9 @@ export class ThemeState {
   }
 
   resetLayout() {
+    if (this.appearanceSave?.field === "layout" && this.appearanceSave.saving) return;
     this.choices = { ...this.choices, layout: {} };
     delete this.choices.density;
-    this.saveChoices();
     this.sendAppearance("layout");
     this.update();
   }

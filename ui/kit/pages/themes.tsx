@@ -85,6 +85,7 @@ const t = strings("themes", {
   confirmRemove: "Yes, remove {name}",
   layout: "Layout",
   resetLayout: "Reset layout",
+  saving: "Saving…",
   frame: "Frame",
   frameAbout: "The page on a panel inset from the window, or flush with it.",
   inset: "Inset",
@@ -786,6 +787,7 @@ export function ThemesPage() {
   const r = themes.resolved;
   const allWarnings = [...warnings, ...r.warnings];
   const layout = layoutChoices();
+  const resetting = themes.appearanceSave?.field === "layout" && themes.appearanceSave.saving;
   const [problem, setProblem] = useState<string>();
   const [addResult, setAddResult] = useState<AddResult>();
   const saved = useSave();
@@ -860,7 +862,18 @@ export function ThemesPage() {
 
         <SettingGroup
           title={t("layout")}
-          actions={<Button onClick={() => themes.resetLayout()}>{t("resetLayout")}</Button>}
+          actions={
+            <>
+              {resetting && (
+                <span class="muted" role="status">
+                  {t("saving")}
+                </span>
+              )}
+              <Button disabled={resetting} onClick={() => themes.resetLayout()}>
+                {t("resetLayout")}
+              </Button>
+            </>
+          }
         >
           {themes.appearanceSave?.field === "layout" && themes.appearanceSave.error && (
             <AppearanceError error={themes.appearanceSave.error} />
