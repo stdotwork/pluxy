@@ -22,7 +22,9 @@ for (const width of [390, 1280]) {
     const guest = page.getByRole("article", { name: "Link request from guest" });
     await expect(guest.getByRole("radio", { name: "All accounts" })).toBeChecked();
     await expect(guest.getByRole("checkbox")).toHaveCount(0);
-    await guest.getByText("Only chosen", { exact: true }).click();
+    await guest.getByRole("radio", { name: "All accounts" }).press("ArrowRight");
+    await expect(guest.getByRole("radio", { name: "Only chosen" })).toBeFocused();
+    await expect(guest).toContainText("Gets no accounts");
     const { body } = await core.mgmt<{ accounts: { id: string; source: string; disabled?: boolean }[] }>(
       "GET",
       "/accounts",
@@ -31,7 +33,10 @@ for (const width of [390, 1280]) {
     const boxes = guest.getByRole("checkbox");
     await expect(boxes).toHaveCount(own.length);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
-    for (let i = 1; i < own.length; i++) await boxes.nth(i).uncheck();
+    await expect(guest.getByRole("checkbox", { checked: true })).toHaveCount(0);
+    await page.keyboard.press("Tab");
+    await expect(boxes.first()).toBeFocused();
+    await page.keyboard.press("Space");
     await guest.getByRole("button", { name: "Approve" }).click();
     await expect(guest).toHaveCount(0);
 
@@ -62,7 +67,8 @@ for (const width of [390, 1280]) {
     await dialog.getByRole("button", { name: "Only some accounts" }).click();
     await expect(dialog.getByRole("radio", { name: "Only chosen" })).toBeFocused();
     const boxes = dialog.getByRole("checkbox");
-    for (let i = (await boxes.count()) - 1; i > 0; i--) await boxes.nth(i).uncheck();
+    await expect(dialog.getByRole("checkbox", { checked: true })).toHaveCount(0);
+    await boxes.first().check();
     expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
     await dialog.getByRole("button", { name: "Make the command" }).click();
     await expect(dialog.getByText("It gives one account only.")).toBeVisible();

@@ -526,9 +526,8 @@ function Options(props: {
   const { rows } = props;
   const [computers, setComputers] = useState(props.choose === "several" ? "2" : "1");
   const [lasts, setLasts] = useState<Lasts>("3600");
-  const [accounts, setAccounts] = useState<string[] | null>(
-    props.choose === "accounts" ? rows.map((r) => r.id) : null,
-  );
+  const [limited, setLimited] = useState(props.choose === "accounts");
+  const [accounts, setAccounts] = useState<string[]>([]);
   const [bad, setBad] = useState(false);
   const submit = async (e: Event) => {
     e.preventDefault();
@@ -536,8 +535,8 @@ function Options(props: {
     const wrong = !Number.isInteger(count) || count < 1 || count > MOST_COMPUTERS;
     setBad(wrong);
     if (wrong) return;
-    const known = accounts?.filter((id) => rows.some((r) => r.id === id));
-    await props.make({ computers: count, seconds: Number(lasts), ...(known && { limited_to: known }) });
+    const known = accounts.filter((id) => rows.some((r) => r.id === id));
+    await props.make({ computers: count, seconds: Number(lasts), ...(limited && { limited_to: known }) });
   };
   return (
     <form class="devices-add-form" noValidate onSubmit={submit}>
@@ -569,7 +568,16 @@ function Options(props: {
           <span class="label" aria-hidden="true">
             {accessTitle()}
           </span>
-          <AccountChoice rows={rows} limit={accounts ?? undefined} busy={false} onChange={setAccounts} />
+          <AccountChoice
+            rows={rows}
+            limit={limited ? accounts : undefined}
+            start={accounts}
+            busy={false}
+            onChange={(next) => {
+              setLimited(next !== null);
+              if (next) setAccounts(next);
+            }}
+          />
         </div>
       )}
       {bad && <Notice tone="danger">{t("badComputers")}</Notice>}

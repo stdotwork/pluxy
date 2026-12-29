@@ -724,14 +724,31 @@ test("a join code for chosen accounts says how many it gives, and lists it", asy
   await w.click(add(m.root));
   await w.click(button(m.root, "Only some accounts"));
   const dialog = () => parts(m.root, "devices-side")[0] as FakeNode;
-  expect(ticks(dialog()).length).toBe(2);
-  await change(ticks(dialog())[1] as FakeNode, false);
+  expect(ticks(dialog()).map((i) => i.checked)).toEqual([false, false]);
+  await change(ticks(dialog())[0]);
+  await change(radio(dialog(), "all"));
+  await change(radio(dialog(), "chosen"));
+  expect(ticks(dialog()).map((i) => i.checked)).toEqual([true, false]);
   await w.submit(all(dialog(), "form")[0] as FakeNode);
   expect(posts(w, "/devices/codes")[1]).toMatchObject({ computers: 1, limited_to: ["acc-1"] });
   expect(inDialog(m.root)).toContain("It gives one account only.");
   expect(w.calls.filter((c) => c.method === "DELETE").map((c) => c.path)).toEqual(["/devices/codes/made1"]);
   await w.click(closeSide(m.root));
   expect(m.text()).toContain("Only one account");
+});
+
+test("a code for several computers can share no accounts", async () => {
+  const w = world({ devices: standalone(), accounts: [codexAccount] });
+  const m = await w.mount();
+  await w.click(add(m.root));
+  await w.click(button(m.root, "Several computers"));
+  const dialog = parts(m.root, "devices-side")[0];
+  if (!dialog) throw new Error("missing Add a computer");
+  expect(radio(dialog, "all")?.checked).toBe(true);
+  await change(radio(dialog, "chosen"));
+  expect(ticks(dialog).map((i) => i.checked)).toEqual([false]);
+  await w.submit(first(dialog, "form"));
+  expect(posts(w, "/devices/codes")[1]).toMatchObject({ computers: 2, limited_to: [] });
 });
 
 test("a pluxy that ignores the chosen accounts has its join code ended, and it is never shown", async () => {
@@ -1346,8 +1363,12 @@ test("a computer that asks gets every account, unless some are chosen before App
   const w = world(asking());
   const chosen = await w.mount();
   await change(radio(chosen.root, "chosen"));
-  expect(ticks(chosen.root).length).toBe(2);
-  await change(ticks(chosen.root)[1], false);
+  expect(ticks(chosen.root).map((i) => i.checked)).toEqual([false, false]);
+  expect(chosen.text()).toContain("Gets no accounts");
+  await change(ticks(chosen.root)[0]);
+  await change(radio(chosen.root, "all"));
+  await change(radio(chosen.root, "chosen"));
+  expect(ticks(chosen.root).map((i) => i.checked)).toEqual([true, false]);
   expect(approvals(w)).toEqual([]);
   await w.click(button(chosen.root, "Approve"));
   expect(approvals(w)).toEqual([{ limited_to: ["acc-1"] }]);
@@ -1367,7 +1388,7 @@ for (const adding of [false, true]) {
       w.state.devices = { ...w.state.devices, requests: [request] };
       await w.emit("device.asked");
       await change(radio(m.root, "chosen"));
-      await change(ticks(m.root)[1], false);
+      await change(ticks(m.root)[0]);
       read = 503;
       await w.emit(failed === "devices" ? "devices.changed" : "account.changed");
       expect(buttonWith(m.root, "Approve")).toBeUndefined();
@@ -1385,7 +1406,7 @@ test("opening and closing Add a computer keeps choices with their original reque
   const w = world(asking());
   const m = await w.mount();
   await change(radio(m.root, "chosen"));
-  await change(ticks(m.root)[1], false);
+  await change(ticks(m.root)[0]);
   await w.click(add(m.root));
   expect(ticks(m.root).map((x) => x.checked)).toEqual([true, false]);
   await w.click(closeSide(m.root));
@@ -1414,6 +1435,17 @@ test("a computer that asks again shows the accounts it was given before, and kee
   expect(approvals(freed)).toEqual([{ limited_to: null }]);
 });
 
+test("switching an unrestricted replacement to Only chosen keeps its current accounts", async () => {
+  const back = { ...laptop, id: request.core_id };
+  const w = world(asking({ devices: [back], requests: [{ ...request, replaces: back.name }] }));
+  const m = await w.mount();
+  await change(radio(m.root, "chosen"));
+  expect(ticks(m.root).map((i) => i.checked)).toEqual([true, true]);
+  await change(ticks(m.root)[0], false);
+  await w.click(button(m.root, "Approve"));
+  expect(approvals(w)).toEqual([{ limited_to: ["acc-2"] }]);
+});
+
 test("approval shows the request’s own limit and keeps a deliberate choice across mode changes", async () => {
   const w = world(asking({ requests: [{ ...request, replaces: "studio", limited_to: ["acc-2"] }] }));
   const m = await w.mount();
@@ -1437,7 +1469,7 @@ test("approval drops a selected account removed while the request waits", async 
   const w = world(opts);
   const m = await w.mount();
   await change(radio(m.root, "chosen"));
-  await change(ticks(m.root)[0], false);
+  await change(ticks(m.root)[1]);
   opts.accounts = opts.accounts.filter((a) => a.id !== "acc-2");
   await w.emit("account.changed");
   expect(ticks(m.root)).toHaveLength(1);

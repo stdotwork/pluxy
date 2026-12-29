@@ -194,7 +194,7 @@ function RequestRow(props: {
                 <AccountChoice
                   rows={rows}
                   limit={limit}
-                  start={previous ?? inherited}
+                  start={previous ?? inherited ?? (r.replaces || props.replacing ? undefined : [])}
                   busy={false}
                   onChange={(accounts) =>
                     change({ revision, picked: accounts, previous: accounts ?? previous })

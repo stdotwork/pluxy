@@ -1016,10 +1016,11 @@ describe("the page", () => {
     await page.click(input, "change");
     const ticks = all(page.root, "input").filter((i) => attr(i, "type") === "checkbox");
     expect(ticks).toHaveLength(count);
-    for (const tick of ticks.slice(1)) {
-      tick.checked = false;
-      await page.click(tick, "change");
-    }
+    expect(ticks.some((tick) => tick.checked)).toBe(false);
+    const first = ticks[0];
+    if (!first) throw new Error("missing first account");
+    first.checked = true;
+    await page.click(first, "change");
   };
 
   test("Overview offers local sign-ins for the first computer before a lending report exists", async () => {
