@@ -408,3 +408,45 @@ func TestAMoveOverridesAPauseEvenWhenTheFirstLeaseNeverComes(t *testing.T) {
 	c.homeLends(t, 0, nil, work)
 	c.isOff(t, "after the home lends the account for the first time since the move", "work", false)
 }
+
+func TestADeviceKeepsItsChoiceWhenItCannotLeaseTheAccountItMoved(t *testing.T) {
+	for _, tc := range []struct {
+		name               string
+		wasOff, off, timed bool
+	}{
+		{name: "active again", wasOff: true},
+		{name: "paused while moving", off: true},
+		{name: "new deadline", wasOff: true, off: true, timed: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := newClashRig(t, Options{})
+			work := leaseRecord("work")
+			work.Identity = jane
+			c.homeLends(t, 0, nil, work)
+			if tc.wasOff {
+				c.turn(t, "work", true)
+			}
+			c.homeLends(t, 0, nil)
+			c.pauses(t, signInOf("work", "refresh-mine", c.now), "move-a")
+			choice := Switch{Off: tc.off}
+			if tc.timed {
+				until := c.now.Add(time.Hour)
+				choice.Until = &until
+			}
+			if tc.off {
+				if _, _, err := c.m.UpdateAccount("work", nil, nil, &choice, nil); err != nil {
+					t.Fatal(err)
+				}
+			}
+			c.handOver(t, "work", "move-a", "work", nil)
+			c.has(t, "before the home's first lease", nil)
+			c.m.Close()
+			c.start(t, Options{})
+			c.has(t, "after restart without a lease", nil)
+			c.homeLends(t, 0, nil, work)
+			if r, ok := c.m.Record("work"); !ok || !r.Pause().SamePause(choice) {
+				t.Fatalf("after the home lent it again: present %v, pause %+v, want %+v", ok, r.Pause(), choice)
+			}
+		})
+	}
+}

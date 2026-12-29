@@ -559,22 +559,24 @@ func (s *Store) deleteLocked(id string, record bool) error {
 	return nil
 }
 
-func (s *Store) DeleteAt(id, registration string, version uint64) error {
+func (s *Store) finishMove(r Record, rememberPause bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	cur, ok := s.recs[id]
+	cur, ok := s.recs[r.ID]
 	if !ok {
-		return noAccount(id)
+		return noAccount(r.ID)
 	}
-	if cur.Registration != registration || cur.Version != version {
+	if cur.Registration != r.Registration || cur.Version != r.Version {
 		return ErrStale
 	}
-	if err := s.b.Delete(id); err != nil {
-		return err
+	if rememberPause {
+		cur.Home = cur.Moving.Home
+		s.rememberPauseLocked(cur)
+		if err := s.flushChoicesLocked(); err != nil {
+			log.Printf("error: saving a local pause after moving an account home: %v", err)
+		}
 	}
-	delete(s.recs, id)
-	delete(s.unsaved, id)
-	return nil
+	return s.deleteLocked(r.ID, false)
 }
 
 func (s *Store) MovedHere(device, move string) (string, bool, error) {
