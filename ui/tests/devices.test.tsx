@@ -767,6 +767,9 @@ test("a code for several computers keeps the limit when the last account disappe
   expect(ticks(dialog)).toHaveLength(0);
   expect(radio(dialog, "chosen")?.checked).toBe(true);
   expect(dialog.textContent).toContain("It gives no accounts.");
+  opts.accounts = [{ ...codexAccount, label: "Travel" }];
+  await w.emit("account.changed");
+  expect(ticks(dialog).map((i) => i.checked)).toEqual([false]);
   await w.submit(first(dialog, "form"));
   expect(posts(w, "/devices/codes")[1]).toMatchObject({ computers: 2, limited_to: [] });
 });
@@ -1496,6 +1499,25 @@ test("approval drops a selected account removed while the request waits", async 
   expect(m.text()).toContain("Gets no accounts");
   await w.click(button(m.root, "Approve"));
   expect(approvals(w)).toEqual([{ limited_to: [] }]);
+});
+
+test("an account reusing a removed ID stays off even in a saved approval choice", async () => {
+  const opts = asking();
+  const w = world(opts);
+  const m = await w.mount();
+  await change(radio(m.root, "chosen"));
+  await change(ticks(m.root)[0]);
+  await change(ticks(m.root)[1]);
+  await change(radio(m.root, "all"));
+  opts.accounts = [codexAccount];
+  await w.emit("account.changed");
+  opts.accounts.push({ ...codexAccount, id: "acc-2", label: "Travel" });
+  await w.emit("account.changed");
+  await w.click(add(m.root));
+  await change(radio(m.root, "chosen"));
+  expect(ticks(m.root).map((i) => i.checked)).toEqual([true, false]);
+  await w.click(button(m.root, "Approve"));
+  expect(approvals(w)).toEqual([{ limited_to: ["acc-1"] }]);
 });
 
 test("approval distinguishes accounts with the same name", async () => {

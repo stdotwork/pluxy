@@ -108,11 +108,12 @@ function RequestRow(props: {
   const { api } = useKit();
   const p = usePrivacy();
   const { request: r, groups } = props;
-  const [draft, setDraft] = useState<ApprovalDraft>(() => props.drafts.get(r.id) ?? { revision: "" });
+  const [, redraw] = useState(0);
+  const draft: ApprovalDraft = props.drafts.get(r.id) ?? { revision: "" };
   const { revision, picked, previous } = draft;
   const change = (next: ApprovalDraft) => {
     props.drafts.set(r.id, next);
-    setDraft(next);
+    redraw((n) => n + 1);
   };
   const group = groups.find((g) => g.revision === revision);
   const stale = revision !== "" && !group;
@@ -124,18 +125,17 @@ function RequestRow(props: {
     name: row.name === row.id ? p.id(row.id) : `${p.id(row.name)} (${p.id(row.id)})`,
   }));
   const byId = new Map(rows.map(({ id, name }) => [id, name]));
-  const chosen = picked?.filter((id) => byId.has(id) || inherited?.includes(id)) ?? picked;
   const limit = group
     ? (group.limited_to ?? undefined)
-    : chosen === undefined
+    : picked === undefined
       ? inherited
-      : (chosen ?? undefined);
+      : (picked ?? undefined);
   const names = limit?.map((id) => byId.get(id) ?? p.id(id));
   const name = p.id(r.name);
   const { error, run, clearError } = useRun(props.reload);
   const approve = async () => {
     if (stale) return;
-    const choice = group ? { group_revision: group.revision } : chosen;
+    const choice = group ? { group_revision: group.revision } : picked;
     const answer = await run(() => api.approveRequest(r.id, choice));
     if (answer) props.approved(answer.device);
   };

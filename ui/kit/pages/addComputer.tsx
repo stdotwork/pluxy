@@ -526,7 +526,9 @@ function Options(props: {
   const [lasts, setLasts] = useState<Lasts>("3600");
   const [limited, setLimited] = useState(props.choose === "accounts");
   const [accounts, setAccounts] = useState<string[]>([]);
-  const known = limited ? accounts.filter((id) => rows.some((r) => r.id === id)) : undefined;
+  const available = accounts.filter((id) => rows.some((r) => r.id === id));
+  if (available.length !== accounts.length) setAccounts(available);
+  const known = limited ? available : undefined;
   const [bad, setBad] = useState(false);
   const submit = async (e: Event) => {
     e.preventDefault();
