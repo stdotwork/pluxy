@@ -133,6 +133,7 @@ test("a provider picked among accounts that all serve goes too, and one with non
   await expect(pick(page)).toContainText("Grok (xAI)0");
   await page.getByRole("button", { name: "Show all accounts", exact: true }).click();
   await expect(sections(page)).toHaveText(["Claude", "Gemini"]);
+  await page.unrouteAll({ behavior: "wait" });
 });
 
 test("Back returns to the same place on Overview while the figures are still being read", async ({
