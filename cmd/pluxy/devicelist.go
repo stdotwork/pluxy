@@ -155,11 +155,11 @@ func (o *overview) deviceLines(r management.DevicesReply, width int) []line {
 		out = append(out, toned(plainTone, "No other computer is linked to this pluxy. A linked computer uses the accounts here.").wrap(width)...)
 	} else {
 		nameWidth := 12
-		if width < 48 {
+		if width < 54 {
 			nameWidth = 8
 		}
 		cols := []column{
-			{head: "Computer", min: nameWidth}, {head: "Now", min: 10}, {head: "Last report", min: 11, wraps: true}, {head: "Routing"},
+			{head: "Computer", min: nameWidth}, {head: "Now", min: 14}, {head: "Last report", min: 11, wraps: true}, {head: "Routing"},
 			{head: "Home access", min: 13, wraps: true, drop: 1}, {head: "Today", right: true, drop: 2},
 			{head: "System", drop: 3}, {head: "pluxy", drop: 4}, {head: "Address", drop: 5},
 		}

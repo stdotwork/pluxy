@@ -131,7 +131,7 @@ func (o *overview) deviceRows(width int) []line {
 			hour, today = fmt.Sprint(d.Requests.LastHour), fmt.Sprint(d.Requests.Today)
 		}
 		routing := routingCell(d)
-		if width < 50 && !emptyCell(routing) {
+		if width < 54 && !emptyCell(routing) {
 			connection, reportWidth = "Now", 11
 		}
 		rows = append(rows, []line{deviceName(d, width), o.deviceConnection(d, width), deviceReport(d), routing, text(hour), text(today)})
@@ -141,7 +141,7 @@ func (o *overview) deviceRows(width int) []line {
 		hour, today = "1h", "Today"
 	}
 	return fitGrid([]column{
-		{head: "Device", min: 8}, {head: connection, min: 10}, {head: "Last report", min: reportWidth, wraps: true}, {head: "Routing"},
+		{head: "Device", min: 8}, {head: connection, min: 14}, {head: "Last report", min: reportWidth, wraps: true}, {head: "Routing"},
 		{head: hour, right: true, drop: 2}, {head: today, right: true, drop: 1},
 	}, rows, width)
 }
