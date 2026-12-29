@@ -5,10 +5,13 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 
 	"github.com/stdotwork/pluxy/management"
 )
+
+var switchCode = regexp.MustCompile(`^` + management.JoinCodePrefix + `[\w-]+$`)
 
 func runLinkSwitch(x *invocation) error {
 	var old management.LinkStatus
@@ -30,7 +33,7 @@ func runLinkSwitch(x *invocation) error {
 		return usageError{"confirm the switch on a terminal or add --yes to replace the old home's accounts and tool keys"}
 	}
 
-	code := x.args[0]
+	code := strings.TrimSpace(x.args[0])
 	if code == "-" || !x.opts.yes {
 		defer x.lines().close()
 	}
@@ -39,10 +42,9 @@ func runLinkSwitch(x *invocation) error {
 		if err != nil {
 			return err
 		}
-		code = value
+		code = strings.TrimPrefix(strings.TrimSpace(value), "pluxy link ")
 	}
-	code = strings.TrimSpace(code)
-	if !strings.HasPrefix(code, management.JoinCodePrefix) || code == management.JoinCodePrefix {
+	if !switchCode.MatchString(code) {
 		return usageError{"switching needs a join code. On the new home, run pluxy device add --accounts <ids> for a fresh one"}
 	}
 	if !x.opts.yes {

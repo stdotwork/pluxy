@@ -770,8 +770,9 @@ taken its place. If the same computer has a new address, enter that address in *
    history stay on the computer. It won’t send the old home’s pending records to the new home.
 
 In a terminal, run `pluxy device add --accounts <ids>` on the replacement home. On a computer
-still linked to the old home, run `pluxy link switch -`, paste the join code and confirm.
-Use `--yes` to confirm in a script. If the computer is already unlinked, use `pluxy link -`.
+still linked to the old home, run `pluxy link switch -`. Paste the code or the printed
+`pluxy link` command and confirm. Use `--yes` to confirm in a script. If the computer is
+already unlinked, run `pluxy link -` and paste just the code.
 
 If the new home is unreachable or refuses the code, the old link stays in place. If the switch
 was interrupted, check **Devices** or run `pluxy link status` before trying again. The new

@@ -53,7 +53,7 @@ func init() {
 		{"pluxy link server-x --no-wait --json", "ask the pluxy at server-x port 7589, print the request as JSON and stop"},
 	}
 	commandExamples["device accounts"] = []example{{"pluxy device accounts laptop work-claude,work-codex", "lend the laptop only these two accounts"}}
-	commandExamples["link switch"] = []example{{"pluxy link switch -", "paste your new home's join code privately, then confirm the switch"}}
+	commandExamples["link switch"] = []example{{"pluxy link switch -", "paste the join code or the pluxy link command your new home printed, then confirm"}}
 	commandExamples["link status"] = []example{{"pluxy link status", "your home this pluxy is linked to, and whether it is online"}}
 	commandExamples["link providers"] = []example{{"pluxy link providers", "install the providers your home's accounts need and this device lacks"}}
 	commandExamples["link updates"] = []example{{"pluxy link updates allow", "let this home ask for signed pluxy updates on this computer"}, {"pluxy link updates deny", "keep updates under local control"}}
@@ -1209,7 +1209,7 @@ func runHomeTakeOver(x *invocation) error {
 			x.printf("moves to your old home cancelled, as the backup has no working copy from them: %s; this pluxy keeps and refreshes them\n", strings.Join(r.MovesCancelled, ", "))
 		}
 		x.printf("Check pluxy account list here. For each other computer, make a fresh code with pluxy device add --accounts <ids>, choosing only the accounts it needs.\n")
-		x.printf("On that computer, run pluxy link status. If the old home is offline, run pluxy link switch - and paste just the code. If already unlinked, use pluxy link - instead.\n")
+		x.printf("On that computer, run pluxy link status. If the old home is offline, run pluxy link switch - and paste the code or the printed pluxy link command. If already unlinked, use pluxy link - with just the code.\n")
 		x.printf("If switching is unavailable, update pluxy on that computer first.\n")
 	})
 }

@@ -259,7 +259,16 @@ func (e linkKept) Unwrap() error { return e.err }
 func (x *invocation) olderCoreLinked(err error) error {
 	want := x.opts.moveAccounts
 	var refused *management.APIError
-	if want == "" || want == "none" || !errors.As(err, &refused) || refused.Status != http.StatusConflict {
+	if !errors.As(err, &refused) || refused.Status != http.StatusConflict {
+		return err
+	}
+	for _, advice := range []string{"; to link to another home, run pluxy unlink first", ": run pluxy unlink first to link to that one"} {
+		if why, ok := strings.CutSuffix(refused.Message, advice); ok {
+			refused.Message = why + ". Keep the current link and " + updateCore + ". To replace a disconnected home, run pluxy link switch -"
+			break
+		}
+	}
+	if want == "" || want == "none" {
 		return err
 	}
 	seen, failed := x.lookAtAccounts(false)

@@ -47,6 +47,10 @@ func TestLinkSwitchRequiresConsentAndSupport(t *testing.T) {
 		{"no revision", strings.Replace(switchable, `"switch_revision":"first",`, "", 1), "pxj_AAAA", "pluxy link status", true},
 		{"address", switchable, "http://192.168.1.30:7589", "join code", true},
 		{"empty", switchable, "", "join code", true},
+		{"different command", switchable, "pluxy link switch pxj_AAAA", "join code", true},
+		{"extra flag", switchable, "pluxy link pxj_AAAA --yes", "join code", true},
+		{"expansion", switchable, "pluxy link pxj_AAAA$(echo bad)", "join code", true},
+		{"second command", switchable, "pxj_AAAA; echo bad", "join code", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			srv, calls := scriptedCore(t, map[string][]cannedReply{"GET /link": {ok(tc.status)}})
@@ -145,5 +149,36 @@ func TestLinkSwitchRefusesToReadACodeWithoutPrivacy(t *testing.T) {
 	_, errOut, code := runWithTerminalsTTY(srv, false, false, true, in, "link", "switch", "-")
 	if code != exitUsage || reader.n.Load() != 0 || !strings.Contains(errOut, "cannot hide") || !slices.Equal(calls(), []string{"GET /link"}) {
 		t.Errorf("exit %d after %v, read %d bytes: %q", code, calls(), reader.n.Load(), errOut)
+	}
+}
+
+func TestLinkRefusedByAnOlderCoreKeepsTheExistingLink(t *testing.T) {
+	for _, tc := range []struct{ target, message string }{
+		{"pxj_AAAA", "this pluxy is already linked to a home: pluxy link <address> tells it your home's new address; to link to another home, run pluxy unlink first"},
+		{"http://192.168.1.30:7589", "this pluxy is linked to server, and http://192.168.1.30:7589 is another pluxy (attic): run pluxy unlink first to link to that one"},
+	} {
+		srv, calls := scriptedCore(t, map[string][]cannedReply{"POST /link": {{http.StatusConflict, apiError("conflict", tc.message)}}})
+		out, errOut, code := runLogs(srv, false, "link", tc.target)
+		if code != exitChange || out != "" || strings.Contains(errOut, "pluxy unlink") || strings.Contains(errOut, "pxj_AAAA") || !slices.Equal(calls(), []string{"POST /link"}) {
+			t.Errorf("exit %d after %v: %q %q", code, calls(), out, errOut)
+		}
+		mustContain(t, "link refused", errOut, "update the core", "pluxy link switch -")
+	}
+}
+
+func TestLinkSwitchMissingFieldSuggestsReadingStatus(t *testing.T) {
+	srv, calls := scriptedCore(t, map[string][]cannedReply{"GET /link": {ok(switchable)}, "POST /link/switch/first": {ok(switchedByCode)}})
+	out, errOut, code := runLinkStdin(srv, "pxj_AAAA\n", "link", "switch", "-", "--yes", "--json", "--fields", "home.address.url")
+	if code != exitUsage || out != "" || !strings.Contains(errOut, "pluxy link status --json") || strings.Contains(errOut, "pluxy link switch") || strings.Contains(errOut, "pxj_AAAA") || !slices.Equal(calls(), []string{"GET /link", "POST /link/switch/first"}) {
+		t.Errorf("exit %d after %v: %q %q", code, calls(), out, errOut)
+	}
+}
+
+func TestLinkSwitchAcceptsThePrintedCommandAsInput(t *testing.T) {
+	srv, calls := fakeConfigCore(t, map[string]string{"GET /link": switchable, "POST /link/switch/first": switchedByCode})
+	out, errOut, code := runLinkStdin(srv, "pluxy link pxj_A-z_01\r\n", "link", "switch", "-", "--yes")
+	got := calls()
+	if code != exitOK || !strings.Contains(out, "attic") || strings.Contains(out+errOut, "pxj_A-z_01") || len(got) != 2 || got[1].body != `{"address":"pxj_A-z_01"}` {
+		t.Errorf("exit %d after %d calls: %q %q", code, len(got), out, errOut)
 	}
 }
