@@ -554,6 +554,8 @@ up to 20,000 records to send when it reconnects. On your home, `pluxy usage --by
 To find the same request on the device, open it in **Requests** on your home. Copy the trace ID
 below the computer’s name. On that computer, open **Requests** → **All requests** and paste the ID
 into **Search requests**. Choose **Find in all requests** to search the history the device keeps.
+If the device has an older version without that button, clear other filters and choose **Show older**
+to search more rows.
 
 The newest matching request opens. **Check for a log** looks for a separate file.
 By default, pluxy keeps [request logs](usage.md#find-a-request) for recent failures at an account.

@@ -77,7 +77,7 @@ const t = strings("requests.pane", {
   handled: "Ran on {computer}",
   elsewhere: "Ran on another computer",
   checkThere:
-    "On that computer, open Requests → All requests, paste this trace ID into Search requests and choose Find in all requests.",
+    "On that computer, open Requests → All requests and paste this ID into Search requests. Choose Find in all requests. On older versions, use Show older to search more rows.",
   checkAccounts: "Check current accounts for {computer}",
   checkDevice: "View in Devices",
   given: "Reason given: {reason}",

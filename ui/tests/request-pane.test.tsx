@@ -233,6 +233,8 @@ test("linked requests keep the trace copyable and point to the computer that han
     expect(html).not.toContain("#/failed-requests/");
     expect(shown(html)).toContain("Study laptop");
     expect(shown(html)).toContain("Requests → All requests");
+    expect(shown(html)).toContain("Find in all requests");
+    expect(shown(html)).toContain("Show older");
     expect(html).toContain('aria-label="Copy trace ID trace-abc"');
     const masked = hidden(<Pane e={e} />);
     expect(masked).not.toContain("Study laptop");

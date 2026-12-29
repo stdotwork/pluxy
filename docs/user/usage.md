@@ -232,7 +232,8 @@ details to see the list. **Back to search** restores your filters. Other searche
 the requests already loaded. Choose **Show older** to search more of them.
 
 For a [linked computer](devices.md#usage), copy the ID from your home and search on the computer
-that handled the request. Its logs stay there.
+that handled the request. Its logs stay there. On older versions without **Find in all requests**,
+clear other filters and use **Show older** until the request appears or the list ends.
 
 The request details show what happened even if there’s no log file. By default, pluxy keeps logs
 for the 10 most recent failures at an account. Successful requests and requests refused
