@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { Account } from "../api";
-import { DEVICE_ASKED, DEVICES_CHANGED, LINK_CHANGED, type LinkStatus } from "../api/devices";
+import { DEVICE_ASKED, DEVICES_CHANGED, type LinkStatus } from "../api/devices";
 import { Button, LinkButton } from "../base";
 import { DEVICES_ADDRESS } from "../homeLink";
 import type { Reply } from "../host";
@@ -327,10 +327,9 @@ function linkWords(link: LinkStatus, accounts: Account[], p: Privacy): string | 
 
 function useHome() {
   const { api } = useKit();
-  const link = useLoad("link", api.linkStatus);
+  const { link } = useSetupState();
   const devices = useLoad("devices", api.devices);
-  const live = useCoreEvents([LINK_CHANGED], link.reload);
-  useCoreEvents([DEVICES_CHANGED, DEVICE_ASKED], devices.reload);
+  const live = useCoreEvents([DEVICES_CHANGED, DEVICE_ASKED], devices.reload);
   return { link, devices, live };
 }
 

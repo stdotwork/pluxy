@@ -439,6 +439,36 @@ test("someone back from linking is told where the link to your home stands", asy
   }
 });
 
+test("reopening Setup while waiting for approval shows the words to compare at home", async () => {
+  const home = { core_id: "desk", name: "Desk", address: THERE };
+  const link = { core_id: "kitchen", name: "Kitchen", state: "waiting", home, match: "blue-tall-wall" };
+  const { m } = await mount({
+    reply: ({ path }) => (path === "/link" ? { status: 200, body: link } : undefined),
+  });
+  await import("../kit/pages/groups/devices");
+  await flush();
+  expect(m.text()).toContain("Waiting for Desk to approve");
+  expect(m.text()).toContain("blue-tall-wall");
+});
+
+test("reopening Setup without shared accounts resumes sharing and still offers local sign-in", async () => {
+  const home = { core_id: "desk", name: "Desk", address: THERE };
+  const link = { core_id: "kitchen", name: "Kitchen", state: "linked", home, connection: "online" };
+  const { m } = await mount({
+    firstRun: false,
+    reply: ({ path }) => {
+      if (path === "/link") return { status: 200, body: link };
+      if (path === "/models") return { status: 200, body: { models: [] } };
+    },
+  });
+  expect(text(m.root)).toContain("On Desk, open Devices and select Kitchen");
+  expect(primaryOf(m.root).textContent).toBe("Check again");
+  await press(buttonIn(m.root, "Add an account"));
+  expect(kindIds(m.root)).toContain("claude");
+  await travel(-1);
+  expect(primaryOf(m.root).textContent).toBe("Check again");
+});
+
 test("a declined link explains why Setup is asking again, without repeating an old decline", async () => {
   place.hash = "#/setup?link";
   const home = { core_id: "desk", name: "Desk", address: THERE };

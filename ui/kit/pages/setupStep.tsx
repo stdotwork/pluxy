@@ -2,10 +2,12 @@ import type { ComponentChildren } from "preact";
 import { createContext, type Ref } from "preact";
 import { useContext, useEffect, useRef } from "preact/hooks";
 import type { Account, Package, ServedModel, Setup, SetupClient } from "../api";
+import type { LinkStatus } from "../api/devices";
 import { Button } from "../base";
 import { Icon, type IconName } from "../icons";
 import { keptAside, providerPools } from "../parts";
 import { strings } from "../strings";
+import type { Loaded } from "../ui";
 import { type StepId, servingKindNow } from "./setup.helpers";
 import type { AccountProof } from "./setupDone";
 import type { Proof, Proofs } from "./setupProof";
@@ -38,6 +40,7 @@ export interface SetupNav {
 export interface SetupState {
   setup: Setup;
   accounts: Account[];
+  link: Loaded<LinkStatus>;
   packages?: Package[];
   running?: ReadonlySet<string>;
   used?: ReadonlySet<string>;
