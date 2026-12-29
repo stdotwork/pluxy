@@ -387,7 +387,7 @@ test.describe("Account usage in India", () => {
       device: device ? String(device).repeat(32) : "",
       device_name: device === 7 ? "Retired" : "Old name",
       status: 200,
-      tokens: { total_tokens: 21 },
+      tokens: device === 7 ? {} : { total_tokens: 21 },
     }));
     const added = await core.mgmt("POST", "/usage/import", { events });
     expect(added.body).toMatchObject({ imported: events.length });
@@ -418,6 +418,7 @@ test.describe("Account usage in India", () => {
     await expect(links.last()).toBeFocused();
     await expect(usage).toContainText("Retired");
     await expect(usage).toContainText("No longer linked");
+    await expect(usage.getByRole("link", { name: /Retired/ })).not.toContainText("0 tokens");
     await expect(usage).not.toContainText("Guest");
     await links.first().click();
     const total = page.locator('.usage-tile[data-metric="requests"] .usage-tile-value');
