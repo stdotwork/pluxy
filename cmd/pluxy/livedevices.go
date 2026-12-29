@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/stdotwork/pluxy/management"
 )
@@ -178,7 +179,11 @@ func (v *live) deviceWindow(rows []line, room int) []line {
 	if v.deviceID != "" && !v.inDetail {
 		at := slices.IndexFunc(rows, func(l line) bool { return len(l) > 0 && l[0].tone == picked })
 		if at >= 0 {
-			v.offset = min(at, max(v.offset, at-room+1))
+			end := at + 1
+			for end < len(rows) && len(rows[end]) > 0 && strings.TrimSpace(rows[end][0].text) == "" {
+				end++
+			}
+			v.offset = min(at, max(v.offset, end-room))
 		}
 	}
 	v.canScroll = len(rows) > room

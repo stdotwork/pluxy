@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stdotwork/pluxy/management"
 )
@@ -107,6 +108,38 @@ func TestLiveDeviceNamesKeepDistinctSuffixes(t *testing.T) {
 			t.Errorf("indistinguishable names at %d columns:\n%s", width, got)
 		}
 		for _, l := range append(body, v.foot(s, v.seen.at)...) {
+			if l.width() > width {
+				t.Errorf("line overflows %d columns: %q", width, l.plain())
+			}
+		}
+	}
+}
+
+func TestLiveDeviceSelectionShowsWrappedReport(t *testing.T) {
+	now := time.Now()
+	last := now.Add(-(120*24 + 23) * time.Hour)
+	current := true
+	o := &overview{at: now}
+	for i := 1; i <= 4; i++ {
+		o.devices = append(o.devices, management.Device{
+			ID: fmt.Sprint(i), Name: fmt.Sprintf("制作部-laptop-%02d", i), Online: i != 4, LastSeen: &last,
+			Requests: &management.DeviceRequests{LastHour: 7, Today: 32},
+			Status: &management.DeviceStatus{Current: &current, RoutingCurrent: &current, RoutingState: management.RoutingRejected,
+				Accounts: []management.DeviceAccount{{ID: "chatgpt", State: "ready"}}},
+		})
+	}
+	for _, width := range []int{40, 48, 54, 60, 80, 120} {
+		v := &live{seen: o}
+		v.press("d")
+		v.press("k")
+		s := screen{width: width, height: 10}
+		body := v.body(s)
+		foot := v.foot(s, now)
+		got := plainLines(body)
+		if len(body)+len(foot) > s.height || !strings.Contains(got, "制作部-laptop-04") || !strings.Contains(got, "› ") || !strings.Contains(got, "rejected") || !strings.Contains(got, "disconnect") || (width >= 48 && !strings.Contains(got, "23h")) {
+			t.Errorf("incomplete selection at %d columns:\n%s", width, got)
+		}
+		for _, l := range append(body, foot...) {
 			if l.width() > width {
 				t.Errorf("line overflows %d columns: %q", width, l.plain())
 			}

@@ -99,9 +99,13 @@ In a terminal, run `pluxy` and press `d` for **Devices**. On your home, you can 
 computers are online and how many requests each made in the last hour and today. On a linked
 computer, you can check its connection to your home and see which accounts it gets from home.
 
-The view updates every two seconds. Press `r` to check again now, or use the up and down arrow
-keys to scroll a long list. Press Esc to return to your accounts. There, `r` asks providers for
-fresh limits.
+On your home, use the arrow keys to choose a computer. Its full name appears above the list.
+Press Enter to see its group, the accounts and tool keys you chose to share, and the computer’s
+last report. The report can predate a change you just made. Use the arrow keys to scroll and
+Esc to return to the same computer in the list.
+
+The view updates every two seconds. Press `r` to check again now. From the list, press Esc to
+return to your accounts. There, `r` asks providers for fresh limits.
 
 On your home, run `pluxy device list`. **Home access** shows which accounts you chose to share.
 **Last report** counts all accounts the computer reported, including its own, or shows a count
@@ -584,7 +588,12 @@ into **Search requests**. Choose **Find in all requests** to search the history 
 If the device has an older version without that button, clear other filters and choose **Show older**
 to search more rows.
 
-The newest matching request opens. **Check for a log** looks for a separate file.
+In a terminal on your home, run `pluxy why <number>` with the request number shown there.
+For a failed request from a linked computer, check what you share with it on your home.
+Run `pluxy link status` and `pluxy models` on the linked computer to see what it can use now.
+Use `pluxy history --trace <id>` there to find the same request. Request numbers can differ.
+
+In the panel, the newest matching request opens. **Check for a log** looks for a separate file.
 By default, pluxy keeps [request logs](usage.md#find-a-request) for recent failures at an account.
 
 ## While your home is offline
