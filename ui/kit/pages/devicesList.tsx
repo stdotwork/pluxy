@@ -45,7 +45,7 @@ export function ComputerList(props: {
   const stale = computers.every((c) => c.state === "unknown");
   const filter = stale && props.filter !== "failed" ? "all" : props.filter;
   const privacy = usePrivacy();
-  const matches = computers.filter((c) => passes(c, "all", find));
+  const matches = computers.filter((c) => passes(c, "all", find, privacy));
   const rows = matches.filter((c) => passes(c, filter));
   const unavailable = matches.length > 0 && !matches.some((c) => c.traffic);
   const top = Math.max(1, ...computers.flatMap((c) => c.traffic?.hourly ?? []));

@@ -255,6 +255,11 @@ test("the list finds a group by name", () => {
   const c = computer("box", {}, { device: device("box", { group: "Build servers" }) });
   expect(passes(c, "all", "  BUILD ")).toBe(true);
   expect(passes(c, "all", "laptops")).toBe(false);
+  const hidden = privacyMasks(true);
+  const masked = { ...c, shown: hidden.id(c.name) };
+  expect(passes(masked, "all", "Build", hidden)).toBe(false);
+  expect(passes(masked, "all", "box", hidden)).toBe(false);
+  expect(passes(masked, "all", "Bu***rs", hidden)).toBe(true);
 });
 
 test("filters find what is offline and what needs a look", () => {
@@ -274,7 +279,8 @@ test("filters find what is offline and what needs a look", () => {
 
 test("the address holds the open computer and the filter, also from the old Settings address", () => {
   const at = { view: "map", pick: "provider:pluxy/codex", filter: "offline", find: "a b" } as const;
-  expect(devicesAddress(devicesHash(at))).toEqual(at);
+  expect(devicesAddress(devicesHash(at))).toEqual({ ...at, find: "" });
+  expect(devicesHash({ view: "list", find: "a b" })).toBe("#/devices?view=list");
   expect(devicesHash({ filter: "all", find: "" })).toBe("#/devices");
   expect(devicesAddress("#/settings/devices")).toEqual({
     view: "map",
@@ -283,7 +289,7 @@ test("the address holds the open computer and the filter, also from the old Sett
     find: "",
   });
   expect(devicesAddress("#/devices?show=offline").view).toBe("list");
-  expect(devicesAddress("#/devices?find=desk").view).toBe("list");
+  expect(devicesAddress("#/devices?find=desk")).toMatchObject({ view: "list", find: "desk" });
   expect(devicesAddress(devicesHash({ view: "list" })).view).toBe("list");
   expect(devicesAddress("#/devices?show=nonsense").filter).toBe("all");
 });

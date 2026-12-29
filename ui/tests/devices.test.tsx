@@ -3391,11 +3391,11 @@ test("removing unavailable computers keeps the group draft and still checks othe
   status = 503;
   await w.emit("devices.changed");
   expect(save().disabled).toBe(true);
-  expect(m.text()).not.toContain("Remove from draft");
+  expect(m.text()).not.toContain("from draft");
   status = 200;
   await w.click(button(m.root, "Retry preview"));
   expect(save().disabled).toBe(true);
-  const remove = button(m.root, "Remove from draft");
+  const remove = button(m.root, "Remove 2 computers from draft");
   expect(m.text()).toContain("box-03 is now in Field");
   expect(m.text()).toContain("box-05 is no longer linked");
   await w.click(remove);
@@ -3713,8 +3713,8 @@ test("group review masks names, groups long lists and warns if a selected comput
   expect(m.text()).toContain("wo***op is now in O***r");
   expect(m.text()).toContain("a***c is no longer linked");
   for (const name of [laptop.name, offlineBox.name, "Other"]) expect(m.text()).not.toContain(name);
-  await w.click(button(m.root, "Remove from draft"));
-  expect(m.text()).not.toContain("Remove from draft");
+  await w.click(button(m.root, "Remove 2 computers from draft"));
+  expect(m.text()).not.toContain("Remove 2 computers from draft");
   expect(m.text()).not.toContain("Dissolve group");
   expect(button(m.root, "Save group").disabled).toBe(true);
   expect(w.calls.some((c) => c.method === "PUT")).toBe(false);

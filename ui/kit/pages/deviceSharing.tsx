@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useState } from "preact/hooks";
+import { useEffect, useMemo } from "preact/hooks";
 import type { Account } from "../api/accounts";
 import type { DevicesReply } from "../api/devices";
 import { Search, SegmentedControl, Select } from "../base";
@@ -13,6 +13,7 @@ import type { Computer } from "./computers";
 import { groupNames } from "./deviceAccess";
 import { recipientSummary } from "./devices.helpers";
 import { StateLine } from "./devicesMap";
+import { type SharingView, sharingFilters } from "./devicesVisit";
 
 const t = strings("deviceSharingView", {
   account: "Account",
@@ -44,9 +45,6 @@ const t = strings("deviceSharingView", {
   accounts: "Open Accounts",
 });
 
-const filters = ["all", "ready", "check", "excluded"] as const;
-type Filter = (typeof filters)[number];
-
 function accountOptions(accounts: Account[], p: Privacy) {
   const counts = new Map<string, number>();
   const options = accounts.map((a) => {
@@ -65,21 +63,19 @@ export function DeviceSharing(props: {
   devices: DevicesReply;
   computers: Computer[];
   stale: boolean;
-  account?: string;
-  choose: (id: string) => void;
+  view: SharingView;
+  show: (view: SharingView, accountTop?: number) => void;
   pick?: string;
   onPick: (id: string | undefined) => void;
 }) {
   const p = usePrivacy();
-  const [filter, setFilter] = useState<Filter>("all");
-  const [search, setSearch] = useState("");
-  useLayoutEffect(() => setSearch(""), [p.on]);
+  const { filter, search, account: selected } = props.view;
   const accounts = useMemo(() => props.accounts?.filter((a) => a.source === "login") ?? [], [props.accounts]);
   const options = useMemo(() => accountOptions(accounts, p), [accounts, p]);
-  const account = props.account === undefined ? accounts[0] : accounts.find((a) => a.id === props.account);
+  const account = selected === undefined ? accounts[0] : accounts.find((a) => a.id === selected);
   useEffect(() => {
-    if (account && account.id !== props.account) props.choose(account.id);
-  }, [account?.id, props.account]);
+    if (account && !selected) props.show({ ...props.view, account: account.id });
+  }, [account?.id, selected]);
   if (!accounts.length)
     return (
       <p class="dnet-caption">
@@ -95,14 +91,13 @@ export function DeviceSharing(props: {
         label={t("account")}
         value={account?.id ?? ""}
         options={account ? options : [{ value: "", label: t("choose"), disabled: true }, ...options]}
-        onChange={(id) => {
-          props.choose(id);
-          setFilter("all");
-          setSearch("");
-        }}
+        onChange={(account) => props.show({ account, filter: "all", search: "" })}
       />
       {account && (
-        <a href={accountHref(account.id)}>
+        <a
+          href={accountHref(account.id)}
+          onClick={(event) => props.show(props.view, event.currentTarget.getBoundingClientRect().top)}
+        >
           {t("open")} <Icon name="arrowUpRight" size={13} />
         </a>
       )}
@@ -144,15 +139,19 @@ export function DeviceSharing(props: {
         {note && ` · ${note}`} {props.stale && t("stale")}
       </p>
       <div class="dlist-head">
-        <Search label={t("find")} value={search} onInput={setSearch} />
+        <Search
+          label={t("find")}
+          value={search}
+          onInput={(search) => props.show({ ...props.view, search })}
+        />
         <SegmentedControl
           label={t("show")}
           value={filter}
-          choices={filters.map((value) => ({
+          choices={sharingFilters.map((value) => ({
             value,
             label: `${t(value)} ${value === "all" ? matches.length : matches.filter((r) => r.kind === value).length}`,
           }))}
-          onChange={setFilter}
+          onChange={(filter) => props.show({ ...props.view, filter })}
         />
       </div>
       {rows.length ? (
@@ -217,10 +216,7 @@ export function DeviceSharing(props: {
           <button
             class="link"
             type="button"
-            onClick={() => {
-              setFilter("all");
-              setSearch("");
-            }}
+            onClick={() => props.show({ ...props.view, filter: "all", search: "" })}
           >
             {t("reset")}
           </button>
