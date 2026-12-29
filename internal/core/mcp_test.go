@@ -5,8 +5,6 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -24,16 +22,8 @@ func startHTTPToolsCore(t *testing.T) http.Handler {
 
 func startHTTPToolsCoreWith(t *testing.T) (*Core, http.Handler) {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "config.json")
 	config := `{"listen":"127.0.0.1:0","client_keys":["fake-client-key-1"],"management_key":"mgmt-key","agent_keys":["` + mcpCoreAgentKey + `"]}`
-	if err := os.WriteFile(path, []byte(config), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	c, err := Start(Options{ConfigPath: path, SafeMode: true})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(c.Stop)
+	c, _ := startCoreWith(t, config)
 	mux := http.NewServeMux()
 	mux.Handle(ManagementPrefix, c.Management())
 	mux.Handle("/", server.NewHandler(c, c.Bindings()))

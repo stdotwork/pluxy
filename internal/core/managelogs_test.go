@@ -17,16 +17,8 @@ import (
 )
 
 func TestDeleteLogsReportsPartialFailure(t *testing.T) {
-	cfgPath := filepath.Join(t.TempDir(), "config.json")
 	cfg := `{"listen":"127.0.0.1:0","client_keys":["fake-client-key-1"],"management_key":"mgmt-key","logs":{"to_file":true}}`
-	if err := os.WriteFile(cfgPath, []byte(cfg), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	c, err := Start(Options{ConfigPath: cfgPath, SafeMode: true})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(c.Stop)
+	c, _ := startCoreWith(t, cfg)
 
 	_, _ = c.logs.Write([]byte("seed\n"))
 
@@ -94,16 +86,8 @@ func TestLogsOtherErrorsStay400(t *testing.T) {
 }
 
 func TestRequestLogRoutesAnswer503WhileTheWriterIsStuck(t *testing.T) {
-	cfgPath := filepath.Join(t.TempDir(), "config.json")
 	everyRequestLogged := `{"listen":"127.0.0.1:0","client_keys":["fake-client-key-1"],"management_key":"mgmt-key","logs":{"request_log":true}}`
-	if err := os.WriteFile(cfgPath, []byte(everyRequestLogged), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	c, err := Start(Options{ConfigPath: cfgPath, SafeMode: true})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(c.Stop)
+	c, _ := startCoreWith(t, everyRequestLogged)
 	release := make(chan struct{})
 	t.Cleanup(func() { close(release) })
 	c.cur.Load().RequestLog.Trim = func() { <-release }
