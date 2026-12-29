@@ -138,7 +138,7 @@ export function HomeComputers(props: {
           </span>
           <Icon name="chevron" size={12} />
         </a>
-        <a href={devicesHash({ pick: HOME })}>
+        <a href={devicesHash({ pick: state === "offline" ? undefined : HOME })}>
           <Icon name="home" size={20} />
           <span class="hc-copy">
             <strong title={home}>{home}</strong>

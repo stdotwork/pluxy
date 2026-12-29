@@ -38,7 +38,9 @@ export function ComputerList(props: {
   show: (change: { filter?: ComputerFilter; find?: string }) => void;
   onPick: (id: string | undefined) => void;
 }) {
-  const { computers, filter, find } = props;
+  const { computers, find } = props;
+  const stale = computers.every((c) => c.state === "unknown");
+  const filter = stale && props.filter !== "failed" ? "all" : props.filter;
   const privacy = usePrivacy();
   const matches = computers.filter((c) => passes(c, "all", find));
   const rows = matches.filter((c) => passes(c, filter));
@@ -46,13 +48,14 @@ export function ComputerList(props: {
   const top = Math.max(1, ...computers.flatMap((c) => c.traffic?.hourly ?? []));
   const choices = COMPUTER_FILTERS.filter(
     (value) =>
-      value === filter ||
       value === "all" ||
-      value === "online" ||
-      value === "offline" ||
-      value === "attention" ||
       value === "failed" ||
-      computers.some((c) => passes(c, value)),
+      (!stale &&
+        (value === filter ||
+          value === "online" ||
+          value === "offline" ||
+          value === "attention" ||
+          computers.some((c) => passes(c, value)))),
   ).map(
     (value): Choice<ComputerFilter> => ({
       value,

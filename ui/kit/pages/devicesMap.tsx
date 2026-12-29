@@ -246,14 +246,15 @@ function aboutComputer(c: Computer, here: string): string {
   const status = [state, accountAccess(c), c.routing?.issue, problem, needsUpdate(c) && t("outdated")]
     .filter(Boolean)
     .join(", ");
-  const text = c.traffic
-    ? t("about", {
-        name: c.shown,
-        state: status,
-        requests: [requestCount(c.traffic.requests), failedText(c)].filter(Boolean).join(", "),
-        running: t("aboutRunning", { count: c.traffic.running.length }),
-      })
-    : `${c.shown}, ${status}`;
+  const text =
+    c.traffic && c.state !== "unknown"
+      ? t("about", {
+          name: c.shown,
+          state: status,
+          requests: [requestCount(c.traffic.requests), failedText(c)].filter(Boolean).join(", "),
+          running: t("aboutRunning", { count: c.traffic.running.length }),
+        })
+      : `${c.shown}, ${status}`;
   const tags = [c.isHome && t("home"), c.here && here].filter(Boolean);
   return tags.length > 0 ? `${text} ${tags.join(", ")}.` : text;
 }

@@ -984,11 +984,12 @@ describe("the page", () => {
     expect(here()).not.toContain("Provider needs approval");
     reply = ok({ ...linked, connection: "offline" });
     await page.emit({ type: "link.changed", data: {} });
-    expect(home()).toContain("Unreachable");
-    expect(home()).toContain("Retrying");
+    const check = all(page.root, "a").find((a) => a.textContent.includes("Check connection"));
+    expect(check && attr(check, "href")).toBe("#/devices");
+    expect(check?.textContent).toContain("Unreachable");
+    expect(check?.textContent).toContain("Retrying");
     expect(page.text()).toContain("Requests go straight to providers.");
-    expect(home()).toContain("Existing sign-ins may work until they expire.");
-    expect(home()).toContain("Check connection");
+    expect(check?.textContent).toContain("Existing sign-ins may work until they expire.");
     reply = ok({ ...linked, connection: "connecting" });
     await page.emit({ type: "link.changed", data: {} });
     expect(home()).toContain("Connecting");

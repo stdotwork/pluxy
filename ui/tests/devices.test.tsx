@@ -4721,6 +4721,12 @@ test("Sharing keeps an unavailable account's selection separate from old reports
   await w.emit("devices.changed");
   expect(m.text()).toContain("Reported ready 0");
   expect(m.text()).toContain("Showing the last known choices and reports.");
+  expect(m.text()).not.toContain("Online");
+  expect(m.text()).toContain("Unknown");
+  status = 200;
+  await w.emit("devices.changed");
+  expect(m.text()).toContain("Online");
+  expect(m.text()).toContain("Reported ready 1");
 });
 
 test("Sharing includes turned-off accounts and flags a missing home decision", async () => {
@@ -4786,4 +4792,67 @@ test("Sharing follows quota-only changes without losing disabled, stale or probl
   expect(m.text()).toContain("Reported ready 1");
   expect(row("box-01")).toContain("Ready");
   expect(report()?.textContent).toContain("Ready");
+});
+
+test("when the home stops answering, Devices stops claiming that computers are online", async () => {
+  let read = 200;
+  const w = world({
+    devices: {
+      ...home(laptop, { ...laptop, id: "e".repeat(32), name: "office" }),
+      linking: { open: true, until: LATER },
+    },
+    devicesRead: async () => read,
+  });
+  const m = await w.mount();
+  expect(m.text()).toContain("3 of 3 computers online");
+  expect(m.text()).toContain("Taking link requests");
+  read = 503;
+  await w.emit("devices.changed");
+  expect(m.text()).not.toContain("3 of 3 computers online");
+  expect(nodeOf(m.root, laptop.id).textContent).not.toContain("Online");
+  expect(m.text()).not.toContain("Taking link requests");
+  expect(m.text()).toContain("Connection status unavailable");
+  expect(nodeOf(m.root, "here").textContent).toContain("Unknown");
+  await change(radio(m.root, "list"));
+  expect(buttonWith(m.root, "work laptop").textContent).toContain("Unknown");
+  expect(m.text()).not.toContain("Online 0");
+  await w.click(buttonWith(m.root, "work laptop"));
+  const details = () => pane(m.root).textContent;
+  expect(details()).toContain("Unknown");
+  expect(details()).not.toContain("Wake work laptop");
+  expect(details()).not.toContain("Unlink");
+  read = 200;
+  await w.emit("devices.changed");
+  expect(details()).toContain("Online");
+  expect(details()).toContain("Unlink");
+  expect(m.text()).toContain("3 of 3 computers online");
+  expect(m.text()).toContain("Taking link requests");
+});
+
+test("a failed refresh keeps request history filtered and pauses an access edit until recovery", async () => {
+  let read = 200;
+  const w = world({
+    devices: home(laptop, offlineBox),
+    devicesRead: async () => read,
+    traffic: dayOf(
+      trafficOf({ uses: [{ requests: 30, failed: 1 }] }),
+      trafficOf({ computer: offlineBox.id }),
+    ),
+    accounts: [codexAccount],
+    hash: `#/devices/${laptop.id}?show=failed`,
+  });
+  const m = await w.mount();
+  await change(ticks(pane(m.root))[0], false);
+  const save = () => button(pane(m.root), "Save access");
+  expect(save().disabled).toBeFalsy();
+  read = 503;
+  await w.emit("devices.changed");
+  expect(save().disabled).toBeTruthy();
+  expect(m.text()).toContain("1 failed");
+  expect(m.text()).not.toContain(offlineBox.name);
+  read = 200;
+  await w.emit("devices.changed");
+  expect(save().disabled).toBeFalsy();
+  expect(ticks(pane(m.root))[0]?.checked).toBe(false);
+  expect(w.calls.some((c) => c.method === "PATCH")).toBe(false);
 });

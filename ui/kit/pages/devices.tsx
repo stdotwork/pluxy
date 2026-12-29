@@ -64,6 +64,7 @@ const t = strings("devices", {
   introLinked:
     "Your home keeps the sign-ins and lends them to this computer. Your tools here send their requests straight to the providers.",
   onlineOf: "{online} of {count} computers online",
+  stale: "Connection status unavailable. Showing the last known computers.",
   runningNow: "{count} running now",
   recent: { one: "{total} recent request", other: "{total} recent requests" },
   since: { one: "{total} request since {time}", other: "{total} requests since {time}" },
@@ -115,7 +116,8 @@ export function DevicesPage() {
   const state = useDevices();
   const traffic = useTraffic(state.phase === "ready" ? state.data?.devices.devices : undefined);
   const accounts = useLoad("accounts", api.accounts);
-  const previewFailed = state.phase === "failed" || accounts.phase === "failed";
+  const stale = state.phase === "failed";
+  const previewFailed = stale || accounts.phase === "failed";
   const previewLoading = state.loading || accounts.loading;
   const [recovering, setRecovering] = useState(false);
   useEffect(() => {
@@ -153,7 +155,7 @@ export function DevicesPage() {
 
   const saved = state.data;
   const view =
-    state.phase === "failed" && saved?.link.state === "linked"
+    stale && saved?.link.state === "linked"
       ? {
           ...saved,
           link: {
@@ -204,7 +206,7 @@ export function DevicesPage() {
     networkOf(
       {
         ...view,
-        staleDevices: state.phase === "failed",
+        staleDevices: stale,
         traffic,
         siblings,
         accounts: accounts.data?.accounts,
@@ -247,7 +249,8 @@ export function DevicesPage() {
 
   const beside =
     adding !== undefined ||
-    (address.pick === undefined &&
+    (!stale &&
+      address.pick === undefined &&
       view !== undefined &&
       view.devices.requests.length + (view.devices.codes?.length ?? 0) + (view.devices.linking.open ? 1 : 0) >
         0);
@@ -297,7 +300,7 @@ export function DevicesPage() {
       <PageHead
         title={pageTitle("devices")}
         actions={
-          view && !linked && !waiting && !linking ? (
+          view && !stale && !linked && !waiting && !linking ? (
             <>
               <Button onClick={() => setGuests(true)}>{t("guests")}</Button>
               <Button variant="primary" icon="plus" buttonRef={addButton} onClick={add}>
@@ -336,7 +339,7 @@ export function DevicesPage() {
           </div>
         ) : (
           <>
-            {!linked && view.devices.renewal_pause && (
+            {!stale && !linked && view.devices.renewal_pause && (
               <section class="devices-away" role="alert">
                 <div class="devices-away-text">
                   <h2>
@@ -414,7 +417,7 @@ export function DevicesPage() {
                       )
                     )}
                   </div>
-                  {linked ? (
+                  {stale ? null : linked ? (
                     <UpdatePermission link={view.link} reload={state.reload} />
                   ) : (
                     <DeviceUpdates computers={network.computers} reload={state.reload} pick={pick} />
@@ -451,7 +454,7 @@ export function DevicesPage() {
                       pick={address.pick}
                       onPick={pick}
                       onMore={() => show("all")}
-                      onAdd={!linked && !waiting && !linking ? add : undefined}
+                      onAdd={!stale && !linked && !waiting && !linking ? add : undefined}
                       alone={alone}
                     />
                   )}
@@ -516,17 +519,19 @@ export function DevicesPage() {
                   how={adding.how}
                   title={adding.title}
                 >
-                  <LinkRequests devices={view.devices} rows={accountRows} reload={state.reload} />
+                  {!stale && <LinkRequests devices={view.devices} rows={accountRows} reload={state.reload} />}
                 </AddComputer>
               ) : (
-                <div class="devices-side devices-incoming">
-                  <LinkRequests devices={view.devices} rows={accountRows} reload={state.reload} follow />
-                  <LinkingGroup devices={view.devices} reload={state.reload} />
-                </div>
+                !stale && (
+                  <div class="devices-side devices-incoming">
+                    <LinkRequests devices={view.devices} rows={accountRows} reload={state.reload} follow />
+                    <LinkingGroup devices={view.devices} reload={state.reload} />
+                  </div>
+                )
               )}
             </div>
             {!retry && join}
-            {!linked && !waiting && (
+            {!stale && !linked && !waiting && (
               <HomeCare
                 signIns={accountRows.length}
                 folder={view.devices.sign_ins_folder}
@@ -586,6 +591,12 @@ function Overview(props: { network: Network; linked: boolean; show?: (filter: Co
   const { computers } = props.network;
   const online = computers.filter((c) => c.state === "online").length;
   const unknown = computers.filter((c) => c.state === "unknown").length;
+  if (unknown === computers.length)
+    return (
+      <div class="devices-figures" data-part="devices-figures" role="status">
+        {t("stale")}
+      </div>
+    );
   const connecting = computers.filter((c) => c.state === "connecting").length;
   const running = computers.reduce((sum, c) => sum + (c.traffic?.running.length ?? 0), 0);
   const runningNow = rich(t("runningNow"), { count: <strong class="devices-count">{running}</strong> });

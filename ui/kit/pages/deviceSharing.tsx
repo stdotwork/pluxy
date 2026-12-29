@@ -11,7 +11,8 @@ import { Time } from "../time";
 import { sharingFor, sharingNote } from "./accountSharing";
 import type { Computer } from "./computers";
 import { groupNames } from "./deviceAccess";
-import { deviceState, recipientSummary } from "./devices.helpers";
+import { recipientSummary } from "./devices.helpers";
+import { StateLine } from "./devicesMap";
 
 const t = strings("deviceSharingView", {
   account: "Account",
@@ -33,9 +34,6 @@ const t = strings("deviceSharingView", {
   about: "How sharing is counted",
   counts:
     "Reported ready requires a shared account that can take requests and a complete report from this connection. Each computer’s routing decides when to use the account. To check lists the other selected computers. Offline computers can keep access until they reconnect or the sign-in expires.",
-  online: "Online",
-  offline: "Offline",
-  never: "Not connected yet",
   group: "{name} group",
   noMatch: "No computer matches.",
   reset: "Show all",
@@ -135,7 +133,7 @@ export function DeviceSharing(props: {
     if (query && !c.shown.toLowerCase().includes(query) && !name?.toLowerCase().includes(query)) return [];
     const sharing = sharingFor(d, account, loan);
     const ready = !props.stale && sharing.shared && sharing.report.ready;
-    return [{ c, d, name, ...sharing, kind: !sharing.selected ? "excluded" : ready ? "ready" : "check" }];
+    return [{ c, name, ...sharing, kind: !sharing.selected ? "excluded" : ready ? "ready" : "check" }];
   });
   const rows = matches.filter((r) => filter === "all" || r.kind === filter);
   return (
@@ -166,7 +164,7 @@ export function DeviceSharing(props: {
             <span>{t("report")}</span>
           </div>
           <ul class="dlist-rows">
-            {rows.map(({ c, d, name, choice, home, report, kind }) => (
+            {rows.map(({ c, name, choice, home, report, kind }) => (
               <li key={c.id}>
                 <button
                   type="button"
@@ -179,7 +177,7 @@ export function DeviceSharing(props: {
                     <strong>{c.shown}</strong>
                     <span class="dlist-access dnet-is" data-state={c.state}>
                       <i class="dnet-state" aria-hidden="true" />
-                      {t(deviceState(d))}
+                      <StateLine computer={c} />
                     </span>
                   </span>
                   <span class="dlist-identity">
