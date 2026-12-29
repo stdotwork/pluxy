@@ -27,6 +27,13 @@ func RequestLink(ctx context.Context) (uint64, bool) {
 	return generation, ok
 }
 
+func RequestLinkChanged(src Source) func(context.Context) bool {
+	return func(ctx context.Context) bool {
+		origin, ok := RequestLink(ctx)
+		return ok && origin != linkGeneration(src)
+	}
+}
+
 type Requests struct {
 	mu    sync.Mutex
 	open  map[string]*running

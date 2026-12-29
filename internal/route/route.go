@@ -214,6 +214,7 @@ type Credentials interface {
 }
 
 type Router struct {
+	LinkChanged  func(context.Context) bool
 	SpendBlocked func(*Account, []string, time.Time) bool
 	ReserveSpend func(context.Context, *Account, []string, llm.Request) (string, func(), string)
 
@@ -1039,6 +1040,14 @@ type outcome struct {
 	ev llm.Event
 }
 
+func (c *call) checkBorrowedLink(a *Account) *llm.Error {
+	if !a.Lent || c.r.LinkChanged == nil || !c.r.LinkChanged(c.ctx) {
+		return nil
+	}
+	return &llm.Error{Code: llm.CodeUnavailable, Status: http.StatusServiceUnavailable, Scope: llm.ScopeRequest,
+		Message: "The link to your home changed during this request. Try again."}
+}
+
 func (c *call) try(t target, seq uint64, spendID string, cancelSpend func(), why string, lastChance bool) outcome {
 	r, a := c.r, t.a
 	if c.req.Attempting != nil {
@@ -1082,6 +1091,9 @@ func (c *call) try(t target, seq uint64, spendID string, cancelSpend func(), why
 			return outcome{notSent, errorEvent(e)}
 		}
 		call.Headers = at.Headers
+	}
+	if e := c.checkBorrowedLink(a); e != nil {
+		return outcome{noSignIn, errorEvent(e)}
 	}
 	began := r.now()
 	s := attempt(c.ctx, a.Extension, call, req)
