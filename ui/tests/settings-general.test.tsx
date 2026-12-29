@@ -18,14 +18,14 @@ beforeAll(() => {
 afterAll(() => restoreSheets());
 afterEach(restoreDom);
 
-type Answer = (path: string, body: unknown) => Reply<unknown> | undefined;
+type Answer = (path: string, body: unknown) => Reply<unknown> | Promise<Reply<unknown>> | undefined;
 
 function world(features: Feature[] = ["signOut"], hidden = false, reply?: Answer) {
   const s = setup({}, features);
   const core = s.host.call;
   if (reply) {
     s.host.call = async <T,>(method: Method, path: string, body?: unknown) =>
-      (reply(path, body) as Reply<T> | undefined) ?? core<T>(method, path, body);
+      ((await reply(path, body)) as Reply<T> | undefined) ?? core<T>(method, path, body);
   }
   const themes = s.state();
   const privacy = new PrivacyState(hidden, () => {});
@@ -206,6 +206,45 @@ test("Start with the computer is a switch, and says why a change was refused", a
   refuse = true;
   await flip(false);
   expect(m.text()).toContain("no service manager here");
+});
+
+test("the startup switch waits for the save, rolls back a refused undo and lets you retry", async () => {
+  const status = { starts_with_computer: false, can_start_with_computer: true };
+  const save = Promise.withResolvers<Reply<unknown>>();
+  const reload = Promise.withResolvers<Reply<unknown>>();
+  const writes: unknown[] = [];
+  const w = starts(status, (path, body) => {
+    if (path === "/status" && writes.length === 1) return reload.promise;
+    if (path !== "/start-with-computer") return;
+    writes.push(body);
+    if (writes.length === 1) return save.promise;
+    if (writes.length === 2)
+      return { status: 422, error: { code: "refused", message: "Cannot disable service" } };
+    return { status: 200, body };
+  });
+  const m = await w.mount(<GeneralPage />);
+  await settle();
+  const box = switchOf(m.root);
+  box.checked = true;
+  await change(box);
+  expect(box.disabled).toBe(true);
+  expect(m.text()).toContain("Saving…");
+  save.resolve({ status: 200, body: { on: true } });
+  await settle();
+  expect(box.disabled).toBe(false);
+  expect(box.checked).toBe(true);
+  box.checked = false;
+  await change(box);
+  expect(box.checked).toBe(true);
+  expect(m.text()).toContain("Cannot disable service");
+  reload.resolve({ status: 200, body: { ...status, starts_with_computer: true } });
+  await settle();
+  expect(box.disabled).toBe(false);
+  box.checked = false;
+  await change(box);
+  expect(writes).toEqual([{ on: true }, { on: false }, { on: false }]);
+  expect(box.checked).toBe(false);
+  expect(m.text()).not.toContain("Cannot disable service");
 });
 
 test("Start with the computer gives the command to an older pluxy's person, takes the app's own row, or is left out", async () => {

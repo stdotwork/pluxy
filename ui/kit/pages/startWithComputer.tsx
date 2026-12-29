@@ -42,15 +42,18 @@ export function StartWithComputerRow(props: {
     );
   }
   const change = async (on: boolean) => {
+    if (saving) return;
     setPicked(on);
     setSaving(true);
     setError(undefined);
     const reply = await api.startWithComputer(on);
+    const read = reply.status === 0 ? await api.status() : undefined;
     setSaving(false);
-    if (reply.status === 401) return unauthorized();
+    if (reply.status === 401 || read?.status === 401) return unauthorized();
+    if (read?.status === 200 && read.body?.starts_with_computer === on) return;
     const why = problem(reply);
     if (why !== undefined) {
-      setPicked(starts);
+      setPicked(picked);
       setError(why);
       return;
     }
@@ -58,7 +61,7 @@ export function StartWithComputerRow(props: {
   };
   return wrap(
     <SettingRow name={name} description={t("about")} saving={saving} error={error}>
-      <Switch label={name} checked={picked ?? starts} onChange={change} />
+      <Switch label={name} checked={picked ?? starts} disabled={saving} onChange={change} />
     </SettingRow>,
   );
 }

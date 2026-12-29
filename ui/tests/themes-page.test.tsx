@@ -711,3 +711,65 @@ test("Reset layout clears a previous receipt and can retry without bringing back
   expect(notices(m.root)).toEqual([]);
   expect(w.core.appearance.layout).toEqual({});
 });
+
+test("a confirmed appearance clears a lost reply before a slower theme file finishes loading", async () => {
+  const w = world();
+  const loading = Promise.withResolvers<void>();
+  const finish = Promise.withResolvers<void>();
+  const call = w.host.call;
+  w.host.call = async (method, path, body) => {
+    if (path === "/themes/t3/nightfall") {
+      loading.resolve();
+      await finish.promise;
+    }
+    if (method === "PATCH" && path === "/appearance") {
+      await call(method, path, body);
+      return { status: 0 };
+    }
+    return call(method, path, body);
+  };
+  const m = await w.mount(<ThemesPage />);
+  const group = section(m.root, "Light and dark");
+  await choose(group, "Dark");
+  expect(group.textContent).toContain("cannot reach pluxy");
+  expect(w.core.appearance.mode).toBe("dark");
+
+  w.core.current = "t3/nightfall";
+  w.core.files.set(w.core.current, JSON.parse(nightfallText));
+  const refresh = w.themes.refresh();
+  try {
+    await loading.promise;
+    await settle();
+    expect(checkedWords(group)).toEqual(["Dark"]);
+    expect(notices(m.root)).toEqual([]);
+    expect(buttons(group)).not.toContain("Try again");
+    expect(w.core.count("PATCH /appearance")).toBe(1);
+  } finally {
+    finish.resolve();
+    await refresh;
+    await settle();
+  }
+});
+
+test("a failed appearance read keeps the retry until pluxy confirms different choices", async () => {
+  const w = world();
+  Object.assign(w.core.appearance, { saved: true, mode: "light" });
+  const m = await w.mount(<ThemesPage />);
+  const group = section(m.root, "Light and dark");
+  w.core.instead = refuse("PATCH", "/appearance");
+  await choose(group, "Dark");
+  w.core.instead = refuse("GET", "/appearance");
+  await act(async () => w.themes.refresh());
+  await settle();
+  expect(checkedWords(group)).toEqual(["Dark"]);
+  expect(buttons(group)).toContain("Try again");
+
+  w.core.instead = () => undefined;
+  await act(async () => w.themes.refresh());
+  await settle();
+  expect(checkedWords(group)).toEqual(["Light"]);
+  expect(buttons(group)).not.toContain("Try again");
+  expect(group.textContent).not.toContain("Saved");
+  expect(notices(m.root)).toEqual([]);
+  expect(w.core.count("PATCH /appearance")).toBe(1);
+});

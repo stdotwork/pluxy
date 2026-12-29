@@ -275,7 +275,13 @@ export class ThemeState {
     const next = this.appearanceFromCore(r.body);
     const { safe: _s, css: _c, ...before } = this.choices;
     const { safe: _s2, css: _c2, ...after } = next;
-    if (JSON.stringify(before) === JSON.stringify(after)) return;
+    if (JSON.stringify(before) === JSON.stringify(after)) {
+      if (this.appearanceSave?.error) {
+        this.appearanceSave = undefined;
+        for (const fn of this.listeners) fn();
+      }
+      return;
+    }
     this.appearanceSave = undefined;
     this.choices = next;
     this.saveChoices();

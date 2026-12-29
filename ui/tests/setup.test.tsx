@@ -1429,6 +1429,42 @@ test("Done offers to start pluxy with the computer while it is off, and says not
   }
 });
 
+for (const applied of [true, false]) {
+  test(`Done checks a lost startup reply when the change ${applied ? "took effect" : "failed"}`, async () => {
+    let enabled = false;
+    const { w, m } = await mount({
+      ...READY,
+      reply: ({ path }) => {
+        if (path === "/status")
+          return {
+            status: 200,
+            body: {
+              extensions: [{ id: "pluxy/claude" }],
+              starts_with_computer: enabled,
+              can_start_with_computer: true,
+            },
+          };
+        if (path === "/start-with-computer") {
+          enabled = applied;
+          return { status: 0, error: { code: "io", message: "Lost reply" } };
+        }
+      },
+    });
+    const box = must(all(must(rows(m.root, "setup-start")[0]), "input")[0]);
+    const reads = w.sent("GET", "/status").length;
+    await act(async () => {
+      box.checked = true;
+      box.dispatchEvent(new Event("change"));
+    });
+    await flush();
+    expect(w.sent("PUT", "/start-with-computer")).toHaveLength(1);
+    expect(w.sent("GET", "/status")).toHaveLength(reads + 1);
+    expect(box.checked).toBe(applied);
+    expect(box.disabled).toBe(false);
+    expect(text(m.root).includes("cannot reach pluxy")).toBe(!applied);
+  });
+}
+
 test("Done says Overview reminds the person while steps are left", async () => {
   const { m } = await mount({ picks: [CLAUDE_RUNS], accounts: [WORK], skipped: ["tools"] });
   expect(text(m.root)).toContain("Overview reminds you of what is left.");
