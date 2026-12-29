@@ -52,8 +52,7 @@ const t = strings("devicePanel", {
   someModel: "choosing a model",
   someRequest: "A request",
   sibling: "Only your home can change this computer, or say which accounts it uses.",
-  unknown:
-    "Your home last reported this computer. Its status and activity will update when your home replies.",
+  unknown: "Showing the last known details. Connection status and activity will update when pluxy replies.",
   never: "Finish linking on {name}. If pluxy is already running there, check its connection.",
   reconnect: "Restore the home link",
   connect: "Check the home link",
@@ -173,6 +172,12 @@ function NameHead(props: { computer: Computer; reload: () => void }) {
     if (!name || name === c.name) return stop();
     if (await act(() => api.renameDevice(c.id, name))) stop();
   };
+  if (c.state === "unknown")
+    return (
+      <h2>
+        <span>{c.shown}</span>
+      </h2>
+    );
   if (editing)
     return (
       <form class="dpane-rename" onSubmit={save}>
@@ -335,7 +340,13 @@ export function KeysLeft(props: { name: string; keys: readonly LentKey[] }) {
   );
 }
 
-function Access(props: { device: Device; name: string; rows: readonly LentRow[]; reload: () => void }) {
+function Access(props: {
+  unavailable: boolean;
+  device: Device;
+  name: string;
+  rows: readonly LentRow[];
+  reload: () => void;
+}) {
   const { api } = useKit();
   const { device } = props;
   const privacy = usePrivacy();
@@ -361,7 +372,7 @@ function Access(props: { device: Device; name: string; rows: readonly LentRow[];
   const limit = draft ? (draft.accounts ?? undefined) : current;
   const choices = accessChoices(props.rows, [...(current ?? []), ...(limit ?? [])], privacy);
   const rowCount = choices.rows.length;
-  const locked = stale || choices.ambiguous;
+  const locked = props.unavailable || stale || choices.ambiguous;
   const total = useRef<HTMLSpanElement>(null);
   const focusChoice = useRef(false);
   const cancel = useRef<HTMLButtonElement>(null);
@@ -420,7 +431,9 @@ function Access(props: { device: Device; name: string; rows: readonly LentRow[];
           {t(draft ? "leaving" : "group", { group: privacy.id(before.group) })}
         </p>
       )}
-      {!device.online && <p class="dpane-quiet">{t(device.last_seen ? "later" : "first")}</p>}
+      {!props.unavailable && !device.online && (
+        <p class="dpane-quiet">{t(device.last_seen ? "later" : "first")}</p>
+      )}
       {stale ? (
         <Notice tone="warn">{t("stale")}</Notice>
       ) : (
@@ -550,6 +563,7 @@ export function ComputerPanel(props: {
   const d = c.device;
   const linked = props.network.computers.length > 1;
   const sibling = !c.here && !d;
+  const unavailable = c.state === "unknown";
   const { error, act } = useAct(props.reload);
   const unlink = async () => {
     const gone = await act(() => api.removeDevice(c.id));
@@ -558,7 +572,7 @@ export function ComputerPanel(props: {
   const filter = c.here ? props.hereFilter : d?.id;
   const failed = failures(c);
   const urgent = !!c.routing?.issue || c.problem?.kind === "health";
-  const health = d?.status && (
+  const health = !unavailable && d?.status && (
     <DeviceHealth
       key={d.id}
       name={c.shown}
@@ -571,7 +585,14 @@ export function ComputerPanel(props: {
     />
   );
   const access = d && (
-    <Access key="access" device={d} name={c.shown} rows={props.rows} reload={props.reload} />
+    <Access
+      key="access"
+      unavailable={unavailable}
+      device={d}
+      name={c.shown}
+      rows={props.rows}
+      reload={props.reload}
+    />
   );
   const facts: [string, ComponentChildren][] = [];
   if (c.os) facts.push([t("system"), c.os]);
@@ -602,12 +623,12 @@ export function ComputerPanel(props: {
         </>
       }
     >
-      {sibling ? (
+      {sibling || unavailable ? (
         <p class="dpane-quiet">{t(c.state === "unknown" ? "unknown" : "sibling")}</p>
       ) : (
         <Trouble computer={c} reload={props.reload} />
       )}
-      {d && <UpdateOne computer={c} reload={props.reload} />}
+      {!unavailable && d && <UpdateOne computer={c} reload={props.reload} />}
       {filter && failed > 0 && (
         <div class="device-failures">
           <strong class="device-failed">{t("failedRequests", { count: failed })}</strong>
@@ -649,7 +670,7 @@ export function ComputerPanel(props: {
         </Section>
       )}
       {error && <Notice tone="danger">{p.text(error, [c.name])}</Notice>}
-      {d && (
+      {!unavailable && d && (
         <footer class="dpane-foot">
           <ConfirmButton question={t("unlinkQuestion", { name: c.shown })} onConfirm={unlink}>
             {t("unlink")}

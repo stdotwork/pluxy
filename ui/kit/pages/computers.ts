@@ -106,6 +106,7 @@ export function routingReport(d: Device) {
 }
 
 export function needsUpdate(c: Computer) {
+  if (c.state === "unknown") return false;
   const latest = c.device?.update?.latest;
   return latest ? olderThan(c.version, latest) : c.outdated;
 }
@@ -165,7 +166,7 @@ export function activityComputerNames(
 type Unshown = Omit<Computer, "shown">;
 
 function deviceComputer(d: Device, input: NetworkInput, traffic: ComputerTraffic | undefined): Unshown {
-  const state = deviceState(d);
+  const state = input.staleDevices ? "unknown" : deviceState(d);
   return {
     id: d.id,
     name: d.name,
@@ -175,7 +176,7 @@ function deviceComputer(d: Device, input: NetworkInput, traffic: ComputerTraffic
     since: state === "online" ? d.since : state === "offline" ? d.last_seen : d.linked_at,
     version: d.version,
     os: osName(d.os),
-    problem: problemOf(d),
+    problem: input.staleDevices ? undefined : problemOf(d),
     routing: input.staleDevices ? undefined : routingReport(d),
     outdated: olderThan(d.version, input.version),
     traffic,
@@ -222,17 +223,22 @@ export interface NetworkInput {
 
 export function networkOf(input: NetworkInput, p: Privacy = privacyMasks(false)): Network {
   const { link, devices, version } = input;
-  const traffic = new Map((input.traffic?.computers ?? []).map((c) => [c.computer, c]));
+  const traffic = new Map(
+    (input.traffic?.computers ?? []).map((c) => [
+      c.computer,
+      input.staleDevices && c.running.length ? { ...c, running: [] } : c,
+    ]),
+  );
   const linked = link.state === "linked";
   const here: Unshown = {
     id: HERE,
     name: link.name,
     isHome: !linked && isHome(devices),
     here: true,
-    state: "online",
+    state: input.staleDevices ? "unknown" : "online",
     version,
     os: osName(link.os),
-    problem: linked && link.providers?.length ? lacking(link.providers) : undefined,
+    problem: !input.staleDevices && linked && link.providers?.length ? lacking(link.providers) : undefined,
     outdated: linked && olderThan(version, link.home?.version),
     traffic: traffic.get(""),
   };

@@ -50,6 +50,9 @@ func TestADeviceGetsOnlyTheAccountsTheHomeChose(t *testing.T) {
 		return dev.sources(t)["work"] == "home" && dev.sources(t)["hidden-play"] == "home" && len(dev.chainNames(t)) == 2
 	})
 	name := home.devices(t).Devices[0].Name
+	if r := dev.cli(t, "account", "disable", "hidden-play"); r.code != 0 {
+		t.Fatalf("turning off hidden-play here: %+v", r)
+	}
 
 	if r := home.cli(t, "device", "accounts", name, "work,nobody"); r.code == 0 || !strings.Contains(r.stderr, "nobody") {
 		t.Fatalf("choosing an account the home does not have: %+v", r)
@@ -71,6 +74,22 @@ func TestADeviceGetsOnlyTheAccountsTheHomeChose(t *testing.T) {
 		t.Errorf("GET /devices shows limited_to %v, want [work]", d.LimitedTo)
 	}
 
+	if r := home.cli(t, "device", "accounts", name, "work,hidden-play"); r.code != 0 {
+		t.Fatalf("sharing hidden-play again: %+v", r)
+	}
+	within(t, 30*time.Second, "the device gets hidden-play again", func() bool {
+		return dev.sources(t)["hidden-play"] == "home"
+	})
+	if !dev.account(t, "hidden-play").Disabled {
+		t.Error("the account this device turned off came back enabled")
+	}
+	if r := home.cli(t, "device", "accounts", name, "work"); r.code != 0 {
+		t.Fatalf("withdrawing hidden-play again: %+v", r)
+	}
+	within(t, 30*time.Second, "the device drops hidden-play again", func() bool {
+		return dev.sources(t)["hidden-play"] == ""
+	})
+
 	deviceLogin(t, home.base, user(t, 3), "hidden-later")
 	deviceLogin(t, dev.base, user(t, 2), "own")
 	within(t, 30*time.Second, "your home takes no account from the device", func() bool {
@@ -88,8 +107,11 @@ func TestADeviceGetsOnlyTheAccountsTheHomeChose(t *testing.T) {
 	}
 	within(t, 30*time.Second, "the device gets everything again", func() bool {
 		got := dev.sources(t)
-		return got["hidden-play"] == "home" && got["hidden-later"] == "home"
+		return got["hidden-play"] == "home" && got["hidden-later"] == "home" && got["own"] == ""
 	})
+	if dev.account(t, "hidden-play").Disabled {
+		t.Error("the active account moved to the home inherited an earlier pause")
+	}
 }
 
 func keyLogin(t *testing.T, base, extension, id string) {

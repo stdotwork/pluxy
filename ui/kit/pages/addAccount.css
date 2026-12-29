@@ -583,6 +583,7 @@
 
   .quota-only-text > p {
     margin: 0;
+    overflow-wrap: anywhere;
     padding-inline-end: calc(30px + var(--s) * 3);
     font-size: var(--px-font-size-small);
     line-height: 1.4;

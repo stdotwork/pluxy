@@ -213,6 +213,10 @@ export const accountsApi = (host: Host) => ({
       request_id: requestId,
     }),
   removeAccount: (id: string) => host.call<void>("DELETE", `/accounts/${one(id)}`),
-  importAuthFile: (name: string, content: string) =>
-    host.call<AuthImport>("POST", "/accounts/import", { name, content }),
+  importAuthFile: (name: string, content: string, onlyHere?: boolean) =>
+    host.call<AuthImport>("POST", "/accounts/import", {
+      name,
+      content,
+      ...(onlyHere && { only_here: true }),
+    }),
 });

@@ -206,7 +206,7 @@ export function DeviceGroups({
               {groupName(group)} · {devices.filter((c) => c.device?.group === group).length}
             </Button>
           ))}
-          {devices.some((c) => !c.device?.group) && (
+          {!retryPreview && devices.some((c) => !c.device?.group) && (
             <Button icon="plus" size="small" variant="ghost" onClick={() => open("")}>
               {t("newGroup")}
             </Button>
@@ -343,7 +343,7 @@ export function DeviceGroups({
               }
               onClick={save}
             >
-              {t(members.length ? "save" : "remove")}
+              {t(edit && !members.length ? "remove" : "save")}
             </Button>
             {retryPreview
               ? retryPreview !== "pending" && <Button onClick={retryPreview}>{t("retry")}</Button>

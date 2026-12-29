@@ -5,11 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"math/rand/v2"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 type memoryBackend struct {
@@ -19,6 +21,8 @@ type memoryBackend struct {
 	failed bool
 	moves  []TakenMove
 	kept   []KeptID
+	pauses map[string]*time.Time
+	home   string
 }
 
 type unlock func() error
@@ -91,6 +95,25 @@ func (b *memoryBackend) SaveKeptIDs(ids []KeptID) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.kept = slices.Clone(ids)
+	return nil
+}
+
+func (b *memoryBackend) LoadLeasePauses(home string) (map[string]*time.Time, error) {
+	if home != b.home {
+		return nil, nil
+	}
+	return maps.Clone(b.pauses), nil
+}
+
+func (b *memoryBackend) SaveLeasePauses(home string, pauses map[string]*time.Time) error {
+	b.home, b.pauses = home, maps.Clone(pauses)
+	return nil
+}
+
+func (b *memoryBackend) KeepLeasePauses(home string) error {
+	if b.home != home {
+		b.pauses = nil
+	}
 	return nil
 }
 

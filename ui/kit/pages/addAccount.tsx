@@ -1,3 +1,4 @@
+import type { ComponentChildren } from "preact";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import {
   type Account,
@@ -34,8 +35,8 @@ import { Button, Notice, PageHead, useKit, useLoad, usePoll } from "../ui";
 import { nameProblem } from "./accounts.helpers";
 import { recommendedWay, splitKinds } from "./addAccount.helpers";
 import { AuthImport } from "./authImport";
-import { devicesHash, HOME } from "./computers";
-import { selectsAccount } from "./devices.helpers";
+import { devicesHash } from "./computers";
+import { homeName, selectsAccount } from "./devices.helpers";
 import { servingKind } from "./routing.helpers";
 import { installAttempt, kindTitle, MAIN_KINDS, providerPicks } from "./setup.helpers";
 import { pageTitle } from "./titles";
@@ -61,8 +62,17 @@ const t = strings("addAccount", {
   noneReceive: "No linked computer is set to receive new accounts.",
   allIncludes: "“All accounts” includes new accounts pluxy can share, even when kept aside.",
   manageSharing: "Manage sharing",
-  sendHome: "This computer sends new accounts to your home when it can. Manage sharing there.",
-  homeDetails: "Home details",
+  keepHere: "Keep on this computer",
+  sendHome:
+    "pluxy sends this account to your home when it can. Your home must share all accounts with this computer.",
+  staysHere: "pluxy won’t send this account to your home. You can move it later from Accounts.",
+  ifLinked: "If linked, pluxy may send this account to your home.",
+  noMove: "This stops a move to your home. If this computer is a home, its sharing settings still apply.",
+  home: "Your home",
+  online: "Online",
+  offline: "Offline",
+  connecting: "Connecting…",
+  unknown: "Connection unknown",
   back: "All AI services",
   notInstalled: "Not installed yet: pluxy installs it first",
   installTitle: "Install {service}?",
@@ -184,17 +194,20 @@ export function groupMethods(
     }));
 }
 
-function QuotaOnlyChoice(props: {
-  folded: boolean;
+function AccountChoice(props: {
+  kind: "quota" | "placement";
+  children: ComponentChildren;
+  folded?: boolean;
+  disabled?: boolean;
   checked: boolean;
-  disabled: boolean;
   onChange(on: boolean): void;
 }) {
   const help = useId();
+  const quota = props.kind === "quota";
   const choice = (
-    <div class="quota-only-choice" data-part="quota-only-choice">
+    <div class="quota-only-choice" data-part={quota ? "quota-only-choice" : "sharing-preview"}>
       <span class="way-icon" aria-hidden="true">
-        <Icon name="gauge" size={16} />
+        <Icon name={quota ? "gauge" : "devices"} size={16} />
       </span>
       <div class="quota-only-text">
         <label class="switch quota-only-switch">
@@ -208,10 +221,10 @@ function QuotaOnlyChoice(props: {
             onChange={(e) => props.onChange(e.currentTarget.checked)}
           />
           <span class="track" data-slot="switch" aria-hidden="true" />
-          <span class="quota-only-label">{t("onlyQuota")}</span>
+          <span class="quota-only-label">{t(quota ? "onlyQuota" : "keepHere")}</span>
         </label>
         <p class="muted" id={help}>
-          {t("onlyQuotaHelp")}
+          {props.children}
         </p>
       </div>
     </div>
@@ -750,8 +763,7 @@ function SharingPreview({ state }: { state: ReturnType<typeof useDevices> }) {
     link,
     devices: { devices },
   } = state.data;
-  const linked = link.state === "linked";
-  if (!linked && !devices.length) return null;
+  if (link.state === "linked" || !devices.length) return null;
   if (state.loading) return <p role="status">{t("checkingSharing")}</p>;
   const recipients = devices.filter((d) => selectsAccount(d, undefined));
   const count = recipients.length;
@@ -765,19 +777,11 @@ function SharingPreview({ state }: { state: ReturnType<typeof useDevices> }) {
     <div class="sharing-preview" data-part="sharing-preview" role="status">
       <Icon name="devices" size={18} />
       <div>
-        {linked ? (
-          t("sendHome")
-        ) : (
-          <>
-            <strong>{summary}</strong>
-            {showNames && <div>{recipients.map((d) => d.name).join(", ")}</div>}
-            {count > 0 && <div class="muted">{t("allIncludes")}</div>}
-          </>
-        )}
+        <strong>{summary}</strong>
+        {showNames && <div>{recipients.map((d) => d.name).join(", ")}</div>}
+        {count > 0 && <div class="muted">{t("allIncludes")}</div>}
       </div>
-      <a href={linked ? devicesHash({ pick: HOME }) : devicesHash({ view: "list" })}>
-        {t(linked ? "homeDetails" : "manageSharing")}
-      </a>
+      <a href={devicesHash({ view: "list" })}>{t("manageSharing")}</a>
     </div>
   );
 }
@@ -787,6 +791,9 @@ export function AddAccountPage(
 ) {
   const { api } = useKit();
   const sharing = useDevices();
+  const privacy = usePrivacy();
+  const [onlyHere, setOnlyHere] = useState(false);
+  const [importing, setImporting] = useState(false);
   const [proceed, setProceed] = useState(false);
   const waiting = sharing.phase === "loading" && !proceed;
   const methods = useLoad("loginMethods", api.loginMethods);
@@ -839,6 +846,7 @@ export function AddAccountPage(
     setAttempt((n) => n + 1);
   };
   const another = () => {
+    if (!importing) setOnlyHere(false);
     proxy.clear();
     reset();
   };
@@ -863,6 +871,28 @@ export function AddAccountPage(
   const lone = methods.data ? loneForm(scopeOf(methods.data).open) : undefined;
   autoOpen.current = lone !== undefined && added === undefined;
   const chosen = selected ?? (added === undefined ? lone?.id : undefined);
+  const link = sharing.phase === "ready" ? sharing.data?.link : undefined;
+  const linked = link?.state === "linked";
+  const home = linked && !privacy.on && homeName(link.home);
+  const placement = !waiting && (onlyHere || link?.state !== "none") && (
+    <AccountChoice kind="placement" checked={onlyHere} disabled={importing} onChange={setOnlyHere}>
+      {linked && (
+        <>
+          <strong>
+            {t("home")} ·{" "}
+            {home && (
+              <>
+                <bdi>{home}</bdi> ·{" "}
+              </>
+            )}
+            {t(link.connection ?? "unknown")}
+          </strong>
+          <br />
+        </>
+      )}
+      {linked ? t(onlyHere ? "staysHere" : "sendHome") : t(onlyHere ? "noMove" : "ifLinked")}
+    </AccountChoice>
+  );
   const others = accounts.data?.accounts ?? [];
   const have = (extension: string) => others.filter((a) => a.extension === extension).length;
   return (
@@ -880,6 +910,7 @@ export function AddAccountPage(
           </p>
         )}
         {!added && <SharingPreview state={sharing} />}
+        {!added && !chosen && placement}
         {added !== undefined ? (
           <Added
             id={added.id}
@@ -1075,6 +1106,8 @@ export function AddAccountPage(
                                     extension={row.extension}
                                     method={row.method}
                                     quotaOnly={!props.embedded && quotaOnly && !readers.has(row.extension)}
+                                    onlyHere={onlyHere}
+                                    beforeSubmit={placement}
                                     loginProxy={proxy.url}
                                     keepProxy={proxy.keep}
                                     onSuccess={(id, updated) => {
@@ -1136,12 +1169,14 @@ export function AddAccountPage(
                               {t("readerOnly", { provider: title })}
                             </p>
                           ) : (
-                            <QuotaOnlyChoice
+                            <AccountChoice
+                              kind="quota"
                               folded={lone?.extension === group.extension}
                               checked={quotaOnly}
-                              disabled={chosen !== undefined && lone === undefined}
                               onChange={setQuotaOnly}
-                            />
+                            >
+                              {t("onlyQuotaHelp")}
+                            </AccountChoice>
                           ))}
                       </section>
                     );
@@ -1154,7 +1189,7 @@ export function AddAccountPage(
         )}
         {!props.embedded && !waiting && (
           <div hidden={chosen !== undefined || added !== undefined}>
-            <AuthImport />
+            <AuthImport onlyHere={placement ? onlyHere : undefined} onBusy={setImporting} />
           </div>
         )}
       </div>

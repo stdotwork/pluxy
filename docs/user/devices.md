@@ -433,9 +433,18 @@ file are not lent. The device gets a credential that can make calls but cannot r
 home renews sign-ins, so a refresh token is never used in two places.
 
 Lent accounts show as `from home` in `pluxy account list`, with the same public ID as on your home.
-A device can turn a lent account off and on, but cannot sign in to, edit or remove it: do that on the
-home. Account settings travel as your home has them, so a `base_url` or proxy only your home can reach
-does not work on the device.
+Turn one off on a device to pause it there. Your home and other devices can keep using it.
+If your home stops sharing the account and later shares it again, the device remembers the
+pause, even after a restart. The pause ends when you turn the account on, the timer runs out
+or you unlink the device.
+
+If you replace a sign-in under the same account ID, check its status on each device. Some
+providers don’t identify the sign-in, so a replacement can inherit a local pause.
+If your provider changes the details it uses to identify the account while sharing is off,
+check the pause when sharing resumes. The device may treat it as a new account.
+
+Sign in again, edit or remove a shared account on your home. Account settings travel as your
+home has them, so a `base_url` or proxy only your home can reach does not work on the device.
 
 ### Providers
 
@@ -588,12 +597,19 @@ there, nothing changes.
 
 ## Accounts you add on a device
 
-A sign-in or API key you add on a linked device goes to your home by itself. Your home then holds the
-account and lends it back, so it works on the device and on every other one. While your home is offline,
-or while a move is not possible, the account works on the device alone; `pluxy account list` says why,
-and the device tries again by itself.
+By default, a linked device tries to send a new sign-in or API key to your home. Your home then
+holds the account and lends it back to the device. Its sharing settings decide which other devices
+receive it. While your home is offline or a move is blocked, the account works on the device alone.
+Run `pluxy account list` to see why. The device tries again by itself.
 
-To keep an account on the device, add it with `--only-here`. Change your mind later with:
+To keep an account on the device, turn on **Keep on this computer** in **Add an account** before
+starting sign-in or submitting an API key. Check the home name and connection below the switch.
+For **Import from CLIProxyAPI**, the switch applies to every file you select together.
+
+<img alt="Keep on this computer is on. Studio is online, but this account will stay on the device." src="../assets/screens/keep-here.webp" width="390">
+
+On the command line, add the account with `--only-here`. You can change your mind later with
+these commands.
 
 ```bash
 pluxy account set <account> only_here=false   # send it to your home by itself
@@ -601,9 +617,9 @@ pluxy account set <account> only_here=true    # keep it here, if it has not gone
 pluxy account move-to-home <account>          # move it now and say how that went
 ```
 
-**Move to your home** on the account's page in the panel moves it now too. These stay on the device until
-you send them: accounts it had before it linked, ones brought over from CLIProxyAPI, and ones that had
-not gone yet when an earlier link ended.
+You can also choose **Move to your home** on the account's page. Accounts you had before
+linking, accounts from a [whole CLIProxyAPI setup](switching-from-cliproxyapi.md) and accounts
+that hadn’t moved when an earlier link ended stay on the device until you send them.
 
 A move needs:
 

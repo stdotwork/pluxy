@@ -1343,6 +1343,42 @@ test("a computer that asks gets every account, unless some are chosen before App
   expect(approvals(w)).toEqual([{ limited_to: ["acc-1"] }]);
 });
 
+for (const adding of [false, true]) {
+  test(`a failed refresh keeps the approval choice in ${adding ? "Add a computer" : "Devices"}`, async () => {
+    let read = 200;
+    const w = world({ ...asking({ requests: [] }), devicesRead: async () => read });
+    const m = await w.mount();
+    if (adding) await w.click(add(m.root));
+    w.state.devices = { ...w.state.devices, requests: [request] };
+    await w.emit("device.asked");
+    await change(radio(m.root, "chosen"));
+    await change(ticks(m.root)[1], false);
+    read = 503;
+    await w.emit("devices.changed");
+    expect(buttonWith(m.root, "Approve")).toBeUndefined();
+    expect(buttonWith(m.root, "Decline")).toBeUndefined();
+    expect(approvals(w)).toEqual([]);
+    read = 200;
+    await w.emit("devices.changed");
+    await w.click(button(m.root, "Approve"));
+    expect(approvals(w)).toEqual([{ limited_to: ["acc-1"] }]);
+  });
+}
+
+test("opening and closing Add a computer keeps choices with their original request", async () => {
+  const w = world(asking());
+  const m = await w.mount();
+  await change(radio(m.root, "chosen"));
+  await change(ticks(m.root)[1], false);
+  await w.click(add(m.root));
+  expect(ticks(m.root).map((x) => x.checked)).toEqual([true, false]);
+  await w.click(closeSide(m.root));
+  expect(ticks(m.root).map((x) => x.checked)).toEqual([true, false]);
+  w.state.devices = { ...w.state.devices, requests: [{ ...request, id: "replacement" }] };
+  await w.emit("devices.changed");
+  expect(radio(m.root, "all")?.checked).toBe(true);
+});
+
 test("a computer that asks again shows the accounts it was given before, and keeps them", async () => {
   const back = { ...laptop, id: request.core_id, name: "desk", limited_to: ["acc-2"] };
   const replacement = {
@@ -3124,9 +3160,26 @@ test("even one linked computer can get a group with its own choice of tool keys"
   const small = world({ devices: home(deviceN(1)) });
   const m = await small.mount();
   await small.click(button(m.root, "New group"));
+  expect(button(m.root, "Save group").disabled).toBeTruthy();
+  expect(m.text()).not.toContain("Dissolve group");
   expect(m.text()).toContain("Accounts for this group");
   expect(m.text()).toContain("Tool keys from home");
   expect(m.text()).toContain("Only checked accounts");
+});
+
+test("group creation waits for fresh devices and only an existing group can be dissolved", async () => {
+  let read = 200;
+  const w = world({ devices: home(laptop, deviceN(2, { group: "Office" })), devicesRead: async () => read });
+  const m = await w.mount();
+  read = 503;
+  await w.emit("devices.changed");
+  expect(m.text()).not.toContain("New group");
+  read = 200;
+  await w.emit("devices.changed");
+  expect(m.text()).toContain("New group");
+  await w.click(button(m.root, "Office · 1"));
+  await change(ticks(m.root)[0], false);
+  expect(button(m.root, "Dissolve group").disabled).toBeFalsy();
 });
 
 test("group access changes identify offline members until they reconnect", async () => {
@@ -4698,11 +4751,13 @@ test("Sharing keeps an unavailable account's selection separate from old reports
     },
   };
   let status = 200;
+  let accountStatus = 200;
   const w = world({
     hash: "#/devices?view=sharing",
     accounts: [codexAccount],
     devices: { ...home(device), accounts: [{ id: codexAccount.id, lent: false, why }] },
     devicesRead: async () => status,
+    accountsRead: () => accountStatus,
   });
   const m = await w.mountTree(
     <PrivacyContext.Provider value={privacyMasks(true)}>
@@ -4717,10 +4772,24 @@ test("Sharing keeps an unavailable account's selection separate from old reports
   w.state.devices = home(device);
   await w.emit("devices.changed");
   expect(m.text()).toContain("Reported ready 1");
+  accountStatus = 503;
+  await w.emit("account.changed");
+  expect(m.text()).toContain("Reported ready 0");
+  expect(m.text()).toContain("Previously · Ready");
+  expect(m.text()).toContain("Online");
   status = 503;
   await w.emit("devices.changed");
+  expect(m.text()).toContain("Unknown");
+  accountStatus = 200;
+  await w.emit("account.changed");
   expect(m.text()).toContain("Reported ready 0");
   expect(m.text()).toContain("Showing the last known choices and reports.");
+  expect(m.text()).not.toContain("Online");
+  expect(m.text()).toContain("Unknown");
+  status = 200;
+  await w.emit("devices.changed");
+  expect(m.text()).toContain("Online");
+  expect(m.text()).toContain("Reported ready 1");
 });
 
 test("Sharing includes turned-off accounts and flags a missing home decision", async () => {
@@ -4786,4 +4855,67 @@ test("Sharing follows quota-only changes without losing disabled, stale or probl
   expect(m.text()).toContain("Reported ready 1");
   expect(row("box-01")).toContain("Ready");
   expect(report()?.textContent).toContain("Ready");
+});
+
+test("when the home stops answering, Devices stops claiming that computers are online", async () => {
+  let read = 200;
+  const w = world({
+    devices: {
+      ...home(laptop, { ...laptop, id: "e".repeat(32), name: "office" }),
+      linking: { open: true, until: LATER },
+    },
+    devicesRead: async () => read,
+  });
+  const m = await w.mount();
+  expect(m.text()).toContain("3 of 3 computers online");
+  expect(m.text()).toContain("Taking link requests");
+  read = 503;
+  await w.emit("devices.changed");
+  expect(m.text()).not.toContain("3 of 3 computers online");
+  expect(nodeOf(m.root, laptop.id).textContent).not.toContain("Online");
+  expect(m.text()).not.toContain("Taking link requests");
+  expect(m.text()).toContain("Connection status unavailable");
+  expect(nodeOf(m.root, "here").textContent).toContain("Unknown");
+  await change(radio(m.root, "list"));
+  expect(buttonWith(m.root, "work laptop").textContent).toContain("Unknown");
+  expect(m.text()).not.toContain("Online 0");
+  await w.click(buttonWith(m.root, "work laptop"));
+  const details = () => pane(m.root).textContent;
+  expect(details()).toContain("Unknown");
+  expect(details()).not.toContain("Wake work laptop");
+  expect(details()).not.toContain("Unlink");
+  read = 200;
+  await w.emit("devices.changed");
+  expect(details()).toContain("Online");
+  expect(details()).toContain("Unlink");
+  expect(m.text()).toContain("3 of 3 computers online");
+  expect(m.text()).toContain("Taking link requests");
+});
+
+test("a failed refresh keeps request history filtered and pauses an access edit until recovery", async () => {
+  let read = 200;
+  const w = world({
+    devices: home(laptop, offlineBox),
+    devicesRead: async () => read,
+    traffic: dayOf(
+      trafficOf({ uses: [{ requests: 30, failed: 1 }] }),
+      trafficOf({ computer: offlineBox.id }),
+    ),
+    accounts: [codexAccount],
+    hash: `#/devices/${laptop.id}?show=failed`,
+  });
+  const m = await w.mount();
+  await change(ticks(pane(m.root))[0], false);
+  const save = () => button(pane(m.root), "Save access");
+  expect(save().disabled).toBeFalsy();
+  read = 503;
+  await w.emit("devices.changed");
+  expect(save().disabled).toBeTruthy();
+  expect(m.text()).toContain("1 failed");
+  expect(m.text()).not.toContain(offlineBox.name);
+  read = 200;
+  await w.emit("devices.changed");
+  expect(save().disabled).toBeFalsy();
+  expect(ticks(pane(m.root))[0]?.checked).toBe(false);
+  expect(w.calls.some((c) => c.method === "PATCH")).toBe(false);
 });

@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -16,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/stdotwork/pluxy/internal/casefold"
 	"github.com/stdotwork/pluxy/internal/route"
 	"github.com/stdotwork/pluxy/internal/scrub"
 	"github.com/stdotwork/pluxy/sdk/protocol"
@@ -214,6 +216,9 @@ type Backend interface {
 	SaveMoves([]TakenMove) error
 	LoadKeptIDs() ([]KeptID, error)
 	SaveKeptIDs([]KeptID) error
+	LoadLeasePauses(home string) (map[string]*time.Time, error)
+	SaveLeasePauses(home string, pauses map[string]*time.Time) error
+	KeepLeasePauses(home string) error
 }
 
 var (
@@ -251,6 +256,14 @@ type Store struct {
 	lost    error
 	now     func() time.Time
 	shape   func(extension string) *protocol.CredentialShape
+
+	keptUnread     bool
+	keptDirty      bool
+	pauseHome      string
+	pauses         map[string]*time.Time
+	pausesUnread   error
+	pausesDirty    bool
+	clearOldPauses bool
 }
 
 type UnsavedError struct{ Err error }
@@ -311,6 +324,7 @@ func load(b Backend) (*Store, error) {
 		log.Printf("error: %v; until it is fixed or removed, this pluxy takes no account its devices move to it and removes none they moved here", err)
 	}
 	if s.keptIDs, err = b.LoadKeptIDs(); err != nil {
+		s.keptUnread = true
 		log.Printf("error: %v; a moved account whose ID on your home is another account's here may not come back once your home stops lending it", err)
 	}
 	return s, nil
@@ -322,7 +336,8 @@ func (s *Store) Close() error {
 	if s.lock == nil {
 		return nil
 	}
-	err := s.lock.Close()
+	err := s.retryLeaseChoicesLocked()
+	err = errors.Join(err, s.lock.Close())
 	s.lock = nil
 	return err
 }
@@ -425,6 +440,12 @@ func (s *Store) update(id, registration string, version uint64, change func(*Rec
 	next.ID, next.Format, next.Registration, next.Extension, next.CreatedAt = cur.ID, RecordFormat, cur.Registration, cur.Extension, cur.CreatedAt
 	next.Account.ID, next.Account.Credential = cur.ID, nil
 	next.Version = cur.Version + 1
+	if cur.Home != "" && cur.Home == next.Home && !sameLeaseOwner(cur, next) {
+		s.rememberPauseLocked(cur)
+		if err := s.flushChoicesLocked(); err != nil {
+			return s.view(cur), err
+		}
+	}
 	next.PauseVersion = cur.PauseVersion
 	if !cur.Pause().SamePause(next.Pause()) {
 		next.PauseVersion = next.Version
@@ -515,6 +536,10 @@ func (s *Store) DeleteUnrecorded(id string) error {
 func (s *Store) delete(id string, record bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.deleteLocked(id, record)
+}
+
+func (s *Store) deleteLocked(id string, record bool) error {
 	cur, known := s.recs[id]
 	broken := slices.ContainsFunc(s.broken, func(b Broken) bool { return b.ID == id })
 	if !known && !broken {
@@ -534,22 +559,24 @@ func (s *Store) delete(id string, record bool) error {
 	return nil
 }
 
-func (s *Store) DeleteAt(id, registration string, version uint64) error {
+func (s *Store) finishMove(r Record, rememberPause bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	cur, ok := s.recs[id]
+	cur, ok := s.recs[r.ID]
 	if !ok {
-		return noAccount(id)
+		return noAccount(r.ID)
 	}
-	if cur.Registration != registration || cur.Version != version {
+	if cur.Registration != r.Registration || cur.Version != r.Version {
 		return ErrStale
 	}
-	if err := s.b.Delete(id); err != nil {
-		return err
+	if rememberPause {
+		cur.Home = cur.Moving.Home
+		s.rememberPauseLocked(cur)
+		if err := s.flushChoicesLocked(); err != nil {
+			log.Printf("error: saving a local pause after moving an account home: %v", err)
+		}
 	}
-	delete(s.recs, id)
-	delete(s.unsaved, id)
-	return nil
+	return s.deleteLocked(r.ID, false)
 }
 
 func (s *Store) MovedHere(device, move string) (string, bool, error) {
@@ -604,41 +631,190 @@ func (s *Store) keepMoveLocked(r Record) error {
 	return nil
 }
 
-func (s *Store) KeepID(r Record) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	kept := KeptID{Home: r.Home, HomeID: r.HomeID, ID: r.ID, Extension: r.Extension, Identity: r.Identity}
-	next := slices.DeleteFunc(slices.Clone(s.keptIDs), func(k KeptID) bool { return k.Home == r.Home && k.HomeID == r.HomeID })
-	return s.saveKeptIDsLocked(append(next, kept))
+func sameLeaseOwner(current, next Record) bool {
+	if current.Extension != next.Extension || current.idAtHome() != next.idAtHome() {
+		return false
+	}
+	if current.HomeID != "" && len(current.Identity) > 0 && len(next.Identity) > len(current.Identity) {
+		return sameIdentity(current, &protocol.Grant{Identity: next.Identity}) == nil
+	}
+	return maps.EqualFunc(current.Identity, next.Identity, strings.EqualFold)
 }
 
-func (s *Store) KeptID(home string, lent Record) (string, bool) {
+func leasePauseKey(r Record) string {
+	identity := make(map[string]string, len(r.Identity))
+	for k, v := range r.Identity {
+		identity[k] = casefold.String(v)
+	}
+	raw, _ := json.Marshal([]any{r.Home, r.idAtHome(), r.Extension, identity})
+	sum := sha256.Sum256(raw)
+	return hex.EncodeToString(sum[:])
+}
+
+func (s *Store) leaseChoices(home string, lent Record) (id, key string, pause Switch, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, k := range s.keptIDs {
 		if k.Home == home && k.HomeID == lent.ID && k.Extension == lent.Extension && maps.EqualFunc(k.Identity, lent.Identity, strings.EqualFold) {
-			return k.ID, true
+			id = k.ID
+			break
 		}
 	}
-	return "", false
+	if s.pausesUnread != nil && s.pauseHome == home {
+		cur, present := s.recs[lent.ID]
+		if !present || cur.Home != home || !sameLeaseOwner(cur, lent) {
+			return id, "", Switch{}, s.pausesUnread
+		}
+	}
+	if len(s.pauses) > 0 {
+		lent.Home = home
+		key = leasePauseKey(lent)
+		pause.Until, pause.Off = s.pauses[key]
+	}
+	return id, key, pause, nil
+}
+
+func (s *Store) clearPause(key string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.pauses, key)
+	s.pausesDirty = true
+	return s.flushChoicesLocked()
+}
+
+func (s *Store) rememberPauseLocked(r Record) {
+	if r.Home != s.pauseHome || !r.Disabled && len(s.pauses) == 0 && s.pausesUnread == nil {
+		return
+	}
+	key := leasePauseKey(r)
+	_, saved := s.pauses[key]
+	switch {
+	case r.Disabled && (r.OffUntil == nil || r.OffUntil.After(s.now())):
+		s.pauses[key] = r.OffUntil
+	case s.pausesUnread != nil:
+		s.pauses[key] = new(time.Time)
+	case saved:
+		delete(s.pauses, key)
+	default:
+		return
+	}
+	s.pausesDirty = true
+}
+
+func (s *Store) dropLease(r Record) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	cur, ok := s.recs[r.ID]
+	if !ok || cur.Registration != r.Registration || cur.Home != r.Home {
+		return false, ErrStale
+	}
+	if cur.HomeID != "" {
+		kept := KeptID{Home: cur.Home, HomeID: cur.HomeID, ID: cur.ID, Extension: cur.Extension, Identity: cur.Identity}
+		s.keptIDs = slices.DeleteFunc(s.keptIDs, func(k KeptID) bool { return k.Home == cur.Home && k.HomeID == cur.HomeID })
+		s.keptIDs = append(s.keptIDs, kept)
+		s.keptDirty = true
+	}
+	s.rememberPauseLocked(cur)
+	err := s.flushChoicesLocked()
+	removeErr := s.deleteLocked(r.ID, false)
+	return removeErr == nil, errors.Join(err, removeErr)
 }
 
 func (s *Store) KeepIDsOnlyOf(home string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	next := slices.DeleteFunc(slices.Clone(s.keptIDs), func(k KeptID) bool { return k.Home != home })
-	if len(next) == len(s.keptIDs) {
-		return nil
+	var cleanup error
+	if s.pauses == nil || s.pauseHome != home {
+		first := s.pauses == nil
+		s.pauseHome, s.pauses, s.pausesDirty, s.pausesUnread = home, map[string]*time.Time{}, false, nil
+		if first && home != "" {
+			s.readPausesLocked()
+			cleanup = s.b.KeepLeasePauses(home)
+		} else {
+			s.clearOldPauses = true
+		}
 	}
-	return s.saveKeptIDsLocked(next)
+	n := len(s.keptIDs)
+	s.keptIDs = slices.DeleteFunc(s.keptIDs, func(k KeptID) bool { return k.Home != home })
+	s.keptDirty = s.keptDirty || n != len(s.keptIDs)
+	return errors.Join(cleanup, s.flushChoicesLocked())
 }
 
-func (s *Store) saveKeptIDsLocked(next []KeptID) error {
-	if err := s.b.SaveKeptIDs(next); err != nil {
-		return err
+func (s *Store) readPausesLocked() {
+	pauses, err := s.b.LoadLeasePauses(s.pauseHome)
+	if err != nil {
+		s.pausesUnread = fmt.Errorf("cannot read local account pauses: %w; restore this file or remove it to forget the pauses, then reconnect", err)
+		return
 	}
-	s.keptIDs = next
-	return nil
+	s.pausesUnread = nil
+	for key, until := range pauses {
+		if _, changed := s.pauses[key]; !changed {
+			s.pauses[key] = until
+		}
+	}
+	now := s.now()
+	maps.DeleteFunc(s.pauses, func(_ string, until *time.Time) bool { return until != nil && !until.After(now) })
+	if len(s.pauses) > 0 {
+		for _, r := range s.recs {
+			if r.Home == s.pauseHome {
+				delete(s.pauses, leasePauseKey(r))
+			}
+		}
+	}
+	s.pausesDirty = s.pausesDirty || len(s.pauses) != len(pauses)
+}
+
+func (s *Store) retryLeaseChoices() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.retryLeaseChoicesLocked()
+}
+
+func (s *Store) retryLeaseChoicesLocked() error {
+	if s.pausesUnread != nil {
+		s.readPausesLocked()
+	}
+	var readErr error
+	if s.keptUnread {
+		ids, err := s.b.LoadKeptIDs()
+		readErr = err
+		if err == nil {
+			s.keptUnread = false
+			for _, k := range ids {
+				if k.Home == s.pauseHome && !slices.ContainsFunc(s.keptIDs, func(cur KeptID) bool { return cur.HomeID == k.HomeID }) {
+					s.keptIDs = append(s.keptIDs, k)
+				}
+			}
+		}
+	}
+	return errors.Join(readErr, s.flushChoicesLocked())
+}
+
+func (s *Store) flushChoicesLocked() error {
+	var errs []error
+	if s.clearOldPauses {
+		if err := s.b.KeepLeasePauses(""); err != nil {
+			return err
+		}
+		s.clearOldPauses = false
+	}
+	if s.keptDirty && !s.keptUnread {
+		if err := s.b.SaveKeptIDs(s.keptIDs); err != nil {
+			errs = append(errs, &UnsavedError{err})
+		} else {
+			s.keptDirty = false
+		}
+	}
+	if s.pausesUnread != nil {
+		errs = append(errs, s.pausesUnread)
+	} else if s.pausesDirty {
+		if err := s.b.SaveLeasePauses(s.pauseHome, s.pauses); err != nil {
+			errs = append(errs, &UnsavedError{err})
+		} else {
+			s.pausesDirty = false
+		}
+	}
+	return errors.Join(errs...)
 }
 
 func newRegistration() string {

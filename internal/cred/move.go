@@ -224,6 +224,10 @@ func (m *Manager) InMove(id, home, move string) (Record, error) {
 }
 
 func (m *Manager) FinishMove(id, move string) error {
+	return m.finishMove(id, move, false)
+}
+
+func (m *Manager) finishMove(id, move string, rememberPause bool) error {
 	for {
 		cur, ok := m.store.Get(id)
 		if !ok {
@@ -232,7 +236,7 @@ func (m *Manager) FinishMove(id, move string) error {
 		if cur.Home != "" || cur.Moving == nil || cur.Moving.Move != move {
 			return moveEnded(id)
 		}
-		err := m.store.DeleteAt(id, cur.Registration, cur.Version)
+		err := m.store.finishMove(cur, rememberPause)
 		if errors.Is(err, ErrStale) {
 			continue
 		}
@@ -279,7 +283,7 @@ func (m *Manager) HandOver(id, move, as string, lease *protocol.Credential) (str
 			return held.ID, m.FinishMove(id, move)
 		}
 		if lease == nil && as == id {
-			return id, m.FinishMove(id, move)
+			return id, m.finishMove(id, move, true)
 		}
 		if lease == nil {
 			lease = ranOutLease(cur.Credential.Kind)
@@ -327,7 +331,9 @@ func (m *Manager) joinLent(held, moved Record, lease *protocol.Credential) error
 	takes := waiting && lease != nil
 	_, err := m.store.Update(held.ID, held.Registration, held.Version, func(r *Record) {
 		r.takeMove(MovedFrom{Move: moved.Moving.Move, At: m.now().UTC()})
-		r.Disabled = r.Disabled && moved.Disabled
+		if !moved.Disabled {
+			r.Disabled, r.OffUntil = false, nil
+		}
 		if takes {
 			r.Credential = *lease
 		}
