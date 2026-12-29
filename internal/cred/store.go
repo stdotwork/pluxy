@@ -268,6 +268,7 @@ type Store struct {
 	pausesUnread   error
 	pausesDirty    bool
 	clearOldPauses bool
+	keepPauseFile  bool
 }
 
 type UnsavedError struct{ Err error }
@@ -791,23 +792,21 @@ func (s *Store) retryRetiredLocked() error {
 func (s *Store) keepIDsOnlyOf(home, leaseLink string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	var cleanup error
 	scope := cmp.Or(leaseLink, home)
 	if s.pauses == nil || s.pauseHome != home || s.pauseLink != scope {
 		first := s.pauses == nil
 		s.pauseHome, s.pauseLink = home, scope
 		s.pauses, s.pausesDirty, s.pausesUnread = map[string]*time.Time{}, false, nil
-		if first && home != "" {
+		s.keepPauseFile = first && home != ""
+		if s.keepPauseFile {
 			s.readPausesLocked()
-			cleanup = s.b.KeepLeasePauses(scope)
-		} else {
-			s.clearOldPauses = true
 		}
+		s.clearOldPauses = true
 	}
 	n := len(s.keptIDs)
 	s.keptIDs = slices.DeleteFunc(s.keptIDs, func(k KeptID) bool { return k.Home != scope })
 	s.keptDirty = s.keptDirty || n != len(s.keptIDs)
-	return errors.Join(cleanup, s.flushChoicesLocked(), s.retryRetiredLocked())
+	return errors.Join(s.flushChoicesLocked(), s.retryRetiredLocked())
 }
 
 func (s *Store) readPausesLocked() {
@@ -863,10 +862,15 @@ func (s *Store) retryLeaseChoicesLocked() error {
 func (s *Store) flushChoicesLocked() error {
 	var errs []error
 	if s.clearOldPauses {
-		if err := s.b.KeepLeasePauses(""); err != nil {
-			return err
+		var keep string
+		if s.keepPauseFile {
+			keep = s.pauseLink
 		}
-		s.clearOldPauses = false
+		if err := s.b.KeepLeasePauses(keep); err != nil {
+			errs = append(errs, err)
+		} else {
+			s.clearOldPauses = false
+		}
 	}
 	if s.keptDirty && !s.keptUnread {
 		if err := s.b.SaveKeptIDs(s.keptIDs); err != nil {
@@ -882,6 +886,7 @@ func (s *Store) flushChoicesLocked() error {
 			errs = append(errs, &UnsavedError{err})
 		} else {
 			s.pausesDirty = false
+			s.keepPauseFile = true
 		}
 	}
 	return errors.Join(errs...)

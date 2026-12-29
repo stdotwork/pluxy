@@ -948,3 +948,71 @@ func TestADeviceKeepsLeasesAndPausesOnlyForTheSameLink(t *testing.T) {
 		})
 	}
 }
+
+type blockedPauseCleanup struct {
+	FileBackend
+	err error
+}
+
+func (b *blockedPauseCleanup) KeepLeasePauses(scope string) error {
+	if b.err != nil {
+		return b.err
+	}
+	return b.FileBackend.KeepLeasePauses(scope)
+}
+
+func TestADeviceKeepsItsPauseWhileRetryingOldLinkCleanup(t *testing.T) {
+	for _, tc := range []struct {
+		name, link string
+		restart    bool
+	}{
+		{"next lease update", "second", false},
+		{"restart on a legacy link", "", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			b := &blockedPauseCleanup{FileBackend: FileBackend{Dir: filepath.Join(t.TempDir(), "credentials")}}
+			c := clashRig{m: managerIn(t, b), now: time.Now()}
+			if err := c.m.SetLeaseLink("home-1", "first"); err != nil {
+				t.Fatal(err)
+			}
+			work := leaseRecord("work")
+			c.homeLends(t, 0, nil, work)
+			c.turn(t, "work", true)
+			c.homeLends(t, 0, nil)
+
+			b.err = errors.New("cannot remove old pauses")
+			if err := c.m.SetLeaseLink("home-1", tc.link); !errors.Is(err, b.err) {
+				t.Fatalf("switching links: %v, want cleanup error", err)
+			}
+			if r, err := c.m.PutLeased("home-1", work); err != nil || r.Disabled {
+				t.Fatalf("fresh link: off=%v, err=%v", r.Disabled, err)
+			}
+			c.turn(t, "work", true)
+			if err := errors.Join(c.m.SetLeased("home-1", nil, nil)...); !errors.Is(err, b.err) {
+				t.Fatalf("withdrawing account: %v, want cleanup error", err)
+			}
+			c.has(t, "after withdrawal", nil)
+			if tc.restart {
+				c.m.Close()
+				c.m = managerIn(t, b)
+				if err := c.m.SetLeaseLink("home-1", tc.link); !errors.Is(err, b.err) {
+					t.Fatalf("reopening: %v, want cleanup error", err)
+				}
+			} else if saved, err := b.LoadLeasePauses(tc.link); err != nil || len(saved) != 1 {
+				t.Errorf("before cleanup: saved %d pauses, err=%v, want one", len(saved), err)
+			}
+			b.err = nil
+			c.homeLends(t, 0, nil)
+			if _, err := os.Stat(filepath.Join(b.Dir, pauseFile("first"))); !os.IsNotExist(err) {
+				t.Errorf("old file after recovery: %v, want absent", err)
+			}
+			c.m.Close()
+			c.m = managerIn(t, b)
+			if err := c.m.SetLeaseLink("home-1", tc.link); err != nil {
+				t.Fatal(err)
+			}
+			c.homeLends(t, 0, nil, work)
+			c.isOff(t, "after cleanup and restart", "work", true)
+		})
+	}
+}
