@@ -199,7 +199,10 @@ test("with many computers the map stays short, the list has them all, and the fi
   }));
   await page.route("**/v0/management/devices", async (route) => {
     const reply = await route.fetch();
-    await route.fulfill({ response: reply, json: { ...(await reply.json()), devices } });
+    await route.fulfill({
+      response: reply,
+      json: { ...(await reply.json()), devices, linking: { open: true } },
+    });
   });
   await openPanel(page, core);
   await signIn(page, core);
@@ -233,10 +236,25 @@ test("with many computers the map stays short, the list has them all, and the fi
   const rows = page.locator(".dlist-row");
   await expect(rows).toHaveCount(21);
   const deepRow = rows.filter({ hasText: "machine-19" });
+  await deepRow.evaluate((row) => row.scrollIntoView({ block: "center" }));
   await deepRow.click();
   const details = page.getByLabel("Details: machine-19");
-  await expect(details.getByRole("heading", { name: /^machine-19/ })).toBeInViewport({ ratio: 1 });
+  const heading = details.getByRole("heading", { name: /^machine-19/ });
+  await expect(heading).toBeInViewport({ ratio: 1 });
   await expect(deepRow).toBeInViewport();
+  await expect(details).toBeFocused();
+  await page.goBack();
+  await expect(deepRow).toBeFocused();
+  await page.goForward();
+  await expect(details).toBeFocused();
+  await expect(heading).toBeInViewport({ ratio: 1 });
+  await page.keyboard.press("Escape");
+  await expect(deepRow).toBeFocused();
+
+  await deepRow.evaluate((row) => row.scrollIntoView({ block: "center" }));
+  await page.keyboard.press("Enter");
+  await expect(details).toBeFocused();
+  await expect(heading).toBeInViewport({ ratio: 1 });
   await page.keyboard.press("Escape");
   await expect(deepRow).toBeFocused();
   await page.getByRole("radio", { name: /^Offline/ }).check();

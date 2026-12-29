@@ -174,8 +174,10 @@ export function DevicesPage() {
     }
     const before = was.current;
     was.current = link;
-    if (pane && last !== address.pick && !pane.contains(document.activeElement))
+    if (pane && last !== address.pick && !pane.contains(document.activeElement)) {
       pane.focus({ preventScroll: true });
+      if (showList) pane.scrollIntoView?.({ block: "nearest" });
+    }
     if (document.activeElement !== document.body) return;
     const node = (at: string) => map.current?.querySelector<HTMLElement>(at);
     if (linked && before !== undefined && before !== link) return node(`[data-node="${HOME}"]`)?.focus();
