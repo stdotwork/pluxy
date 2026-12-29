@@ -98,11 +98,14 @@ const routing = strings("computerRouting", {
 });
 
 export function routingReport(d: Device) {
-  const state = d.status?.routing_state;
-  if (!state || reportTiming(d) !== "current") return;
+  const s = d.status;
+  if (!s || reportTiming(d) !== "current") return;
+  const state = s.routing_current === false ? "waiting" : s.routing_state;
+  if (state === "waiting" || state === "applying") return { state, pending: true } as const;
   if (state === "failed" || state === "rejected" || state === "incompatible")
     return { state, issue: routing(state) };
-  if (state === "applying" || state === "applied") return { state };
+  if (state === "applied") return { state: s.routing_current === true ? "applied" : "earlier" } as const;
+  if (s.routing_current) return { state: "unreported" } as const;
 }
 
 export function needsUpdate(c: Computer) {
@@ -375,6 +378,7 @@ export const COMPUTER_FILTERS = [
   "unknown",
   "never",
   "attention",
+  "routing",
   "failed",
   "running",
 ] as const;
@@ -397,6 +401,8 @@ export function passes(c: Computer, filter: ComputerFilter, find = ""): boolean 
       return !!c.traffic?.running.length;
     case "failed":
       return failures(c) > 0;
+    case "routing":
+      return !!c.routing?.pending;
     case "attention":
       return !!c.routing?.issue || (c.problem !== undefined && c.problem.kind !== "adding") || needsUpdate(c);
     default: {

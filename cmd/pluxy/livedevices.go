@@ -124,19 +124,24 @@ func (o *overview) borrowedRows(width int) []line {
 
 func (o *overview) deviceRows(width int) []line {
 	var rows [][]line
+	connection, reportWidth := "Connection", 17
 	for _, d := range o.devices {
 		hour, today := "—", "—"
 		if d.Requests != nil {
 			hour, today = fmt.Sprint(d.Requests.LastHour), fmt.Sprint(d.Requests.Today)
 		}
-		rows = append(rows, []line{deviceName(d, width), o.deviceConnection(d, width), deviceReport(d), text(hour), text(today)})
+		routing := routingCell(d)
+		if width < 50 && !emptyCell(routing) {
+			connection, reportWidth = "Now", 11
+		}
+		rows = append(rows, []line{deviceName(d, width), o.deviceConnection(d, width), deviceReport(d), routing, text(hour), text(today)})
 	}
 	hour, today := "Last hour", "Requests today"
 	if width < 72 {
 		hour, today = "1h", "Today"
 	}
 	return fitGrid([]column{
-		{head: "Device", min: 9}, {head: "Connection", min: 10}, {head: "Last report"},
+		{head: "Device", min: 8}, {head: connection, min: 10}, {head: "Last report", min: reportWidth, wraps: true}, {head: "Routing"},
 		{head: hour, right: true, drop: 2}, {head: today, right: true, drop: 1},
 	}, rows, width)
 }

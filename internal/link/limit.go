@@ -114,18 +114,6 @@ func (h *Home) limitsOf(device string) (accounts, clientKeys *[]string, linked b
 	return h.devices.list[i].LimitedTo, h.devices.list[i].ClientKeyIDs, true
 }
 
-func (h *Home) settingsFor(limit *[]string) func(HomeSettings) any {
-	h.mu.Lock()
-	f := h.onLimited
-	h.mu.Unlock()
-	return func(s HomeSettings) any {
-		if limit != nil && f != nil {
-			s = f(s, *limit)
-		}
-		return settingsOut(s)
-	}
-}
-
 func keysFor(limit, clientKeys *[]string, limits bool) func(HomeKeys) any {
 	return func(k HomeKeys) any {
 		if !limits || clientKeys != nil {

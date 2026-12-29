@@ -2,6 +2,7 @@ package link
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -19,6 +20,7 @@ const (
 	HomeSettingsFile = "home-settings.json"
 	SettingsFormat   = 1
 	msgSettings      = "settings"
+	tellsRouting     = "routing_receipt"
 	maxHomePackages  = 256
 	maxHomeConfig    = 1 << 20
 )
@@ -37,8 +39,9 @@ type HomeSettings struct {
 }
 
 type settingsMessage struct {
-	Type   string `json:"type"`
-	Format int    `json:"format"`
+	Type           string `json:"type"`
+	Format         int    `json:"format"`
+	RoutingReceipt string `json:"routing_receipt,omitempty"`
 	HomeSettings
 }
 
@@ -88,11 +91,43 @@ func (s HomeSettings) checked() HomeSettings {
 }
 
 func (h *Home) ShareSettings(s HomeSettings) {
-	h.share(func() bool { return h.sharedSettings.share(s) })
+	h.share(func() bool {
+		changed := h.sharedSettings.share(s)
+		if changed && len(h.conns) != 0 {
+			h.changed()
+		}
+		return changed
+	})
 }
 
-func settingsOut(s HomeSettings) any {
-	return settingsMessage{Type: msgSettings, Format: SettingsFormat, HomeSettings: s}
+type settingsDelivery struct {
+	revision uint64
+	limit    *[]string
+	receipt  string
+	state    string
+}
+
+func (d settingsDelivery) matches(revision uint64, limit *[]string) bool {
+	return d.revision == revision && d.limit == limit
+}
+
+func (h *Home) sendSettings(ctx context.Context, c *homeConn, limit *[]string) error {
+	h.mu.Lock()
+	s, filter := h.sharedSettings, h.onLimited
+	if !s.set || c.settings.matches(s.rev, limit) {
+		h.mu.Unlock()
+		return nil
+	}
+	m := settingsMessage{Type: msgSettings, Format: SettingsFormat, HomeSettings: s.value}
+	if c.tellsRouting {
+		m.RoutingReceipt = randomText(12)
+	}
+	c.settings = settingsDelivery{revision: s.rev, limit: limit, receipt: m.RoutingReceipt}
+	h.mu.Unlock()
+	if limit != nil && filter != nil {
+		m.HomeSettings = filter(m.HomeSettings, *limit)
+	}
+	return c.send(ctx, m)
 }
 
 func (n *Node) HomeSettings() HomeSettings {
@@ -118,6 +153,7 @@ func (n *Node) OnSettings(take func(HomeSettings, RoutingRevision) bool) {
 type routingSync struct {
 	latest, settled RoutingRevision
 	state, refusal  string
+	receipt         string
 	last            time.Time
 }
 
@@ -137,13 +173,17 @@ func (r routingSync) status() *management.RoutingSync {
 	return s
 }
 
-func (n *Node) receiveSettings(l *homeLink, raw json.RawMessage) {
+func (n *Node) receiveSettings(p *peer, l *homeLink, raw json.RawMessage) {
 	var m settingsMessage
 	err := json.Unmarshal(raw, &m)
 	n.mu.Lock()
 	defer n.finishRoutingChange(n.routing)
-	if n.link != l {
+	if n.link != l || n.online != p {
 		return
+	}
+	n.routing.receipt = ""
+	if wordy(m.RoutingReceipt, 16) {
+		n.routing.receipt = m.RoutingReceipt
 	}
 	switch {
 	case err != nil || m.Format != SettingsFormat:
@@ -181,9 +221,10 @@ func (n *Node) RoutingResult(rev RoutingRevision, applied bool) {
 func (n *Node) finishRoutingChange(was routingSync) {
 	stateChanged := was.stateNow() != n.routing.stateNow()
 	changed := stateChanged || was.last != n.routing.last
+	report := stateChanged || was.receipt != n.routing.receipt
 	f := n.onChange
 	n.mu.Unlock()
-	if stateChanged {
+	if report {
 		n.pokeStatus()
 	}
 	if changed && f != nil {

@@ -22,17 +22,18 @@ const (
 )
 
 type statusMessage struct {
-	RoutingState string                     `json:"routing_state,omitempty"`
-	Tools        []management.DeviceTool    `json:"tools,omitempty"`
-	Type         string                     `json:"type"`
-	Accounts     []management.DeviceAccount `json:"accounts"`
-	MoreAccounts int                        `json:"more_accounts,omitempty"`
-	Packages     []management.DevicePackage `json:"packages"`
-	MorePackages int                        `json:"more_packages,omitempty"`
+	RoutingReceipt string                     `json:"routing_receipt,omitempty"`
+	RoutingState   string                     `json:"routing_state,omitempty"`
+	Tools          []management.DeviceTool    `json:"tools,omitempty"`
+	Type           string                     `json:"type"`
+	Accounts       []management.DeviceAccount `json:"accounts"`
+	MoreAccounts   int                        `json:"more_accounts,omitempty"`
+	Packages       []management.DevicePackage `json:"packages"`
+	MorePackages   int                        `json:"more_packages,omitempty"`
 }
 
 func (m statusMessage) equal(o statusMessage) bool {
-	return m.RoutingState == o.RoutingState && slices.Equal(m.Tools, o.Tools) &&
+	return m.RoutingReceipt == o.RoutingReceipt && m.RoutingState == o.RoutingState && slices.Equal(m.Tools, o.Tools) &&
 		slices.Equal(m.Accounts, o.Accounts) && slices.Equal(m.Packages, o.Packages) &&
 		m.MoreAccounts == o.MoreAccounts && m.MorePackages == o.MorePackages
 }
@@ -82,7 +83,7 @@ func (n *Node) sendStatus(ctx context.Context, p *peer) {
 		if v := n.statusTools.Load(); v != nil {
 			tools = *v
 		}
-		cur := boundStatus(n.statusAccounts, n.statusPackages, tools, n.routing.stateNow())
+		cur := boundStatus(n.statusAccounts, n.statusPackages, tools, n.routing.stateNow(), n.routing.receipt)
 		every := n.statusEvery
 		n.mu.Unlock()
 		if sent == nil || !cur.equal(*sent) {
@@ -105,12 +106,12 @@ func (n *Node) sendStatus(ctx context.Context, p *peer) {
 	}
 }
 
-func boundStatus(accounts []management.DeviceAccount, packages []management.DevicePackage, tools []management.DeviceTool, routing string) statusMessage {
+func boundStatus(accounts []management.DeviceAccount, packages []management.DevicePackage, tools []management.DeviceTool, routing, receipt string) statusMessage {
 	m := statusMessage{Type: msgStatus, Accounts: []management.DeviceAccount{}, Packages: []management.DevicePackage{}}
 	switch routing {
 	case management.RoutingUnknown, management.RoutingApplying, management.RoutingApplied,
 		management.RoutingRejected, management.RoutingIncompatible, management.RoutingFailed:
-		m.RoutingState = routing
+		m.RoutingState, m.RoutingReceipt = routing, receipt
 	}
 	for _, t := range tools[:min(len(tools), 24)] {
 		if t.State != management.ClientStateConfigured && t.State != management.ClientStateNeedsUpdate {
@@ -193,7 +194,7 @@ func (h *Home) takeStatus(c *homeConn, device string, m statusMessage) {
 	if len(packages) > maxStatusPackages {
 		morePackages += len(packages) - maxStatusPackages
 	}
-	got := boundStatus(accounts[:min(len(accounts), maxStatusAccounts)], packages[:min(len(packages), maxStatusPackages)], m.Tools, m.RoutingState)
+	got := boundStatus(accounts[:min(len(accounts), maxStatusAccounts)], packages[:min(len(packages), maxStatusPackages)], m.Tools, m.RoutingState, "")
 	s := management.DeviceStatus{RoutingState: got.RoutingState, Tools: got.Tools, ReportedAt: h.stamp(),
 		Accounts: got.Accounts, MoreAccounts: min(more+got.MoreAccounts, 1<<20),
 		Packages: got.Packages, MorePackages: min(morePackages+got.MorePackages, 1<<20)}
@@ -203,6 +204,9 @@ func (h *Home) takeStatus(c *homeConn, device string, m statusMessage) {
 		return
 	}
 	c.reported = true
+	if m.RoutingReceipt != "" && m.RoutingReceipt == c.settings.receipt {
+		c.settings.state = got.RoutingState
+	}
 	h.statuses[device] = s
 	h.changed()
 }

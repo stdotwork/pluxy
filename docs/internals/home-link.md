@@ -140,14 +140,14 @@ home's address now belongs to another computer never sends that computer its tok
 | `{"type": "name", "name"}` | Home | The name this device has on its home, sent when it is not the one the device said in `hello` |
 | `{"type": "leases", "accounts", "keep", "now"}` | Home | Every account lent to the device, whole. The device keeps exactly these and the ones `keep` names |
 | `{"type": "keys", "client", "quota"}` | Home | The home's client and quota keys, whole, each `{"id", "sha256", "masked", "label", "tools", "limit"}`. `tools` are the home's tools that send the key, and `limit` is `{"ends_at", "accounts"}`. The example config's public keys are left out |
-| `{"type": "settings", "format", "config", "packages"}` | Home | The managed settings, whole. `format` is `1`; an unknown format is ignored. `config` (at most 1 MiB) holds `routing` and each extension's `model_alias` and `excluded_models`. `packages` (at most 256) lists `{"id", "enabled", "version", "source"}`; `version` is left out for a trial, and `source` for a package from a folder or file of the home or an address with a sign-in in it |
+| `{"type": "settings", "format", "config", "packages", "routing_receipt"}` | Home | The managed settings, whole. The device accepts format `1` and reports any other nonzero format as incompatible. `config` (at most 1 MiB) holds `routing` and each extension's `model_alias` and `excluded_models`. `packages` (at most 256) lists `{"id", "enabled", "version", "source"}`; `version` is left out for a trial, and `source` for a package from a folder or file of the home or an address with a sign-in in it |
 | `{"type": "addresses", "addresses"}` | Home | The home's addresses, whole, each `{"url", "kind"}` |
 | `{"type": "usage.ack", "seq"}` | Home | The home stored every record up to `seq`. Sent after each `usage` message and right after `hello` |
 | `{"type": "providers.missing", "extensions", "providers"}` | Device | Extensions of lent accounts the device does not run, whole, at most 64. `providers` says how it gets on with each: `{"id", "title", "state", "why", "retry_at"}`, `state` one of `queued`, `installing`, `failed`, `needs_ok`, `needs_update`, `unavailable`, `off` and `not_running`. The home keeps `extensions` on disk and `providers` in memory |
 | `{"type": "providers.install"}` | Home | Try the missing providers again now. Sent only to a device whose last `providers.missing` had `providers`. It never makes a device install a package it does not trust |
 | `{"type": "core.update.status", "allowed", "state", "latest"}` | Device | The current link's opt-in, update state and most recent release seen. Only the active connection can report permission |
 | `{"type": "core.update"}` | Home | Ask the device to check for and install a newer signed release. The device chooses the release and checks permission locally |
-| `{"type": "status", "accounts", "more_accounts", "packages", "more_packages", "tools", "routing_state"}` | Device | At most once every 5 seconds, up to 200 accounts, 100 packages and 24 tool connection states in 60 KiB. Texts are cut to 128 characters (300 for `reason` and `error`). The optional `routing_state` is the device's last state for applying home routing. The home keeps the last report in memory and shows the routing state only on the connection that sent it |
+| `{"type": "status", "accounts", "more_accounts", "packages", "more_packages", "tools", "routing_state", "routing_receipt"}` | Device | At most once every 5 seconds, up to 200 accounts, 100 packages and 24 tool connection states in 60 KiB. Texts are cut to 128 characters (300 for `reason` and `error`). The optional `routing_state` is the device's last state for applying home routing. The home keeps the last report in memory and shows the routing state only on the connection that sent it |
 | `{"type": "computers.ask"}` | Device | Asks for the home's other computers, at most once a second. Only to a home whose `hello` has `computers` in `tells` |
 | `{"type": "computers", "since", "hours", "computers", "why"}` | Home | The home reuses a snapshot for up to one second, leaving out the asking computer. It shows the home and its other devices, whether each is online, and its requests by tool and provider. No account, key or model. A device with chosen accounts gets an empty list and `why`: `limited` |
 | `{"type": "running", "requests"}` | Device | The requests running on it now, whole, at most 50 and at most once a second: when each started, its model, provider, account, client key ID and tool name. The home keeps them in memory while the device is connected |
@@ -287,11 +287,24 @@ the home. The device lists the home's keys after its own (a key it has as its ow
 once), and refuses to rename, show or remove them, or to remove its own copy of a key the home also
 has. A config write or history restore that would do either is refused the same way.
 
-A settings message that fails its checks (no config, not an object, over 1 MiB, more than 256
-extensions, an unknown strategy, an alias without a name) is dropped: the device logs it and keeps
-what it had. Each accepted message reloads the device's config with the home's settings on top
-(`config.changed` with reason `settings from the home`). Extension IDs that are not
-`publisher/name` are left out.
+If a settings message fails its checks (no config, not an object, over 1 MiB, more than 256
+extensions, an unknown strategy, an alias without a name), the device logs the problem, reports
+`rejected` and keeps what it had. A change to home routing reloads the device's config with the
+home's settings on top. Extension IDs that do not follow `publisher/name` are left out.
+
+**Routing reports.** When a device lists `routing_receipt` in its `hello.tells`, the home sends
+a fresh random receipt with each settings message, including on reconnect. The device echoes it
+in `status` with the result for that message, even if the result is unchanged. A package or spending
+change alone gets a new receipt and keeps the existing routing result. Neither side saves the
+receipt. It carries no settings and stays out of the management API.
+
+As soon as the home publishes changed settings or changes the device's account selection, the
+previous routing result stops counting. For a current report, `GET /devices` shows
+`status.routing_current: false` and leaves out `routing_state` until the receipt for the latest
+delivery comes back on this connection. Then `routing_current` is true and `routing_state` says
+what happened, which may still be `applying` or `unknown`. Only `applied` confirms the routing
+is active. It says nothing about installing an extension or signing in. With an older home or
+device, `routing_current` is absent and a reported success can predate the latest change.
 
 **Extension set.** For each extension the home has turned on and the device lacks, the device
 installs it under the same rules as for leases, and turns each extension on or off to match the

@@ -449,6 +449,13 @@ func (h *Home) view(d storedDevice) management.Device {
 		s.Current = &current
 		if !current {
 			s.RoutingState = ""
+		} else if c.tellsRouting && h.sharedSettings.set {
+			s.RoutingState = ""
+			if c.settings.matches(h.sharedSettings.rev, d.LimitedTo) {
+				s.RoutingState = c.settings.state
+			}
+			confirmed := s.RoutingState != ""
+			s.RoutingCurrent = &confirmed
 		}
 		s.Tools = slices.Clone(s.Tools)
 		s.Accounts, s.Packages = slices.Clone(s.Accounts), slices.Clone(s.Packages)

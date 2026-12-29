@@ -15,6 +15,9 @@ import { ToolMark } from "./toolMark";
 const t = strings("deviceHealth", {
   title: "Last report",
   previous: "Before reconnect",
+  waiting: "Waiting for a report on the latest home routing settings.",
+  earlier: "A routing change was applied. This report can’t confirm the latest settings.",
+  unreported: "No result reported for the latest home routing settings.",
   applying: "Applying home routing…",
   applied: "Home routing applied",
   incompatible: "Check pluxy versions on {name} and your home.",
@@ -104,8 +107,10 @@ export function DeviceHealth({
           <strong>{routing.issue}.</strong> {t(routing.state, { name })}
         </Notice>
       )}
-      {(routing?.state === "applying" || routing?.state === "applied") && (
-        <p class="dpane-quiet">{t(routing.state)}</p>
+      {routing && !routing.issue && (
+        <p class="dpane-quiet" role="status">
+          {t(routing.state)}
+        </p>
       )}
       {s.tools?.length ? (
         <ul class="dpane-list">

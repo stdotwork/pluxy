@@ -54,10 +54,10 @@ func dialWith(t *testing.T, ctx context.Context, p *pair, token string) *websock
 	return ws
 }
 
-func connectWith(t *testing.T, ctx context.Context, p *pair, token string) *websocket.Conn {
+func connectWith(t *testing.T, ctx context.Context, p *pair, token string, tells ...string) *websocket.Conn {
 	t.Helper()
 	ws := dialWith(t, ctx, p, token)
-	if err := wsjson.Write(ctx, ws, message{Type: msgHello, CoreID: nodeID, Name: "raw"}); err != nil {
+	if err := wsjson.Write(ctx, ws, message{Type: msgHello, CoreID: nodeID, Name: "raw", Tells: tells}); err != nil {
 		t.Fatal(err)
 	}
 	var hello message

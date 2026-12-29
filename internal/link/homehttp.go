@@ -193,11 +193,13 @@ type homeConn struct {
 	wake    chan struct{}
 	again   chan struct{}
 
-	reported bool
-	relinked bool
-	update   *management.DeviceUpdate
-	installs bool
-	limits   bool
+	reported     bool
+	tellsRouting bool
+	settings     settingsDelivery
+	relinked     bool
+	update       *management.DeviceUpdate
+	installs     bool
+	limits       bool
 
 	toldComputers time.Time
 	movedTo       string
@@ -211,7 +213,7 @@ func (c *homeConn) poke() {
 }
 
 func (h *Home) sendShared(ctx context.Context, c *homeConn, device, sentName string) {
-	var sentLeases, sentKeys, sentSettings, sentAddresses uint64
+	var sentLeases, sentKeys, sentAddresses uint64
 	var sentLimit, sentClientKeys *[]string
 	for {
 		select {
@@ -226,14 +228,14 @@ func (h *Home) sendShared(ctx context.Context, c *homeConn, device, sentName str
 			return
 		}
 		if limit != sentLimit {
-			sentLimit, sentLeases, sentKeys, sentSettings = limit, 0, 0, 0
+			sentLimit, sentLeases, sentKeys = limit, 0, 0
 		}
 		if sentClientKeys != clientKeys {
 			sentClientKeys, sentKeys = clientKeys, 0
 		}
 		err := sendCopy(ctx, h, c, &h.sharedKeys, &sentKeys, keysFor(limit, clientKeys, c.limits))
 		if err == nil {
-			err = sendCopy(ctx, h, c, &h.sharedSettings, &sentSettings, h.settingsFor(limit))
+			err = h.sendSettings(ctx, c, limit)
 		}
 		if err == nil {
 			err = sendCopy(ctx, h, c, &h.sharedAddresses, &sentAddresses, addressesOut)
@@ -318,6 +320,7 @@ func (h *Home) serveConnect(w http.ResponseWriter, r *http.Request, gate Gate) {
 		return
 	}
 	c.limits = slices.Contains(hello.Tells, tellsLimits)
+	c.tellsRouting = slices.Contains(hello.Tells, tellsRouting)
 	hello.Name, hello.Version, hello.OS = clean(hello.Name), clean(hello.Version), clean(hello.OS)
 	if err := c.send(ctx, message{Type: msgHello, CoreID: h.self.CoreID, Name: h.self.Name, Version: h.self.Version, OS: h.self.OS, Tells: []string{msgComputers, tellsLimits, msgSpend}}); err != nil {
 		_ = ws.CloseNow()

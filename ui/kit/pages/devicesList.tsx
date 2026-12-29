@@ -17,6 +17,9 @@ const t = strings("devicesList", {
   unknown: "Unknown",
   never: "Not connected yet",
   attention: "Needs attention",
+  routing: "Routing pending",
+  waiting: "Waiting for a routing report",
+  applying: "Applying routing…",
   failed: "Computers with failures",
   incomplete: "Only computers with request history can appear here.",
   unavailable: "Request history unavailable.",
@@ -125,6 +128,7 @@ export function ComputerList(props: {
                     <span class="dnet-muted">
                       <Kept by={[c.state, c.since, c.isHome]}>{() => <StateLine computer={c} />}</Kept>
                     </span>
+                    {c.routing?.pending && <span class="dnet-muted">{t(c.routing.state)}</span>}
                     {c.routing?.issue && <span class="dnet-problem">{c.routing.issue}</span>}
                     {c.problem ? (
                       <Problem computer={c} />

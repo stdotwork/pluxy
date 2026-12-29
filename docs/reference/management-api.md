@@ -497,10 +497,13 @@ records when it received the report in `status.reported_at`.
 - `status.current` is true if the report arrived on the current connection and false if the
   device is offline or has reconnected without reporting yet. Older homes omit this field.
   Connection and report times can match even when a report came from a previous connection.
-- `status.routing_state` is the last `routing_sync.state` the device reported on this connection.
-  The values are listed below. Treat a missing value as unknown, including on older versions.
-  A report can lag behind changes. `applied` does not confirm that the device has the home's
-  latest routing.
+- On the current connection, `status.routing_current` says whether the device's routing report
+  covers the latest settings the home shared with it. When false, wait for a new report.
+  When true, check `status.routing_state` for the result. Only `applied` confirms that the
+  device applied the latest routing. This does not confirm that a provider is installed.
+- `status.routing_state` uses the `routing_sync.state` values below. Treat a missing result as
+  unknown. If either computer is too old to report `routing_current`, the field is absent.
+  In that case even an `applied` report can refer to an earlier change.
 
 On a linked device, `GET /link` reports two optional fields independently of `connection`.
 Treat a missing field as unknown, including on older cores.

@@ -4718,6 +4718,77 @@ test("a same-second reconnect waits for this connection’s report before sugges
   expect(m.text()).toContain("Needs attention 1");
 });
 
+test("a previous success cannot confirm the latest home routing change", async () => {
+  const status = { reported_at: laptop.since, accounts: [], packages: [], current: true };
+  const previous: Device = {
+    ...laptop,
+    status: { ...status, routing_state: "applied", routing_current: false },
+  };
+  const w = world({ devices: home(previous), hash: `#/devices/${laptop.id}?view=list` });
+  const m = await w.mount();
+  const report = () => pane(m.root).textContent;
+  expect(report()).not.toContain("Home routing applied");
+  expect(report()).toContain("Waiting for a report on the latest home routing settings");
+  w.state.devices = home({ ...laptop, status: { ...status, routing_state: "applied" } });
+  await w.emit("devices.changed");
+  expect(report()).toContain("This report can’t confirm the latest settings");
+  expect(report()).not.toContain("Home routing applied");
+  w.state.devices = home({
+    ...laptop,
+    status: { ...status, routing_current: true, routing_state: "unknown" },
+  });
+  await w.emit("devices.changed");
+  expect(report()).toContain("No result reported for the latest home routing settings");
+  expect(report()).not.toContain("Home routing applied");
+});
+
+test("Routing pending lists computers waiting or applying, separate from failures", async () => {
+  const status = {
+    reported_at: laptop.since,
+    accounts: [],
+    packages: [],
+    current: true,
+    routing_current: false,
+  };
+  const waiting = deviceN(1, { status: { ...status, routing_state: "failed" } });
+  const applying = deviceN(2, { status: { ...status, routing_current: true, routing_state: "applying" } });
+  const applied = deviceN(3, { status: { ...status, routing_current: true, routing_state: "applied" } });
+  const fault = deviceN(4, { status: { ...status, routing_current: true, routing_state: "failed" } });
+  const previous = deviceN(5, { status: { ...status, current: false } });
+  const offline = { ...offlineBox, status };
+  const w = world({
+    devices: home(waiting, applying, applied, fault, previous, offline),
+    hash: "#/devices?view=list",
+  });
+  const m = await w.mount();
+  expect(m.text()).toContain("Routing pending 2");
+  expect(m.text()).toContain("Needs attention 1");
+  expect(m.text()).not.toContain("Home routing applied");
+  await change(radio(m.root, "routing"));
+  expect(location.hash).toBe("#/devices?show=routing");
+  const rows = () => all(m.root, "button").filter((b) => attr(b, "data-computer"));
+  expect(rows().map((r) => r.textContent)).toEqual([
+    expect.stringMatching(/box-01.*Waiting for a routing report/),
+    expect.stringMatching(/box-02.*Applying routing/),
+  ]);
+  const [, row] = rows();
+  if (!row) throw new Error("missing computer applying routing");
+  await w.click(row);
+  expect(pane(m.root).textContent).toContain("Applying home routing");
+  w.state.devices = home(
+    { ...waiting, status: applied.status },
+    { ...applying, status: applied.status },
+    applied,
+    fault,
+    previous,
+    offline,
+  );
+  await w.emit("devices.changed");
+  expect(rows()).toHaveLength(0);
+  expect(m.text()).toContain("Routing pending 0");
+  expect(pane(m.root).textContent).toContain("Home routing applied");
+});
+
 test("home shows a routing failure while online and clears it on a new report", async () => {
   const status = { reported_at: laptop.since, accounts: [], packages: [], current: true };
   const d: Device = { ...laptop, status: { ...status, routing_state: "failed" } };
@@ -4733,7 +4804,7 @@ test("home shows a routing failure while online and clears it on a new report", 
   expect(m.text()).not.toContain("Routing change failed");
   read = 200;
   for (const state of ["rejected", "incompatible", "applying", "applied"] as const) {
-    w.state.devices = home({ ...d, status: { ...status, routing_state: state } });
+    w.state.devices = home({ ...d, status: { ...status, routing_current: true, routing_state: state } });
     await w.emit("devices.changed");
     expect(report()).toContain(
       {
@@ -4745,7 +4816,10 @@ test("home shows a routing failure while online and clears it on a new report", 
     );
   }
   expect(nodeOf(m.root, d.id).textContent).not.toContain("Routing");
-  w.state.devices = home({ ...d, status: { ...status, current: false, routing_state: "applied" } });
+  w.state.devices = home({
+    ...d,
+    status: { ...status, current: false, routing_current: true, routing_state: "applied" },
+  });
   await w.emit("devices.changed");
   expect(report()).not.toContain("Home routing applied");
 });
