@@ -567,10 +567,17 @@ Claude Code on your home leaves it connected on the device.
 
 ### Usage
 
-The device sends your home one record per request: model, account, tokens, cost, timing and outcome,
-never a prompt, reply, header, key or client address. While your home is offline, the device keeps
+The device sends your home one record per request with the model, account, tool key ID and label,
+tokens, cost, timing and outcome. The record leaves out prompts, replies, headers, key values
+and client addresses. While your home is offline, the device keeps
 up to 20,000 records to send when it reconnects. On your home, `pluxy usage --by device` and
 `pluxy usage events --device <name>` read them. Request logs stay on the device.
+
+If the same client key is set up on both computers, each counts a request under its own
+copy of that key. You can name the key differently on each computer. Check **Usage** on
+your home to see the combined activity and [spend limits](usage.md#what-stop-reserves).
+Older devices can report their own key ID instead. Updating the device corrects future
+requests. Existing history and records already waiting to be sent keep their original IDs.
 
 To find the same request on the device, open it in **Requests** on your home. Copy the trace ID
 below the computer’s name. On that computer, open **Requests** → **All requests** and paste the ID

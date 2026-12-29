@@ -3,6 +3,7 @@ package server
 import (
 	"bufio"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"io"
@@ -551,7 +552,7 @@ func TestRequestsWebSocketTurn(t *testing.T) {
 			waitEntered(t, h, 1)
 			listed(t, c, trace)
 			c.link.Add(1)
-			c.q.Visit(func(_ management.RunningRequest, got uint64) {
+			c.q.Visit(func(_ management.RunningRequest, got uint64, _ *usage.Key) {
 				if got != origin {
 					t.Errorf("running turn belongs to link %d, want %d", got, origin)
 				}
@@ -740,6 +741,9 @@ func TestRequestsConcurrentStartEndCancel(t *testing.T) {
 func TestRequestsKeepNoClientKey(t *testing.T) {
 	const key = "client-key-the-registry-must-not-keep-7Qm2"
 	c := newRequestsCoreWith(t, key, false, nil)
+	shared := &SharedKeys{}
+	shared.Set([]SharedKey{{ID: "desk", Label: "Desk", SHA256: sha256.Sum256([]byte(key))}}, nil)
+	c.g.Config.UseSharedKeys(shared)
 	h := c.holding(nil, replyRefused)
 	go func() {
 		if resp, err := c.post(context.Background(), "/v1/chat/completions", heldChatBody); err == nil {
@@ -768,6 +772,9 @@ func TestRequestsKeepNoClientKey(t *testing.T) {
 				t.Errorf("the entry's field %s holds the client key", v.Type().Field(i).Name)
 			}
 		}
+		if e.homeKey == nil || *e.homeKey != (usage.Key{ID: "desk", Label: "Desk"}) {
+			t.Error("expected only the shared key's ID and label for the home")
+		}
 		if e.keyID != "id-of-k" {
 			t.Errorf("the entry's key ID is %q, want the key's ID", e.keyID)
 		}
@@ -782,6 +789,10 @@ func TestRequestsKeepNoClientKey(t *testing.T) {
 		default:
 			switch f.Name {
 			case "start", "client", "cancel", "stopped", "changed", "mu", "progressed", "replying", "link", "upload", "uploadSlow":
+			case "homeKey":
+				if f.Type != reflect.TypeFor[*usage.Key]() || f.Type.Elem().NumField() != 2 {
+					t.Errorf("expected only an ID and label, got %s", f.Type)
+				}
 			default:
 				t.Errorf("the entry's field %s is a %s: say here why it cannot hold the client key", f.Name, f.Type)
 			}

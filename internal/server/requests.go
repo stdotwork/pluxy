@@ -12,6 +12,7 @@ import (
 
 	"github.com/stdotwork/pluxy/internal/host"
 	"github.com/stdotwork/pluxy/internal/route"
+	"github.com/stdotwork/pluxy/internal/usage"
 	"github.com/stdotwork/pluxy/management"
 	"github.com/stdotwork/pluxy/sdk/llm"
 )
@@ -75,6 +76,7 @@ type running struct {
 	endpoint string
 	client   netip.Addr
 	keyID    string
+	homeKey  *usage.Key
 	cancel   context.CancelFunc
 	changed  func()
 
@@ -112,8 +114,9 @@ func (q *Requests) begin(r *http.Request, g *Generation, f clientFormat, origin 
 		ctx = context.WithValue(ctx, traceKey{}, t)
 	}
 	ctx, cancel := context.WithCancel(WithRequestLink(ctx, origin))
-	e := &running{id: t.id, linkGen: origin, start: time.Now(), endpoint: r.URL.Path, client: ClientIP(r), keyID: g.keyIDOf(clientToken(r, f.googleKeys)),
+	e := &running{id: t.id, linkGen: origin, start: time.Now(), endpoint: r.URL.Path, client: ClientIP(r),
 		cancel: cancel, format: f.format}
+	e.keyID, e.homeKey = g.usageKeys(clientToken(r, f.googleKeys))
 	t.running = e
 	q.add(e)
 	return r.WithContext(host.WithProgress(ctx, e.progress)), t, e
@@ -123,8 +126,9 @@ func (q *Requests) beginTurn(r *http.Request, g *Generation, t *trace, start tim
 	if q == nil {
 		return nil
 	}
-	e := &running{id: t.id, linkGen: origin, start: start, endpoint: r.URL.Path, client: ClientIP(r), keyID: g.keyIDOf(clientToken(r, false)),
+	e := &running{id: t.id, linkGen: origin, start: start, endpoint: r.URL.Path, client: ClientIP(r),
 		cancel: cancel, format: llm.FormatOpenAIResponses, model: model, stream: true}
+	e.keyID, e.homeKey = g.usageKeys(clientToken(r, false))
 	t.running = e
 	q.add(e)
 	return e
@@ -226,11 +230,11 @@ func (e *running) view() management.RunningRequest {
 
 func (q *Requests) List() []management.RunningRequest {
 	out := []management.RunningRequest{}
-	q.Visit(func(r management.RunningRequest, _ uint64) { out = append(out, r) })
+	q.Visit(func(r management.RunningRequest, _ uint64, _ *usage.Key) { out = append(out, r) })
 	return out
 }
 
-func (q *Requests) Visit(visit func(management.RunningRequest, uint64)) {
+func (q *Requests) Visit(visit func(management.RunningRequest, uint64, *usage.Key)) {
 	if q == nil {
 		return
 	}
@@ -244,7 +248,7 @@ func (q *Requests) Visit(visit func(management.RunningRequest, uint64)) {
 		return cmp.Or(a.start.Compare(b.start), cmp.Compare(a.seq, b.seq))
 	})
 	for _, e := range es {
-		visit(e.view(), e.linkGen)
+		visit(e.view(), e.linkGen, e.homeKey)
 	}
 }
 

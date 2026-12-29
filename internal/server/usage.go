@@ -57,10 +57,10 @@ func (g *Generation) newMeter(r *http.Request, start time.Time, req llm.Request,
 		m.running, m.ev.ID = t.running, t.id
 	}
 	if m.running != nil {
-		m.ev.KeyID = m.running.keyID
+		m.ev.KeyID, m.ev.HomeKey = m.running.keyID, m.running.homeKey
 		m.ev.LinkGeneration = m.running.linkGen
 	} else {
-		m.ev.KeyID = g.keyIDOf(key)
+		m.ev.KeyID, m.ev.HomeKey = g.usageKeys(key)
 	}
 	if m.ev.KeyID != "" {
 		m.ev.Label = g.Config.KeyLabel(m.ev.KeyID)
@@ -85,14 +85,19 @@ func (m *meter) announce() {
 		Model: m.ev.Model, KeyID: m.ev.KeyID, Label: m.ev.Label})
 }
 
-func (g *Generation) keyIDOf(key string) string {
-	if k, ok := g.Config.sharedClientKey(key); ok && !g.Config.matches(key, g.Config.clientKeyDigests()) {
-		return k.ID
+func (g *Generation) usageKeys(key string) (string, *usage.Key) {
+	shared, ok := g.Config.sharedClientKey(key)
+	if ok && !g.Config.matches(key, g.Config.clientKeyDigests()) {
+		return shared.ID, nil
 	}
-	if len(g.Config.ClientKeys) > 0 && key != "" && g.KeyID != nil {
-		return g.KeyID(key)
+	if len(g.Config.ClientKeys) == 0 || key == "" || g.KeyID == nil {
+		return "", nil
 	}
-	return ""
+	id := g.KeyID(key)
+	if ok {
+		return id, &usage.Key{ID: shared.ID, Label: shared.Label}
+	}
+	return id, nil
 }
 
 func (m *meter) response(ev llm.Event) {

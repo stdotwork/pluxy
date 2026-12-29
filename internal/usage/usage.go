@@ -76,6 +76,11 @@ func deref(p *int64) int64 {
 	return *p
 }
 
+type Key struct {
+	ID    string
+	Label string
+}
+
 type Event struct {
 	SpendID       string `json:"-"`
 	bill          billable
@@ -121,6 +126,7 @@ type Event struct {
 	Reported       *float64 `json:"-"`
 	PublicID       string   `json:"-"`
 	LinkGeneration uint64   `json:"-"`
+	HomeKey        *Key     `json:"-"`
 
 	recorded time.Time
 }

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/stdotwork/pluxy/internal/buildinfo"
+	"github.com/stdotwork/pluxy/internal/usage"
 	"github.com/stdotwork/pluxy/management"
 )
 
@@ -25,11 +26,14 @@ func (c *Core) LinkGeneration() uint64 {
 func (c *Core) runningHere(generation uint64) (all, shared []management.ComputerRequest) {
 	cfg := c.Config()
 	all = []management.ComputerRequest{}
-	c.requests.Visit(func(r management.RunningRequest, origin uint64) {
+	c.requests.Visit(func(r management.RunningRequest, origin uint64, homeKey *usage.Key) {
 		req := management.ComputerRequest{ID: r.ID, StartedAt: r.StartedAt, Model: r.Model, Provider: r.Provider,
 			Account: r.Account, KeyID: r.KeyID, Label: cfg.KeyLabel(r.KeyID)}
 		all = append(all, req)
 		if generation != 0 && origin == generation {
+			if homeKey != nil {
+				req.KeyID, req.Label = homeKey.ID, homeKey.Label
+			}
 			if req.Account != "" {
 				req.Account = c.state.PublicID(req.Account)
 			}

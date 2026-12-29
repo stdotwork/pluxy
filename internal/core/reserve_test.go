@@ -11,18 +11,89 @@ import (
 
 	"github.com/stdotwork/pluxy/internal/link"
 	"github.com/stdotwork/pluxy/internal/route"
+	"github.com/stdotwork/pluxy/internal/usage"
 	"github.com/stdotwork/pluxy/management"
 	"github.com/stdotwork/pluxy/sdk/llm"
 )
 
-func TestSpendReservationsStayOnTheRequestsLink(t *testing.T) {
-	setTestHome(t)
-	old, next := startLinkCore(t), startLinkCore(t)
-	api := startEchoCore(t, func(doc map[string]any) {
-		doc["client_keys"] = []string{newKey()}
+func startPricedDevice(t *testing.T, key string) *rulesCore {
+	t.Helper()
+	return startEchoCore(t, func(doc map[string]any) {
+		doc["client_keys"] = []string{key}
 		doc["models"] = map[string]any{"prices": map[string]any{"priced": map[string]any{"input": 1, "output": 2}}}
 		doc["extension"].(map[string]any)["accounts"].([]any)[0].(map[string]any)["models"] = []string{"priced"}
 	})
+}
+
+func singleSpendRule(t *testing.T, c *Core) spendRule {
+	t.Helper()
+	r := manageCall(t, c.Management(), "GET", "/spending", "")
+	var reply spendSettings
+	if r.Code != 200 || json.Unmarshal(r.Body.Bytes(), &reply) != nil || len(reply.Limits) != 1 {
+		t.Fatal(r.Code, r.Body)
+	}
+	return reply.Limits[0]
+}
+
+func TestSharedKeyUsageCountsOnEachComputer(t *testing.T) {
+	setTestHome(t)
+	home := startLinkCore(t)
+	shared := newKeyOn(t, home, "/client-keys", "Desk")
+	api := startPricedDevice(t, shared.Value)
+	device := api.core
+	own := device.keyID(shared.Value)
+	if own == shared.Key.ID {
+		t.Fatal("the two installations need distinct key IDs")
+	}
+	if r := manageCall(t, device.Management(), "PATCH", "/client-keys/"+own, `{"label":"Laptop"}`); r.Code != 200 {
+		t.Fatal(r.Code, r.Body)
+	}
+	for c, id := range map[*Core]string{home: shared.Key.ID, device: own} {
+		body := fmt.Sprintf(`{"revision":0,"limits":[{"by":"key","id":%q,"period":"month","action":"stop","usd":0.01}]}`, id)
+		if r := manageCall(t, c.Management(), "PUT", "/spending", body); r.Code != 200 {
+			t.Fatal(r.Code, r.Body)
+		}
+	}
+	linkCores(t, home, device)
+	waitFor(t, "shared key and limit", func() bool {
+		if device.Config().KeyLabel(shared.Key.ID) != "Desk" {
+			return false
+		}
+		device.spending.mu.RLock()
+		defer device.spending.mu.RUnlock()
+		return len(device.spending.home) == 1 && device.spending.home[0].ID == shared.Key.ID
+	})
+
+	req := httptest.NewRequest("POST", "/v1/chat/completions", strings.NewReader(`{"model":"priced","messages":[{"role":"user","content":"hi"}]}`))
+	req.Header.Set("Authorization", "Bearer "+shared.Value)
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	api.handler.ServeHTTP(rec, req)
+	if rec.Code != 200 {
+		t.Fatalf("paid request returned %d", rec.Code)
+	}
+	waitFor(t, "usage delivered", func() bool {
+		s := linkOf(t, device)
+		return s.UsagePending != nil && *s.UsagePending == 0
+	})
+	check := func(c *Core, id, label string) {
+		t.Helper()
+		events := c.usage.Events(usage.Filter{}, 0, 2).Events
+		if len(events) != 1 || events[0].KeyID != id || events[0].Label != label || events[0].SpendID == "" {
+			t.Errorf("%s: expected one reserved request under this computer's key and label", label)
+		}
+		if l := singleSpendRule(t, c); l.Reserved != 0 || l.Spent != .000012 {
+			t.Errorf("%s: reserved %v and spent %v, want 0 and 0.000012", label, l.Reserved, l.Spent)
+		}
+	}
+	check(device, own, "Laptop")
+	check(home, shared.Key.ID, "Desk")
+}
+
+func TestSpendReservationsStayOnTheRequestsLink(t *testing.T) {
+	setTestHome(t)
+	old, next := startLinkCore(t), startLinkCore(t)
+	api := startPricedDevice(t, newKey())
 	device := api.core
 	limit := func(c *Core) string {
 		t.Helper()
@@ -32,15 +103,6 @@ func TestSpendReservationsStayOnTheRequestsLink(t *testing.T) {
 			t.Fatal(r.Code, r.Body)
 		}
 		return id
-	}
-	totals := func(c *Core) spendRule {
-		t.Helper()
-		r := manageCall(t, c.Management(), "GET", "/spending", "")
-		var reply spendSettings
-		if r.Code != 200 || json.Unmarshal(r.Body.Bytes(), &reply) != nil || len(reply.Limits) != 1 {
-			t.Fatal(r.Code, r.Body)
-		}
-		return reply.Limits[0]
 	}
 	ready := func(key string) {
 		t.Helper()
@@ -57,7 +119,7 @@ func TestSpendReservationsStayOnTheRequestsLink(t *testing.T) {
 	linkCores(t, old, device)
 	ready(first)
 	_, release, why := device.reserveSpend(t.Context(), &route.Account{ID: "paid", Kind: "api_key"}, []string{local, first}, llm.Request{Model: "priced"})
-	if why != "" || release == nil || totals(device).Reserved == 0 || totals(old).Reserved == 0 {
+	if why != "" || release == nil || singleSpendRule(t, device).Reserved == 0 || singleSpendRule(t, old).Reserved == 0 {
 		t.Fatalf("expected local and home reservations: %s", why)
 	}
 
@@ -93,13 +155,13 @@ func TestSpendReservationsStayOnTheRequestsLink(t *testing.T) {
 	}
 	ready(second)
 	release()
-	if totals(device).Reserved != 0 {
+	if singleSpendRule(t, device).Reserved != 0 {
 		t.Error("local hold survived cancellation")
 	}
 	if status := finishOld(); status != 429 {
 		t.Errorf("old upload got %d, want spend refusal", status)
 	}
-	if r := totals(next); r.Reserved != 0 || r.Spent != 0 {
+	if r := singleSpendRule(t, next); r.Reserved != 0 || r.Spent != 0 {
 		t.Errorf("old request reserved %v and spent %v on the new home", r.Reserved, r.Spent)
 	}
 	for i := 1; i <= 2; i++ {
@@ -107,7 +169,7 @@ func TestSpendReservationsStayOnTheRequestsLink(t *testing.T) {
 			t.Fatalf("fresh request %d got %d", i, status)
 		}
 		waitFor(t, "usage delivered", func() bool { s := linkOf(t, device); return s.UsagePending != nil && *s.UsagePending == 0 })
-		if r := totals(next); r.Reserved != 0 || r.Spent != float64(i)*.000012 || messages.Load() != int32(i) {
+		if r := singleSpendRule(t, next); r.Reserved != 0 || r.Spent != float64(i)*.000012 || messages.Load() != int32(i) {
 			t.Fatalf("after request %d, %d reservation messages, reserved %v and spent %v", i, messages.Load(), r.Reserved, r.Spent)
 		}
 	}
