@@ -75,10 +75,15 @@ func runLinkSwitch(x *invocation) error {
 	}
 	if err != nil {
 		var refused *management.APIError
-		if errors.As(err, &refused) && refused.Code == "code_ended" {
-			ended := *refused
-			ended.Message = "that join code no longer works. You’re still linked to your old home"
-			return withNextStep{&ended, "Check pluxy link status, then get a fresh code with pluxy device add --accounts <ids> on the new home"}
+		if errors.As(err, &refused) {
+			switch refused.Code {
+			case "code_ended":
+				refused.Message = "that join code no longer works. You’re still linked to your old home"
+				return withNextStep{refused, "check pluxy link status, then get a fresh code with pluxy device add --accounts <ids> on the new home"}
+			case management.HomeUnreachable, management.HomeNotRunning, management.HomeBlocked, management.HomeOff, management.HomeElsewhere:
+				refused.Message = "could not reach the new home. You’re still linked to your old home"
+				return withNextStep{refused, "run pluxy link status here and check that pluxy is running on the new home"}
+			}
 		}
 		return withNextStep{err, check}
 	}

@@ -70,12 +70,16 @@ func TestLinkSwitchNeverUnlinksOrRetries(t *testing.T) {
 	}{
 		{"reconnected", cannedReply{http.StatusConflict, apiError("conflict", "the connection to your home changed")}, exitChange},
 		{"used", cannedReply{http.StatusConflict, apiError("code_ended", "your home says: this join code linked every computer it was made for: make another on your home with pluxy device add")}, exitChange},
+		{"refused connection", cannedReply{http.StatusBadGateway, apiError("home_not_running", "your home is not running")}, exitFailed},
 		{"lost reply", cannedReply{}, exitUnreachable},
 		{"missing home", ok(`{"state":"linked"}`), exitFailed},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			srv, calls := scriptedCore(t, map[string][]cannedReply{"GET /link": {ok(switchable)}, "POST /link/switch/first": {tc.reply}})
 			out, errOut, code := runLogs(srv, false, "link", "switch", "pxj_AAAA", "--yes")
+			if tc.name == "refused connection" {
+				mustContain(t, tc.name, errOut, "new home", "still linked to your old home")
+			}
 			if tc.name == "used" {
 				mustContain(t, "used code", errOut, "join code", "pluxy device add --accounts", "new home")
 				if strings.Count(errOut, "pluxy device add") != 1 {
@@ -99,15 +103,22 @@ func TestLinkSwitchJSON(t *testing.T) {
 
 func TestLinkSwitchKeepsCodesOutOfUsageErrors(t *testing.T) {
 	srv, calls := fakeConfigCore(t, nil)
-	for _, arg := range []string{"pxj_AAAA", "--yes=pxj_AAAA"} {
-		_, errOut, code := runLogs(srv, false, "link", "switch", "-", arg)
+	for _, args := range [][]string{
+		{"link", "switch", "-", "pxj_AAAA"},
+		{"link", "switch", "-", "--yes=pxj_AAAA"},
+		{"link", "--json", "switch", "pxj_AAAA"},
+		{"link", "--no-wait=pxj_AAAA"},
+	} {
+		_, errOut, code := runLogs(srv, false, args...)
 		if code != exitUsage || strings.Contains(errOut, "pxj_AAAA") || len(calls()) != 0 {
 			t.Errorf("unexpected argument: exit %d, err %q", code, errOut)
 		}
 	}
-	cmd, pos := find([]string{"link", "switch", "pxj_AAAA"})
-	if strings.Contains(showJSONCommand(cmd, pos), "pxj_AAAA") {
-		t.Error("a suggested command would repeat the code")
+	for _, args := range [][]string{{"link", "switch", "pxj_AAAA"}, {"link", "pxj_AAAA"}} {
+		cmd, pos := find(args)
+		if strings.Contains(showJSONCommand(cmd, pos), "pxj_AAAA") {
+			t.Error("a suggested command would repeat the code")
+		}
 	}
 }
 
