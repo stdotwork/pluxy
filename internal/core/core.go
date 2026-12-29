@@ -644,7 +644,9 @@ func (c *Core) activate(p proposal) (err error) {
 		c.mu.Unlock()
 		return err
 	}
-	c.publish(next, prev, hash, p.why)
+	c.publish(next, prev, hash)
+	c.shareSettings()
+	c.publishConfigChange(next, prev, p.why)
 	if prev != nil && next.routingRevision != 0 && next.routingRevision != prev.routingRevision {
 		c.node.RoutingResult(next.routingRevision, true)
 	}
@@ -1139,7 +1141,7 @@ func (c *Core) discard(next, prev *snapshot) {
 	}
 }
 
-func (c *Core) publish(next, prev *snapshot, hash, why string) {
+func (c *Core) publish(next, prev *snapshot, hash string) {
 	if prev != nil {
 		next.Config.TrackAccountEdits(prev.Config, next.revision)
 	}
@@ -1257,8 +1259,6 @@ func (c *Core) publish(next, prev *snapshot, hash, why string) {
 	c.pokeAccountEvents()
 	c.lender.poke()
 	c.pokeAddresses()
-	c.shareSettings()
-	c.publishConfigChange(next, prev, why)
 }
 
 func (c *Core) logUnservedSteps(s *snapshot) {
