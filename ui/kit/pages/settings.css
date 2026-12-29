@@ -64,6 +64,12 @@
     min-height: 24px;
   }
 
+  .setting-group-head h2,
+  .alert-hook .label,
+  .theme-sections .setting-group-about {
+    overflow-wrap: anywhere;
+  }
+
   .setting-group-head h2 {
     display: flex;
     align-items: center;

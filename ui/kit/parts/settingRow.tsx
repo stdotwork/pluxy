@@ -127,7 +127,7 @@ export function SettingRow(props: {
   children: ComponentChildren;
 }) {
   const p = usePrivacy();
-  const { settingsHost } = useHosted();
+  const { settingsHost, corePage } = useHosted();
   const id = useId();
   const row = useRef<HTMLDivElement>(null);
   const reset = () => {
@@ -202,7 +202,7 @@ export function SettingRow(props: {
             ) : props.saved ? (
               <>
                 <Icon name="check" size={12} />
-                {settingsHost ? (
+                {corePage && settingsHost ? (
                   <span class="setting-saved-on" title={settingsHost}>
                     {t("savedOn", { host: settingsHost })}
                   </span>

@@ -5,7 +5,7 @@ import { act } from "preact/test-utils";
 import { PrivacyContext, privacyMasks } from "../../ui/kit/privacy";
 import type { ThemeState } from "../../ui/kit/theme/state";
 import { ConnectionPage } from "../src/connection";
-import { addressKind, fullAddress, paneOf } from "../src/connectionCopy";
+import { addressKind, displayAddress, fullAddress, paneOf } from "../src/connectionCopy";
 import { FirstLaunch, NotRunning, NotRunningPane } from "../src/firstLaunch";
 import type {
   Background,
@@ -1887,4 +1887,10 @@ test("a home that stopped answering offers to show the device without signing ou
   await m.click("Show this computer");
   expect(changed).toEqual([back]);
   expect(m.commands("sign_out")).toEqual([]);
+});
+
+test("Settings distinguish default ports for the same host, including with names hidden", () => {
+  expect(displayAddress("http://studio.test")?.settingsHost).toBe("studio.test:80");
+  expect(displayAddress("https://studio.test:443", privacyMasks(true))?.settingsHost).toBe("st***st:443");
+  expect(displayAddress("http://[::1]:7589")?.settingsHost).toBe("[::1]:7589");
 });

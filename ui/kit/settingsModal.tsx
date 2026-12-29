@@ -128,7 +128,8 @@ export function SettingsModal(props: {
   const section = route.section;
   const view = route.view;
   const views = section.views;
-  const settingsHost = CORE_PAGES.has(view.page.id) ? props.settingsHost : undefined;
+  const corePage = CORE_PAGES.has(view.page.id);
+  const settingsHost = corePage ? props.settingsHost : undefined;
   const computer = [useComputer()?.label, settingsHost].filter(Boolean).join(" · ");
   const heading =
     views.length > 1 && view.id !== ""
@@ -324,7 +325,9 @@ export function SettingsModal(props: {
             <HeadContext.Provider value={slot.head}>
               <FrameContext.Provider value={framed.slot}>
                 <RefreshContext.Provider value={props.refresh}>
-                  <HostedContext.Provider value={{ query: route.query, settingsHost }}>
+                  <HostedContext.Provider
+                    value={{ query: route.query, settingsHost: props.settingsHost, corePage }}
+                  >
                     {props.children}
                   </HostedContext.Provider>
                 </RefreshContext.Provider>

@@ -4,6 +4,7 @@ import type { Package } from "../api";
 import { LinkButton, PlanPill } from "../base";
 import { dollars, planAbout, TIER_STEPS, type TierStep } from "../base/tiers";
 import { extensionHref, extensionsHash } from "../extensions/links";
+import { useHosted } from "../hosted";
 import { Icon, type IconName } from "../icons";
 import { packageTitle, SettingRow, tryAgainWord, useSavedTick } from "../parts";
 import { useSave } from "../save";
@@ -35,6 +36,8 @@ import { ThemeSample } from "./themePreview";
 import { pageTitle } from "./titles";
 
 const t = strings("themes", {
+  shared:
+    "Panels connected to {host} share the theme, light or dark mode, plan badges, density and layout. Custom CSS stays on this device.",
   lightDark: "Light and dark",
   appearance: "Appearance",
   appearanceAbout: "Light, dark, or whatever your system uses.",
@@ -757,6 +760,7 @@ function useNewest(active: Record<NoticeKind, boolean>): NoticeKind | undefined 
 }
 
 export function ThemesPage() {
+  const { settingsHost } = useHosted();
   const themes = useThemeState();
   const { theme, warnings } = themes.current;
   const r = themes.resolved;
@@ -788,6 +792,7 @@ export function ThemesPage() {
     <>
       <PageHead title={pageTitle("themes")} />
       <SettingsColumn class="theme-sections">
+        {settingsHost && <p class="setting-group-about">{t("shared", { host: settingsHost })}</p>}
         <SettingGroup title={t("lightDark")}>
           <LightDark />
         </SettingGroup>

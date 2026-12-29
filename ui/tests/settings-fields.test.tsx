@@ -5,11 +5,13 @@ import { api } from "../kit/api";
 import type { ConfigDocument } from "../kit/api/config";
 import type { CoreSettings } from "../kit/api/settings";
 import type { Feature, Host, Method, Reply } from "../kit/host";
+import { AlertsPage } from "../kit/pages/alerts";
 import { accessWarning } from "../kit/pages/configAccess.rules";
 import { GeneralPage } from "../kit/pages/general";
 import { LoggingPage } from "../kit/pages/logging";
 import { ModelsPage } from "../kit/pages/models";
 import { NetworkPage } from "../kit/pages/network";
+import { ThemesPage } from "../kit/pages/themes";
 import { UpdatesPage } from "../kit/pages/updates";
 import { PrivacyContext, PrivacyState, privacyMasks } from "../kit/privacy";
 import { overlays, Shell } from "../kit/shell";
@@ -770,6 +772,16 @@ test("the app identifies the pluxy that accepts a settings change, separate from
     address: `http://${address}`,
     answer: ({ path, method }) => {
       if (path === "/devices") return { status: 200, body: { devices: [{ name: "Laptop" }], requests: [] } };
+      if (path === "/status")
+        return {
+          status: 200,
+          body: { extensions: [], starts_with_computer: false, can_start_with_computer: true },
+        };
+      if (path === "/alerts")
+        return {
+          status: 200,
+          body: { revision: 1, connected: false, rules: { low: 0, requests: 0, spend: 0 } },
+        };
       if (path === "/settings" && method === "PATCH")
         return { status: 200, body: { ...SETTINGS, logs: { ...SETTINGS.logs, to_file: true } } };
     },
@@ -791,10 +803,12 @@ test("the app identifies the pluxy that accepts a settings change, separate from
         pages={[
           { id: "home", title: "Home", render: () => <p>Home</p> },
           { id: "logging", title: "History & logs", render: () => <LoggingPage /> },
+          { id: "themes", title: "Appearance", render: () => <ThemesPage /> },
+          { id: "alerts", title: "Alerts", render: () => <AlertsPage /> },
           {
             id: "settings",
             title: "General",
-            render: () => <GeneralPage options={{ startRow: null, appRows: () => null }} />,
+            render: () => <GeneralPage options={{ appRows: () => null }} />,
           },
         ]}
       />,
@@ -806,15 +820,26 @@ test("the app identifies the pluxy that accepts a settings change, separate from
     await flip(inputOf(root, label), true);
     expect(w.patches()).toEqual([{ logs: { to_file: true } }]);
     expect(row(root, label).textContent).toContain("Saved on studio.test:33791");
-    await act(async () => {
-      location.hash = "#/settings/general";
-      fakeWindow().dispatch("hashchange");
-    });
-    await settle();
-    expect(dialog()?.textContent).not.toContain(address);
+    const visit = async (page: string) => {
+      await act(async () => {
+        location.hash = `#/settings/${page}`;
+        fakeWindow().dispatch("hashchange");
+      });
+      await settle();
+      const title = descend(root).find((n) => attr(n, "class") === "sm-head");
+      expect(title?.textContent).not.toContain(address);
+    };
+    await visit("general");
+    expect(dialog()?.textContent).toContain(`This pluxy · ${address}`);
     await flip(inputOf(root, "Hide names"), true);
     expect(row(root, "Hide names").textContent).toContain("Saved");
-    expect(dialog()?.textContent).not.toContain(address);
+    expect(row(root, "Hide names").textContent).not.toContain(address);
+    await visit("alerts");
+    expect(dialog()?.textContent).toContain(`Phone or webhook · ${address}`);
+    expect(dialog()?.textContent).toContain(`When to tell me · ${address}`);
+    await visit("themes");
+    expect(dialog()?.textContent).toContain(address);
+    expect(row(root, "Custom CSS").textContent).not.toContain(address);
   } finally {
     restore();
   }

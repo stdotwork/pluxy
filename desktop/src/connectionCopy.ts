@@ -161,7 +161,8 @@ export function displayAddress(address: string | undefined, privacy?: Privacy) {
     const { protocol, hostname, port } = new URL(address);
     const name = privacy?.id(hostname) ?? hostname;
     const host = port ? `${name}:${port}` : name;
-    return { host, origin: `${protocol}//${host}` };
+    const settingsHost = port ? host : `${name}:${protocol === "https:" ? 443 : 80}`;
+    return { host, settingsHost, origin: `${protocol}//${host}` };
   } catch {
     return undefined;
   }

@@ -18,7 +18,7 @@ import { agentPages, listsTools, setupOffersNeeded } from "./agentPages";
 import { useReportAppearance } from "./appearance";
 import { readExtraTools } from "./clientPage";
 import { ConnectionPage } from "./connection";
-import { hostOf, WHERE } from "./connectionCopy";
+import { displayAddress, WHERE } from "./connectionCopy";
 import { CoreSwitcher } from "./coreSwitcher";
 import { type DeviceCatalog, type DeviceRegistry, device, newest } from "./device";
 import { DevicePage, devicePage } from "./devicePage";
@@ -295,7 +295,9 @@ function App(props: { initial: Connection; privacy: PrivacyState }) {
           privacy={privacy}
           pages={pages}
           status={connectionStatus(shown, masks)}
-          settingsHost={shown.mode === "managed" ? undefined : hostOf(shown.target, masks)}
+          settingsHost={
+            shown.mode === "managed" ? undefined : displayAddress(shown.target, masks)?.settingsHost
+          }
           switcher={(link) => (
             <CoreSwitcher
               connection={shown}
