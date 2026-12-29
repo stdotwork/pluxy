@@ -3,6 +3,7 @@ import { act } from "preact/test-utils";
 import { type Account, api } from "../kit/api";
 import { type CoreEvent, createEventHub } from "../kit/events";
 import type { Host, Method, Reply } from "../kit/host";
+import { usageQuery } from "../kit/pages/accountPanel.helpers";
 import { AccountsPage } from "../kit/pages/accounts";
 import { AuthImport } from "../kit/pages/authImport";
 import { forgetWindows } from "../kit/parts";
@@ -591,7 +592,7 @@ async function followingAccounts(first?: Promise<Reply<unknown>>) {
   return { ...page, emit, paths, disconnect: () => disconnect?.() };
 }
 
-const weekPath = "/usage?since=7d&bucket=1h";
+const weekPath = `/usage?${usageQuery()}&bucket=1h`;
 const fullList = ["/accounts", "/chains", "/packages", "/status", weekPath];
 
 test("a quiet stream leaves the list alone, but silent changes still get a fresh snapshot", async () => {

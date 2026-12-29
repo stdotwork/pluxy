@@ -5,6 +5,7 @@ import { type CoreEvent, createEventHub } from "../kit/events";
 import type { Host, Method, Reply } from "../kit/host";
 import { AccountPage, accountAddress } from "../kit/pages/account";
 import { balanceLabel, isBalanceLimit, limitTitle, resetLabel } from "../kit/pages/account.helpers";
+import { usageQuery } from "../kit/pages/accountPanel.helpers";
 import { forgetWindows } from "../kit/parts";
 import { PrivacyContext, privacyMasks } from "../kit/privacy";
 import { clockText, formatTime } from "../kit/time";
@@ -68,7 +69,7 @@ async function open(
       if (given) return await given;
       if (method === "GET" && path === "/status")
         return turn(more.status) ?? { status: 200, body: { extensions: [{ id: "pluxy/claude" }] } };
-      if (method === "GET" && path === "/usage?since=7d")
+      if (method === "GET" && path === `/usage?${usageQuery()}`)
         return { status: 200, body: { total_requests: 0, success_count: 0, models: [] } };
       if (method === "GET" && path.startsWith("/usage?"))
         return turn(more.usage) ?? { status: 200, body: { total_requests: 0, success_count: 0, models: [] } };
@@ -481,8 +482,8 @@ test("an account's page says Next by every account's requests, like Accounts, no
   });
   const replies: Record<string, unknown> = {
     "/accounts": { accounts: [mine, other] },
-    "/usage?since=7d": week("shared"),
-    "/usage?since=7d&account=acc-1": week("own"),
+    [`/usage?${usageQuery()}`]: week("shared"),
+    [`/usage?${usageQuery()}&account=acc-1`]: week("own"),
     "/route?model=shared": plan("shared", ["acc-1", "acc-2"]),
     "/route?model=own": plan("own", ["acc-2", "acc-1"]),
   };
@@ -825,7 +826,7 @@ test("the page renders the header mark, plan pill, full-width limits with resets
   expect(hero && parts(hero, "state-chip")[0]?.textContent).toBe("Ready");
   expect(parts(page.root, "account-callout")).toHaveLength(0);
   expect(all(page.root, "h2").map((h) => h.textContent)).toEqual(
-    expect.arrayContaining(["How pluxy uses it", "Quota", "This week"]),
+    expect.arrayContaining(["How pluxy uses it", "Quota", "Last 7 days"]),
   );
   expect(meters(page.root)).toEqual([
     ["5-hour limit: 18% left", "18% left", `resets ${formatTime(now + 2 * 3600_000, "clock")}`],
@@ -904,6 +905,10 @@ test("the week card shows one-decimal success rate matching Home and Usage", asy
     ],
   });
   expect(page.text()).toContain("86 requests · 96.5% succeeded");
+  expect(page.text()).not.toContain("Requests by computer");
+  expect(
+    all(page.root, "a").find((link) => attr(link, "href") === "#/usage?account=acc-1")?.textContent,
+  ).toContain("See its usage");
 });
 
 test("when a provider reports no limits, the limits card names the provider and shows no meter", async () => {
@@ -1520,7 +1525,7 @@ test("a Claude subscription without readable quota windows shows why no percenta
 const usageReads = [
   "/accounts",
   "/usage/events?before=0&limit=30&since=7d&account=acc-1",
-  "/usage?since=7d&account=acc-1",
+  `/usage?${usageQuery()}&account=acc-1`,
 ];
 const wholePage = [...usageReads, "/chains", "/packages", "/status"].sort();
 

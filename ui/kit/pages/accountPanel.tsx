@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "preact/hooks";
-import type { Account, QuotaLimit, UsageGroup } from "../api";
+import type { Account, Device, QuotaLimit, UsageGroup } from "../api";
 import { LinkButton, PlanPill } from "../base";
 import { HistoryLine } from "../charts";
 import { Icon } from "../icons";
@@ -21,8 +21,16 @@ import { accountIdentities, usePrivacy } from "../privacy";
 import { strings } from "../strings";
 import { clockText } from "../time";
 import { Button, useKit, useLoad } from "../ui";
-import { AccountComputers, ManagedOnHome } from "./accountComputers";
-import { DAY_MS, historySpan, limitHistory, WEEK_MS, weekBars } from "./accountPanel.helpers";
+import { AccountComputers, ManagedOnHome, useAccountNetwork } from "./accountComputers";
+import { AccountComputerUsage } from "./accountComputerUsage";
+import {
+  accountWeekStart,
+  DAY_MS,
+  historySpan,
+  limitHistory,
+  usageQuery,
+  weekBars,
+} from "./accountPanel.helpers";
 import { Callout, kindIcon, kindLine, LimitList } from "./accountParts";
 import type { Line } from "./accounts.helpers";
 import type { TestState } from "./accountTest";
@@ -128,12 +136,13 @@ const ranked = (groups: readonly UsageGroup[]) =>
     .sort((a, b) => b.total_requests - a.total_requests)
     .slice(0, TOOLS_SHOWN);
 
-function Used(props: { account: Account; requests?: number; now: number }) {
+function Used(props: { account: Account; requests?: number; now: number; devices?: Device[] }) {
   const { api } = useKit();
   const p = usePrivacy();
   const { account: a, now } = props;
-  const usage = useLoad("usage", () => api.usage(`since=7d&bucket=1h&account=${encodeURIComponent(a.id)}`));
-  useAgain(usage.reload, String(props.requests));
+  const start = accountWeekStart(new Date(now));
+  const usage = useLoad("usage", () => api.usage(usageQuery({ hourly: true, account: a.id })));
+  useAgain(usage.reload, `${start.getTime()}/${props.requests}`);
   const ids = accountIdentities(a);
   const u = usage.data;
   const cost = u?.cost_usd;
@@ -165,10 +174,11 @@ function Used(props: { account: Account; requests?: number; now: number }) {
           <div class="dpane-hours" role="img" aria-label={t("bars", { most: top })}>
             <Hours hourly={bars} top={top} />
             <span class="dpane-axis" aria-hidden="true">
-              <span>{clockText(now - WEEK_MS, now)}</span>
+              <span>{clockText(start, now)}</span>
               <span>{t("now")}</span>
             </span>
           </div>
+          <AccountComputerUsage account={a.id} usage={u} devices={props.devices} />
           <ul class="dpane-list" aria-label={t("tools")}>
             {ranked(byTool(u.keys)).map((k) => {
               const label = k.label?.trim();
@@ -290,6 +300,7 @@ export function AccountPanel(props: {
   const cached = windowsGeneration(a.id);
   const read = useLoad("quotaHistory", () => api.quotaHistory(a.id, "7d"));
   useAgain(read.reload, String(Math.floor((w?.at ?? 0) / REREAD_MS)));
+  const network = useAccountNetwork(a);
   const broken = s.kind === "unreadable";
   return (
     <Panel
@@ -311,7 +322,7 @@ export function AccountPanel(props: {
             <span>{kindLine(a)}</span>
           </p>
           {!p.on && !!a.tags?.length && <p class="dpane-state">{a.tags.join(" · ")}</p>}
-          {a.source === "home" && <ManagedOnHome compact />}
+          {a.source === "home" && <ManagedOnHome data={network.link} compact />}
         </>
       }
     >
@@ -325,7 +336,7 @@ export function AccountPanel(props: {
         <PanelActions account={a} name={line.name} actions={props.actions} />
         <RowTest state={props.test} mask={(text) => p.text(text, ids)} />
       </div>
-      {a.source !== "home" && <AccountComputers account={a} compact />}
+      {a.source !== "home" && <AccountComputers account={a} read={network} compact />}
       {!broken && (
         <>
           {w && (
@@ -362,7 +373,7 @@ export function AccountPanel(props: {
               />
             </Section>
           )}
-          <Used account={a} requests={props.requests} now={now} />
+          <Used devices={network.sharing?.devices} account={a} requests={props.requests} now={now} />
           {!a.disabled && <Models account={a} />}
           {!a.quota_only && (canRule(a) || ruleOf(a).kind !== "every") && (
             <Section title={whoTitle()}>

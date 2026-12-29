@@ -376,7 +376,7 @@ test("Refresh this page shows the page again, and is offered only on a page that
   page,
 }) => {
   let reads = 0;
-  await page.route(/\/v0\/management\/usage\?since=7d/, (route) => {
+  await page.route(/\/v0\/management\/usage\?since=[^&]+&bucket=1h$/, (route) => {
     reads++;
     return route.continue();
   });

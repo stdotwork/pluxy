@@ -469,8 +469,6 @@ export const DAYS = 7;
 
 export const weekStart = (_now?: Date) => `${DAYS}d`;
 
-export const usageQuery = (_now?: Date) => `since=${weekStart()}&bucket=1h`;
-
 export function toolToConnect(clients: SetupClient[]): { name?: string } | undefined {
   const known = clients.filter((c) => c.state !== "unchecked");
   if (known.some((c) => c.state === "configured")) return undefined;

@@ -16,6 +16,7 @@ import type { SetupClient } from "../kit/api/setup";
 import type { UsageEvent } from "../kit/api/usageEvents";
 import { type CoreEvent, createEventHub } from "../kit/events";
 import type { Host, Method, Reply } from "../kit/host";
+import { usageQuery } from "../kit/pages/accountPanel.helpers";
 import { AccountsPage } from "../kit/pages/accounts";
 import {
   COUNTS_AFTER_MS,
@@ -33,7 +34,6 @@ import {
   providersOf,
   READ_MS,
   toolToConnect,
-  usageQuery,
   verdictOf,
 } from "../kit/pages/home.helpers";
 import type { Windows } from "../kit/parts/hooks";
@@ -384,9 +384,11 @@ describe("the last seven days", () => {
     else process.env.TZ = zone;
   });
 
-  test("the query asks for a rolling 7 days in hourly steps", () => {
-    const query = new URLSearchParams(usageQuery(new Date("2026-11-25T03:30:00Z")));
-    expect(query.get("since")).toBe("7d");
+  test("Accounts starts seven local dates at midnight, even across daylight saving", () => {
+    const query = new URLSearchParams(
+      usageQuery({ now: new Date("2026-10-07T00:30:00+11:00"), hourly: true }),
+    );
+    expect(query.get("since")).toBe("2026-09-30T14:00:00Z");
     expect(query.get("bucket")).toBe("1h");
   });
 });

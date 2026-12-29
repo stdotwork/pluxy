@@ -4,7 +4,7 @@ import { heldAt, historyPath } from "../kit/charts";
 import { limitHistory, weekBars } from "../kit/pages/accountPanel.helpers";
 
 const HOUR = 3_600_000;
-const now = Date.parse("2026-05-08T12:00:00Z");
+const now = new Date(2026, 4, 8, 11, 30).getTime();
 const ago = (hours: number) => new Date(now - hours * HOUR).toISOString();
 const reading = (hours: number, used: number, id = "five"): QuotaReply => ({
   fetched_at: ago(hours),
@@ -50,14 +50,14 @@ test("a reset is drawn as a jump when it was read, not as a slow climb", () => {
 test("the week's requests fall into even bars, the newest last", () => {
   const bars = weekBars(
     [
-      { start: ago(168), requests: 2, failure_count: 0, total_tokens: 0 },
+      { start: ago(155.5), requests: 2, failure_count: 0, total_tokens: 0 },
       { start: ago(1), requests: 3, failure_count: 0, total_tokens: 0 },
       { start: ago(0), requests: 1, failure_count: 0, total_tokens: 0 },
     ],
     now,
   );
-  expect(bars).toHaveLength(28);
+  expect(bars).toHaveLength(26);
   expect(bars[0]).toBe(2);
-  expect(bars[27]).toBe(4);
+  expect(bars[25]).toBe(4);
   expect(bars.reduce((a, b) => a + b, 0)).toBe(6);
 });

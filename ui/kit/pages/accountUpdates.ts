@@ -3,6 +3,7 @@ import type { Account, Chain, Package, Status } from "../api";
 import type { UsageSummary } from "../api/usage";
 import type { UsageEventsReply } from "../api/usageEvents";
 import { useCoreEvents, useKit } from "../ui";
+import { usageQuery } from "./accountPanel.helpers";
 import { ACCOUNTS_POLL_MS } from "./accounts";
 import { useRound } from "./round";
 
@@ -28,7 +29,7 @@ export function useAccountRound(id: string) {
     {
       accounts: api.accounts,
       status: api.status,
-      week: () => api.usage(`since=7d&account=${encodeURIComponent(id)}`),
+      week: () => api.usage(usageQuery({ account: id })),
       latest: () => api.usageEventsBefore(filter, 0, LATEST_READ),
       chains: api.chains,
       packages: api.packages,
