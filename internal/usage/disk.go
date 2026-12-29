@@ -401,9 +401,9 @@ func daySequenceBound(path string, tail []byte, mark uint64, marked time.Time) (
 	return seq, err
 }
 
-func readDayFile(path string, fn func(Event)) error { return readDayFileLines(path, nil, fn) }
+func readDayFile(path string, fn func(Event)) error { return readDayFileLines(path, 0, nil, fn) }
 
-func readDayFileLines(path string, keep func([]byte) bool, fn func(Event)) error {
+func readDayFileLines(path string, after uint64, keep func([]byte) bool, fn func(Event)) error {
 	info, err := os.Lstat(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
@@ -423,6 +423,9 @@ func readDayFileLines(path string, keep func([]byte) bool, fn func(Event)) error
 	}
 	defer f.Close()
 
+	if after != 0 {
+		return readDayTail(f, after, fn)
+	}
 	return readDayRecords(f, keep, fn)
 }
 

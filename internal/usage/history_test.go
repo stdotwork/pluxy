@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -261,4 +262,48 @@ func TestAheadAtMidnight(t *testing.T) {
 	if len(p.Events) != 1 || p.Next != 3 {
 		t.Fatalf("newest request seqs %v", seqs(p))
 	}
+}
+
+func TestNewestPageAcrossDelayedReports(t *testing.T) {
+	now := time.Date(2026, 12, 29, 12, 0, 0, 0, time.UTC)
+	old := now.AddDate(0, 0, -7)
+	dir := t.TempDir()
+	path := filepath.Join(dir, old.Format(dayLayout)+daySuffix)
+	appendEvents(t, filepath.Join(dir, now.Format(dayLayout)+daySuffix),
+		Event{Seq: 2, Timestamp: now}, Event{Seq: 3, Timestamp: now}, Event{Seq: 4, Timestamp: now}, Event{Seq: 6, Timestamp: now})
+	late := []Event{{Seq: 1, Timestamp: old}, {Seq: 5, Timestamp: old, Device: "laptop"}, {Seq: 7, Timestamp: old, Device: "laptop"}}
+	for range 600 {
+		late = append(late, Event{Timestamp: old, Model: "imported"})
+	}
+	appendEvents(t, path, late...)
+	s, err := openStore(Options{Dir: dir}, func() time.Time { return now }, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	check := func(want ...uint64) {
+		t.Helper()
+		p := s.EventsBefore(Filter{}, 0, 3)
+		if !slices.Equal(seqs(p), want) || !p.More || p.Next != want[2] {
+			t.Fatalf("page %v next=%d more=%t, want %v", seqs(p), p.Next, p.More, want)
+		}
+	}
+	check(7, 6, 5)
+	if _, err := os.Stat(filepath.Join(dir, summarySubdir, old.Format(dayLayout)+summarySuffix)); !os.IsNotExist(err) {
+		t.Errorf("reading the newest three requests built a summary of a week-old day: %v", err)
+	}
+	if err := os.Rename(path, path+".away"); err != nil {
+		t.Fatal(err)
+	}
+	check(6, 4, 3)
+	if err := os.Rename(path+".away", path); err != nil {
+		t.Fatal(err)
+	}
+	check(7, 6, 5)
+	appendEvents(t, path, Event{Timestamp: old, Model: strings.Repeat("x", 70<<10)})
+	check(7, 6, 5)
+	for range 4 {
+		s.Add(Event{Timestamp: now, Model: "new"})
+	}
+	check(11, 10, 9)
 }
