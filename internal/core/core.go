@@ -898,7 +898,8 @@ func (c *Core) prepare(rev uint64, hash string, b []byte, prev *snapshot, pkgs p
 			}
 		}
 		c.creds = cred.NewManager(store, providers{c}, cred.Options{Renewals: c.home, Reserved: c.reserved, PublicID: c.state.PublicID, Taken: c.takenByConfig,
-			OnReauth: func(id string) { c.state.Unban(id); c.checks.forget(id) }, OnRemove: func(id string) {
+			LinkChanged: router.LinkChanged,
+			OnReauth:    func(id string) { c.state.Unban(id); c.checks.forget(id) }, OnRemove: func(id string) {
 				c.state.Unban(id)
 				c.state.ForgetQuota(id)
 				c.quotas.Forget(id)

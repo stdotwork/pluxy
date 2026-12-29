@@ -27,6 +27,10 @@ func TestBorrowedAttemptsStayOnTheOriginalLink(t *testing.T) {
 		{"relink", "home-a", "second", 3, 503, 1, 1},
 		{"switch while reserving", "home-b", "second", 3, 503, 2, 2},
 		{"already streaming", "home-b", "second", 3, 200, 1, 0},
+		{"refused after renewal", "home-a", "first", 1, 200, 2, 1},
+		{"refused after switch", "home-b", "second", 3, 503, 1, 1},
+		{"server error after switch", "home-b", "second", 3, 500, 1, 1},
+		{"stream error after switch", "home-b", "second", 3, 200, 1, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
@@ -36,7 +40,7 @@ func TestBorrowedAttemptsStayOnTheOriginalLink(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				m := cred.NewManager(s, signInProvider{}, cred.Options{})
+				m := cred.NewManager(s, signInProvider{}, cred.Options{LinkChanged: RequestLinkChanged(c)})
 				t.Cleanup(m.Close)
 				var calls []string
 				hold := newHold()
@@ -45,13 +49,26 @@ func TestBorrowedAttemptsStayOnTheOriginalLink(t *testing.T) {
 					if len(calls) > 1 {
 						return &events{evs: hello(req)}
 					}
+					switch tc.name {
+					case "refused after renewal", "refused after switch":
+						refusal := &llm.Error{Code: llm.CodeAuth, Status: 401, Scope: llm.ScopeCredential, Retryable: true}
+						return &held{ctx: ctx, h: hold, post: []llm.Event{{Type: llm.EventError, Error: refusal}}}
+					case "server error after switch", "stream error after switch":
+						failure := &llm.Error{Code: llm.CodeUpstream, Status: 500, Scope: llm.ScopeEndpoint, Message: "upstream returned 500 Internal Server Error"}
+						reply := &held{ctx: ctx, h: hold, post: []llm.Event{{Type: llm.EventError, Error: failure}}}
+						if req.Stream {
+							reply.pre = replyStart
+						}
+						return reply
+					}
 					if req.Stream {
 						return &held{ctx: ctx, h: hold, pre: replyStart, post: replyEnd}
 					}
 					limit := &llm.Error{Code: llm.CodeRateLimit, Status: 429, Retryable: true, Scope: llm.ScopeCredential, RetryAfterMS: 1000}
 					return &singleEventStream{ev: llm.Event{Type: llm.EventError, Error: limit}}
 				}
-				router, err := route.New(route.Config{MaxWaitMS: 3000}, nil, send, nil)
+				pauseAfter := 1
+				router, err := route.New(route.Config{MaxWaitMS: 3000, PauseProviderAfter: &pauseAfter}, nil, send, nil)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -70,6 +87,10 @@ func TestBorrowedAttemptsStayOnTheOriginalLink(t *testing.T) {
 					accounts := m.Accounts()
 					for i := range accounts {
 						accounts[i].Lent = true
+						rec, _ := m.Record(accounts[i].ID)
+						if waiting, _ := m.WaitingForHome(rec, time.Now()); waiting {
+							accounts[i].Held = route.HealthWaitingForHome
+						}
 					}
 					if err := router.SetAccounts(accounts, nil); err != nil {
 						t.Fatal(err)
@@ -101,19 +122,19 @@ func TestBorrowedAttemptsStayOnTheOriginalLink(t *testing.T) {
 				}
 				done := make(chan *httptest.ResponseRecorder, 1)
 				body := heldChatBody
-				if tc.name == "already streaming" {
+				if tc.name == "already streaming" || tc.name == "stream error after switch" {
 					body = heldChatStreamBody
 				}
 				go func() { done <- ask(body) }()
 				switch tc.name {
-				case "already streaming", "switch while reserving":
+				case "reconnect", "switch", "relink":
+					synctest.Wait()
+				default:
 					select {
 					case <-hold.entered:
 					case <-done:
 						t.Fatal("request ended early")
 					}
-				default:
-					synctest.Wait()
 				}
 				if !slices.Equal(calls, []string{"initial"}) || c.q.Len() != 1 {
 					t.Fatalf("before changing link, calls=%v active=%d", calls, c.q.Len())
@@ -122,7 +143,7 @@ func TestBorrowedAttemptsStayOnTheOriginalLink(t *testing.T) {
 				close(hold.release)
 				response := <-done
 				status := response.Code
-				if body == heldChatStreamBody && (!strings.Contains(response.Body.String(), " last") || !strings.Contains(response.Body.String(), "[DONE]")) {
+				if tc.name == "already streaming" && (!strings.Contains(response.Body.String(), " last") || !strings.Contains(response.Body.String(), "[DONE]")) {
 					t.Errorf("stream cut short: %s", response.Body)
 				}
 				e := onlyEvent(t, c.usage)
@@ -130,15 +151,16 @@ func TestBorrowedAttemptsStayOnTheOriginalLink(t *testing.T) {
 				if tc.generation == 1 {
 					want = append(want, "updated")
 				}
-				if status != tc.status || e.LinkGeneration != 1 || e.Failed != (status != 200) || !slices.Equal(calls, want) {
+				wantFailed := tc.status != 200 || tc.name == "stream error after switch"
+				if status != tc.status || e.LinkGeneration != 1 || e.Failed != wantFailed || !slices.Equal(calls, want) {
 					t.Errorf("status %d, usage origin %d, failed %v, sign-ins %v, want status %d on link 1 with %v", status, e.LinkGeneration, e.Failed, calls, tc.status, want)
 				}
 				if reserved != tc.reserved || released != tc.released {
 					t.Errorf("reserved %d released %d, want %d and %d", reserved, released, tc.reserved, tc.released)
 				}
 				callsBefore := len(calls)
-				if ask(heldChatBody).Code != 200 || !slices.Equal(calls[callsBefore:], []string{"updated"}) || c.lastEvent(t).LinkGeneration != tc.generation {
-					t.Error("fresh request did not use the current link")
+				if fresh := ask(heldChatBody); fresh.Code != 200 || !slices.Equal(calls[callsBefore:], []string{"updated"}) || c.lastEvent(t).LinkGeneration != tc.generation {
+					t.Errorf("fresh request got %d %s, want the current link to serve it", fresh.Code, fresh.Body)
 				}
 			})
 		})

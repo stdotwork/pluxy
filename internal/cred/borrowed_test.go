@@ -275,3 +275,35 @@ func TestARequestStopsWaitingOnceTheHomeCannotAnswer(t *testing.T) {
 		t.Fatalf("waited %s for a home known to be away", took)
 	}
 }
+
+func TestALateRefusalDoesNotHoldTheNextHomesAccount(t *testing.T) {
+	changed := false
+	m, _ := linkedManager(t, "home-1", &fakeProvider{}, Options{LinkChanged: func(context.Context) bool { return changed }})
+	now := fixedClock(m)
+	old, err := m.PutLeased("home-1", lease("work", "first", now.Add(time.Hour)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	changed = true
+	if err := m.SetLeaseLink("home-2", "next"); err != nil {
+		t.Fatal(err)
+	}
+	current, err := m.PutLeased("home-2", lease("work", "second", now.Add(time.Hour)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if current.Version != old.Version {
+		t.Fatal("expected overlapping lease versions")
+	}
+	asked := 0
+	m.OnLeaseRefused(func(string) bool { asked++; return false })
+	m.Rejected(t.Context(), old.ID, old.Version)
+	if waiting, _ := m.WaitingForHome(current, now); waiting || asked != 0 {
+		t.Error("the new home was asked to replace a lease refused on the previous link")
+	}
+	changed = false
+	m.Rejected(t.Context(), current.ID, current.Version)
+	if waiting, _ := m.WaitingForHome(current, now); !waiting || asked != 1 {
+		t.Error("the new home was not asked to replace its own refused lease")
+	}
+}

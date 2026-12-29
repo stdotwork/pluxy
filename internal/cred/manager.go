@@ -98,6 +98,7 @@ type Manager struct {
 	leaseHome          string
 	leaseLink          string
 	shareWake          chan struct{}
+	linkChanged        func(context.Context) bool
 	askHome            func(id string) bool
 	nudgeHome          func()
 	homeMayAnswer      func() bool
@@ -143,12 +144,14 @@ type Options struct {
 	Taken    func(id string) bool
 	OnReauth func(id string)
 	OnRemove func(id string)
+
+	LinkChanged func(context.Context) bool
 }
 
 func NewManager(store *Store, provs Providers, opts Options) *Manager {
 	ctx, cancel := context.WithCancel(context.Background())
 	m := &Manager{guard: opts.Renewals, store: store, provs: provs, reserved: opts.Reserved, publicID: opts.PublicID, taken: opts.Taken,
-		onReauth: opts.OnReauth, onRemove: opts.OnRemove, now: time.Now, random: rand.Reader, ctx: ctx, cancel: cancel,
+		linkChanged: opts.LinkChanged, onReauth: opts.OnReauth, onRemove: opts.OnRemove, now: time.Now, random: rand.Reader, ctx: ctx, cancel: cancel,
 		flights: map[string]*flight{}, renewals: map[string]*renewal{}, saving: map[string]bool{}, logins: map[string]*login{},
 		refused: map[string]refusal{}, leaseCh: make(chan struct{}), lapsing: map[string]chan struct{}{}, spent: map[string]spentToken{}, handed: map[string]handover{}, held: map[string]heldSignIn{}}
 	if m.reserved == nil {

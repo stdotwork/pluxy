@@ -567,7 +567,7 @@ func (c *call) Next() llm.Event {
 		c.virtualEnded(ev.Error)
 		if ev.Type == llm.EventFinish {
 			c.r.state.success(c.at.a, c.at.model, c.seq, c.r.now())
-		} else {
+		} else if c.checkBorrowedLink(c.at.a) == nil {
 			c.upstreamOutcome(c.at.a, c.seq, ev.Error)
 			if !c.at.a.Lent || !credentialRefused(ev.Error) {
 				c.r.failure(c.at.a, c.at.model, c.seq, ev.Error, c.r.cfg.TransientErrorCooldown())
@@ -1103,6 +1103,12 @@ func (c *call) try(t target, seq uint64, spendID string, cancelSpend func(), why
 		result := failed
 		if ev.Error.ProviderCode == llm.ProviderConnectionLost && c.unpaid(t) {
 			result, ev.Error = lostUnpaid, unpaidLoss(ev.Error)
+		}
+		if e := c.checkBorrowedLink(a); e != nil {
+			if credentialRefused(ev.Error) {
+				ev = errorEvent(e)
+			}
+			return outcome{result, ev}
 		}
 		transient := r.cfg.TransientErrorCooldown()
 		if neverConnected(ev.Error) && r.now().Sub(began) <= quickDialFailure {
