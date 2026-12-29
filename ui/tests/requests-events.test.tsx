@@ -174,12 +174,12 @@ test("a setting changed during the first read shows once the stream opens, whate
       a.attributes.some((x) => x.name === "href" && x.value === traceLogAddress("trace-7")),
     );
   expect(page.root.textContent).toContain("trace-7");
-  expect(links()).toHaveLength(0);
+  expect(links().map((a) => a.textContent)).toEqual(["Check for a log"]);
   settings = logging(true);
   await page.hear("ready");
   old.resolve(logging(false));
   await settle();
-  expect(links()).toHaveLength(1);
+  expect(links().map((a) => a.textContent)).toEqual(["Check for a log", "trace-7"]);
 });
 
 async function advance(ms: number) {
