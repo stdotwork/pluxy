@@ -211,11 +211,19 @@ When the home cannot make a lease for a while (the extension cannot start, the p
 reached), it tells devices to keep what they have through `keep`. An account whose provider is
 turned off or removed on the home is taken off its devices.
 
-The device checks each lease (ID, extension, labels, identity, no refresh token) and keeps those
-that pass, marked with the home's core id. It never renews a lent account and never sends its token
-in the last 2 minutes before expiry. A lent account whose ID is one of the device's own is ignored,
-unless the device moved that account to the home. When the link ends, the device removes every lent
-account; a request already running on one finishes.
+The device checks each lease (ID, extension, labels, identity, no refresh token). It never renews
+a lent account and never sends its token in the last 2 minutes before expiry. A lent account whose
+ID is one of the device's own is ignored, unless the device moved that account to the home.
+
+Each new link gets a local `lease_link` ID in `state/home-link.json`. The device saves it with
+the home's core ID on each borrowed account. Both IDs must match at startup. Older links and
+their accounts have no `lease_link` and still match each other. Reconnecting keeps the ID.
+Linking again creates a new one, even if the device returns to the same home.
+
+When a link ends, the device stops offering its borrowed accounts. Requests already running
+can finish. If the device cannot remove an account file, it retries cleanup on lease updates
+and at shutdown. Before retrying it checks that the file still belongs to the same registration
+and link. This keeps a later sign-in under the same account ID intact.
 
 If a device has turned off an account that the home stops lending, it drops the account and keeps
 the pause until its deadline or the end of the link. The device matches the returning account by
