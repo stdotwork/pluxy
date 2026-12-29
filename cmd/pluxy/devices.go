@@ -674,6 +674,9 @@ func runDeviceShow(x *invocation) error {
 		return nil
 	}
 	x.printf("last report: %s\n", reportTime(d))
+	if _, detail := reportedRouting(d); detail != "" {
+		x.printf("%s\n", detail)
+	}
 	for _, tool := range s.Tools {
 		x.printf("%s: %s\n", x.cell(tool.Name), x.cell(tool.State))
 	}

@@ -125,7 +125,7 @@ func (o *overview) accountModelLines(id string, r management.AccountModelsReply,
 func reportTime(d management.Device) string {
 	when := reportTiming(d)
 	if d.Status == nil || d.Status.ReportedAt.IsZero() {
-		return when
+		return cmp.Or(when, "time unknown")
 	}
 	at := d.Status.ReportedAt.Local().Format(time.DateTime)
 	if when != "" {
@@ -149,6 +149,13 @@ func (o *overview) deviceDetail(d management.Device, width int) []line {
 		out = append(append(out, toned(quiet, "It has not said which accounts it runs since this pluxy started.").wrap(width)...), nil)
 	} else {
 		out = append(out, toned(strong, "Last report  ").say(plainTone, reportTime(d)).wrap(width)...)
+		if summary, detail := reportedRouting(d); detail != "" {
+			t := quiet
+			if summary != "" {
+				t = warn
+			}
+			out = append(out, toned(t, detail).wrap(width)...)
+		}
 		var rows [][]line
 		accounts := slices.Clone(s.Accounts)
 		slices.SortStableFunc(accounts, func(a, b management.DeviceAccount) int {

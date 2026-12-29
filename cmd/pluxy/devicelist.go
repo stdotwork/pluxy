@@ -12,12 +12,38 @@ func reportTiming(d management.Device) string {
 		return "no report"
 	case !d.Online:
 		return "before disconnect"
+	case d.Status.Current != nil:
+		if !*d.Status.Current {
+			return "before reconnect"
+		}
+		return ""
 	case d.Since == nil || d.Since.IsZero() || d.Status.ReportedAt.IsZero():
 		return "timing unknown"
 	case d.Status.ReportedAt.Before(*d.Since):
 		return "before reconnect"
 	}
 	return ""
+}
+
+func reportedRouting(d management.Device) (summary, detail string) {
+	if reportTiming(d) != "" {
+		return "", ""
+	}
+	switch d.Status.RoutingState {
+	case management.RoutingFailed:
+		summary, detail = "routing failed", "Home routing failed to apply."
+	case management.RoutingRejected:
+		summary, detail = "routing rejected", "The computer rejected home routing."
+	case management.RoutingIncompatible:
+		summary, detail = "routing mismatch", "Home routing used an unsupported format. Compare pluxy versions."
+	case management.RoutingApplied:
+		return "", "Home routing reported as applied."
+	case management.RoutingApplying:
+		return "", "The computer was applying home routing."
+	default:
+		return "", ""
+	}
+	return summary, detail + " Run pluxy link status on that computer."
 }
 
 func packageProblem(p management.DevicePackage) bool {
@@ -27,6 +53,9 @@ func packageProblem(p management.DevicePackage) bool {
 func deviceReport(d management.Device) line {
 	if when := reportTiming(d); when != "" {
 		return toned(quiet, when)
+	}
+	if summary, _ := reportedRouting(d); summary != "" {
+		return toned(warn, summary)
 	}
 	s := d.Status
 	issues := 0

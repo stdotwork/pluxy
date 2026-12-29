@@ -103,8 +103,11 @@ fresh limits.
 
 On your home, compare **Last report** with **Home access** in `pluxy device list`.
 **Home access** shows which accounts you chose to share. **Last report** counts all accounts
-the computer reported, including its own, or shows how many problems it reported.
-Run `pluxy device show <name>` to check the accounts, extensions and tools.
+the computer reported, including its own. If it reported a problem, you’ll see a routing
+warning or a count of account, extension and tool problems.
+Run `pluxy device show <name>` to see the details. For a routing warning, run
+`pluxy link status` on that computer. A report that routing was applied can predate
+your latest changes.
 If the report says **before disconnect** or **before reconnect**, wait for a fresh report.
 
 In the panel, open **Devices** and choose **List**. **Needs attention** shows current problems
