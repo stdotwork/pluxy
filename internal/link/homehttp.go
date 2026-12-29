@@ -193,6 +193,8 @@ type homeConn struct {
 	wake    chan struct{}
 	again   chan struct{}
 
+	reported bool
+	relinked bool
 	update   *management.DeviceUpdate
 	installs bool
 	limits   bool

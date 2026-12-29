@@ -132,6 +132,7 @@ func TestRoutingSyncBelongsToOneLinkAcrossReconnects(t *testing.T) {
 	t.Parallel()
 	p := newPair(t)
 	n := p.node
+	fastStatus(n)
 	var received atomic.Uint64
 	n.OnSettings(func(s HomeSettings, rev RoutingRevision) bool {
 		received.Store(uint64(rev))
@@ -144,6 +145,10 @@ func TestRoutingSyncBelongsToOneLinkAcrossReconnects(t *testing.T) {
 		if got == nil || got.State != state || !reflect.DeepEqual(got.LastAppliedAt, at) {
 			t.Fatalf("routing_sync = %+v, want %s at %v", got, state, at)
 		}
+		eventually(t, "the home sees routing "+state, func() bool {
+			s := list(t, p.home).Devices[0].Status
+			return s != nil && s.Current != nil && *s.Current && s.RoutingState == state
+		})
 	}
 	check("unknown", nil)
 	n.mu.Lock()
@@ -200,4 +205,9 @@ func TestRoutingSyncBelongsToOneLinkAcrossReconnects(t *testing.T) {
 	if got := n.Status().RoutingSync; got.State != "applied" || got.LastAppliedAt == nil || !got.LastAppliedAt.After(*at) {
 		t.Fatalf("same home relink: %+v", got)
 	}
+	check("applied", n.Status().RoutingSync.LastAppliedAt)
+	n.Stop()
+	n = p.newNode(t)
+	eventually(t, "the device reconnects with cached settings", func() bool { return online(n) && p.home.AnyOnline() })
+	check("unknown", nil)
 }

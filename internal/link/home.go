@@ -430,7 +430,8 @@ func (h *Home) requestView(r *request) management.LinkRequest {
 func (h *Home) view(d storedDevice) management.Device {
 	v := management.Device{Group: d.Group, ClientKeyIDs: d.ClientKeyIDs, ID: d.ID, Name: d.Name, OS: d.OS, Version: d.Version, Match: d.Match, Code: d.Code, LinkedAt: d.LinkedAt,
 		LastSeen: d.LastSeen, Address: d.Address, LimitedTo: d.LimitedTo, AccessRevision: d.accessRevision()}
-	if c := h.conns[d.ID]; c != nil {
+	c := h.conns[d.ID]
+	if c != nil {
 		if c.update != nil {
 			u := *c.update
 			v.Update = &u
@@ -443,6 +444,11 @@ func (h *Home) view(d storedDevice) management.Device {
 		v.Providers = slices.Clone(p)
 	}
 	if s, ok := h.statuses[d.ID]; ok {
+		current := c != nil && c.reported
+		s.Current = &current
+		if !current {
+			s.RoutingState = ""
+		}
 		s.Tools = slices.Clone(s.Tools)
 		s.Accounts, s.Packages = slices.Clone(s.Accounts), slices.Clone(s.Packages)
 		v.Status = &s
@@ -606,6 +612,7 @@ func (h *Home) approve(id string, choose func(*storedDevice) error) (management.
 	}
 	delete(h.statuses, d.ID)
 	if c := h.conns[d.ID]; c != nil {
+		c.relinked = true
 		go c.end("linked again")
 	}
 	h.settle(r, answer{State: answerApproved, Token: token, CoreID: h.self.CoreID, Name: h.self.Name})

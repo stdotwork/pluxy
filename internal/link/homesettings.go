@@ -179,9 +179,13 @@ func (n *Node) RoutingResult(rev RoutingRevision, applied bool) {
 }
 
 func (n *Node) finishRoutingChange(was routingSync) {
-	changed := was.stateNow() != n.routing.stateNow() || was.last != n.routing.last
+	stateChanged := was.stateNow() != n.routing.stateNow()
+	changed := stateChanged || was.last != n.routing.last
 	f := n.onChange
 	n.mu.Unlock()
+	if stateChanged {
+		n.pokeStatus()
+	}
 	if changed && f != nil {
 		f()
 	}

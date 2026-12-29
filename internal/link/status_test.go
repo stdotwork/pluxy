@@ -73,10 +73,13 @@ func TestTheDeviceStatusFitsOneMessage(t *testing.T) {
 		long := strings.Repeat("é", 500)
 		accounts = append(accounts, management.DeviceAccount{ID: fmt.Sprintf("acct-%04d", 999-i), Name: long, Label: long, Extension: long, Source: "login", State: "ok", Reason: long})
 	}
-	m := boundStatus(accounts, []management.DevicePackage{{ID: "pluxy/codex", State: "running"}}, nil)
+	m := boundStatus(accounts, []management.DevicePackage{{ID: "pluxy/codex", State: "running"}}, nil, "incompatible")
 	b, err := json.Marshal(m)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if m.RoutingState != "incompatible" {
+		t.Errorf("large report lost its routing state: %q", m.RoutingState)
 	}
 	if len(b) > maxStatusBytes {
 		t.Errorf("the status is %d bytes, want at most %d", len(b), maxStatusBytes)
@@ -109,5 +112,67 @@ func TestTheHomeBoundsTheStatusADeviceSends(t *testing.T) {
 	p.home.mu.Unlock()
 	if kept {
 		t.Error("the home keeps a status for a device it does not know")
+	}
+}
+
+func TestTheHomeDistinguishesReportsOnASameSecondReconnect(t *testing.T) {
+	t.Parallel()
+	p := newPair(t)
+	now := time.Now()
+	p.home.now = func() time.Time { return now }
+	ctx := t.Context()
+	token := approvedToken(t, p)
+	connect := func() *homeConn {
+		t.Helper()
+		readHelloAck(t, ctx, connectWith(t, ctx, p, token))
+		return p.home.connOf(nodeID)
+	}
+	report := func(c *homeConn, fields string) {
+		t.Helper()
+		body := `{"type":"status","accounts":[{"id":"a","state":"ok"}]` + fields + `}`
+		if err := p.home.fromDevice(c, nodeID)[msgStatus](ctx, json.RawMessage(body)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check := func(current bool, state string) {
+		t.Helper()
+		d := list(t, p.home).Devices[0]
+		s := d.Status
+		if s == nil || s.Current == nil || *s.Current != current || s.RoutingState != state || len(s.Accounts) != 1 {
+			t.Fatalf("status %+v, want current=%t and routing %q with accounts retained", s, current, state)
+		}
+		if d.Online && !s.ReportedAt.Equal(*d.Since) {
+			t.Fatal("the connection start and report must have the same timestamp")
+		}
+	}
+	old := connect()
+	report(old, `,"routing_state":"failed"`)
+	check(true, "failed")
+	c := connect()
+	check(false, "")
+	report(old, `,"routing_state":"applied"`)
+	check(false, "")
+	report(c, "")
+	check(true, "")
+	report(c, `,"routing_state":"applied"`)
+	check(true, "applied")
+	report(c, `,"routing_state":"failed: private detail"`)
+	check(true, "")
+	report(c, `,"routing_state":"rejected"`)
+	p.home.disconnected(nodeID, c)
+	check(false, "")
+	c = connect()
+	report(c, `,"routing_state":"applied"`)
+	check(true, "applied")
+	req, err := p.home.ask(askBody{CoreID: nodeID, Name: "again"}, "127.0.0.1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.home.Approve(req.ID); err != nil {
+		t.Fatal(err)
+	}
+	report(c, `,"routing_state":"failed"`)
+	if s := list(t, p.home).Devices[0].Status; s != nil {
+		t.Fatalf("a late report from the previous link reached the new one: %+v", s)
 	}
 }

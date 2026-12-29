@@ -487,6 +487,17 @@ Served by `link.go`, `move.go` and `network.go`. How the link works is in
 | `POST /home/keep` | Confirm this is the only home that should renew the paused sign-ins. Returns 409 when there is no paused home to keep |
 | `GET /network`; `POST`, `DELETE /network/{method}/share` | How other computers reach core, and sharing it over Tailscale |
 
+On a home, `GET /devices` includes each device's last `status` report, if available. The home
+records when it received the report in `status.reported_at`.
+
+- `status.current` is true if the report arrived on the current connection and false if the
+  device is offline or has reconnected without reporting yet. Older homes omit this field.
+  Connection and report times can match even when a report came from a previous connection.
+- `status.routing_state` is the last `routing_sync.state` the device reported on this connection.
+  The values are listed below. Treat a missing value as unknown, including on older versions.
+  A report can lag behind changes. `applied` does not confirm that the device has the home's
+  latest routing.
+
 On a linked device, `GET /link` reports two optional fields independently of `connection`.
 Treat a missing field as unknown, including on older cores.
 
