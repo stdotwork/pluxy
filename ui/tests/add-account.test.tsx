@@ -286,7 +286,13 @@ test("private mode keeps the sharing count without naming computers", async () =
   await page.unmount();
 });
 
-const linkedDevice = ok({ state: "linked", core_id: "abc", name: "Laptop", home: { name: "Home" } });
+const linkedLaptop = {
+  state: "linked",
+  core_id: "abc",
+  name: "Laptop",
+  home: { name: "Studio", address: "https://studio.example" },
+};
+const linkedDevice = ok({ ...linkedLaptop, connection: "online" });
 const keepLabel = "Keep on this computer";
 async function keepHere(root: FakeNode) {
   const box = field(root, keepLabel);
@@ -301,6 +307,7 @@ test("a subscription can stay here before sign-in opens, and Add another restore
   const w = world({ reply: (c) => (c.path === "/link" ? linkedDevice : loginDone(c)) });
   const page = await w.mount(<AddAccountPage />);
   expect(page.text()).toContain("all accounts");
+  expect(page.text()).toContain("Studio · Online");
   await keepHere(page.root);
   await begin(page.root, "Claude subscription");
   expect(w.posts()[0]?.body).toMatchObject({ method: "browser", only_here: true });
@@ -325,9 +332,17 @@ test("a key keeps its placement through a failed check and a change of link", as
   await begin(page.root, "API key");
   await type(field(page.root, "API key"), "example");
   await keepHere(page.root);
+  const preview = must(withAttr(page.root, "data-part", "sharing-preview")[0], "sharing");
+  expect(all(preview, "a")).toHaveLength(0);
+  expect(preview.textContent).toContain("Studio · Online");
+  link = ok({ ...linkedLaptop, connection: "offline" });
+  await advance(5000);
+  expect(page.text()).toContain("Studio · Offline");
+  expect(field(page.root, keepLabel).checked).toBe(true);
   link = failure(503, "offline", "unreachable");
   await advance(5000);
   expect(page.text()).toContain("Could not check account sharing.");
+  expect(page.text()).not.toContain("Studio");
   expect(field(page.root, keepLabel).checked).toBe(true);
   link = local;
   await click(must(labelled(page.root, "Try again"), "retry"));
@@ -341,6 +356,15 @@ test("a key keeps its placement through a failed check and a change of link", as
     { extension: "pluxy/claude", method: "api_key", input: { api_key: "example" }, only_here: true },
   ]);
   sent.resolve(ok({ login: login("done") }));
+  await page.unmount();
+});
+
+test("private mode shows the home connection without the name or address", async () => {
+  const w = world({ privacy: true, reply: (c) => (c.path === "/link" ? linkedDevice : undefined) });
+  const page = await w.mount(<AddAccountPage />);
+  expect(page.text()).toContain("Your home · Online");
+  expect(page.text()).not.toContain(linkedLaptop.home.name);
+  expect(page.text()).not.toContain(linkedLaptop.home.address);
   await page.unmount();
 });
 

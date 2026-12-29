@@ -35,8 +35,8 @@ import { Button, Notice, PageHead, useKit, useLoad, usePoll } from "../ui";
 import { nameProblem } from "./accounts.helpers";
 import { recommendedWay, splitKinds } from "./addAccount.helpers";
 import { AuthImport } from "./authImport";
-import { devicesHash, HOME } from "./computers";
-import { selectsAccount } from "./devices.helpers";
+import { devicesHash } from "./computers";
+import { homeName, selectsAccount } from "./devices.helpers";
 import { servingKind } from "./routing.helpers";
 import { installAttempt, kindTitle, MAIN_KINDS, providerPicks } from "./setup.helpers";
 import { pageTitle } from "./titles";
@@ -68,7 +68,11 @@ const t = strings("addAccount", {
   staysHere: "pluxy won’t send this account to your home. You can move it later from Accounts.",
   ifLinked: "If linked, pluxy may send this account to your home.",
   noMove: "This stops a move to your home. If this computer is a home, its sharing settings still apply.",
-  homeDetails: "Home details",
+  home: "Your home",
+  online: "Online",
+  offline: "Offline",
+  connecting: "Connecting…",
+  unknown: "Connection unknown",
   back: "All AI services",
   notInstalled: "Not installed yet: pluxy installs it first",
   installTitle: "Install {service}?",
@@ -785,6 +789,7 @@ export function AddAccountPage(
 ) {
   const { api } = useKit();
   const sharing = useDevices();
+  const privacy = usePrivacy();
   const [onlyHere, setOnlyHere] = useState(false);
   const [proceed, setProceed] = useState(false);
   const waiting = sharing.phase === "loading" && !proceed;
@@ -865,10 +870,24 @@ export function AddAccountPage(
   const chosen = selected ?? (added === undefined ? lone?.id : undefined);
   const link = sharing.phase === "ready" ? sharing.data?.link : undefined;
   const linked = link?.state === "linked";
+  const home = linked && !privacy.on && homeName(link.home);
   const placement = !waiting && (onlyHere || link?.state !== "none") && (
     <AccountChoice kind="placement" checked={onlyHere} onChange={setOnlyHere}>
-      {linked ? t(onlyHere ? "staysHere" : "sendHome") : t(onlyHere ? "noMove" : "ifLinked")}{" "}
-      {linked && <a href={devicesHash({ pick: HOME })}>{t("homeDetails")}</a>}
+      {linked && (
+        <>
+          <strong>
+            {t("home")} ·{" "}
+            {home && (
+              <>
+                <bdi>{home}</bdi> ·{" "}
+              </>
+            )}
+            {t(link.connection ?? "unknown")}
+          </strong>
+          <br />
+        </>
+      )}
+      {linked ? t(onlyHere ? "staysHere" : "sendHome") : t(onlyHere ? "noMove" : "ifLinked")}
     </AccountChoice>
   );
   const others = accounts.data?.accounts ?? [];
