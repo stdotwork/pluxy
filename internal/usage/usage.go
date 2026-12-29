@@ -133,6 +133,7 @@ func TimedAttempt(t llm.Tried, start, begun time.Time) llm.Tried {
 }
 
 type Filter struct {
+	Trace        string
 	Since, Until time.Time
 	Model        string
 	Provider     string
@@ -172,7 +173,8 @@ func (w *WeekHour) holds(t time.Time) bool {
 }
 
 func (f Filter) match(e *Event) bool {
-	return (f.Since.IsZero() || !e.Timestamp.Before(f.Since)) && (f.Until.IsZero() || e.Timestamp.Before(f.Until)) &&
+	return (f.Trace == "" || f.Trace == e.ID) &&
+		(f.Since.IsZero() || !e.Timestamp.Before(f.Since)) && (f.Until.IsZero() || e.Timestamp.Before(f.Until)) &&
 		(f.Model == "" || f.Model == e.Model) && (f.Provider == "" || f.Provider == e.Provider) &&
 		(f.Account == "" || f.Account == e.Account) && (f.KeyID == "" || f.KeyID == e.KeyID) &&
 		f.matchDevice(e.Device, e.DeviceName) && f.WeekHour.holds(e.Timestamp) &&
@@ -219,6 +221,7 @@ type Store struct {
 	onReadRaw       func(day string)
 	rawReadMu       sync.Mutex
 	openSeq         uint64
+	daySeq          map[string]uint64
 	queuedSeq       atomic.Uint64
 	writtenSeq      atomic.Uint64
 	wrote           atomic.Uint64
@@ -331,7 +334,9 @@ func (s *Store) add(e Event, keep bool) (uint64, Event, func(Event), bool) {
 			if t.IsZero() {
 				t = e.recorded
 			}
-			if t.UTC().Format(dayLayout) < todayDay {
+			day := t.UTC().Format(dayLayout)
+			s.daySeq[day] = e.Seq
+			if day < todayDay {
 				s.closedQueuedSeq.Store(e.Seq)
 			}
 		default:

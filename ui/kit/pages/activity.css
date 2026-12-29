@@ -33,6 +33,11 @@
     max-width: 280px;
   }
 
+  .activity-find[data-lookup] {
+    flex-basis: 22rem;
+    max-width: 380px;
+  }
+
   .activity-find > .b-search {
     width: 100%;
   }

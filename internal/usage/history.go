@@ -13,9 +13,13 @@ import (
 )
 
 func (s *Store) EventsBefore(f Filter, before uint64, limit int) Page {
-	p, kept, today := s.keptBefore(f, before, limit)
-	if s.dir != "" && !p.More && before != 1 {
-		s.addOlder(&p, f, before, kept, limit, today)
+	p, below, today := s.keptBefore(f, before, limit)
+	if before != 0 {
+		below = min(before, below)
+	}
+	full := p.More && (len(p.Events) == 0 || p.Events[len(p.Events)-1].Seq >= below)
+	if s.dir != "" && below > 1 && !full {
+		s.addOlder(&p, f, below, limit, today)
 	}
 	if n := len(p.Events); n > 0 {
 		p.Next = p.Events[n-1].Seq
@@ -23,17 +27,17 @@ func (s *Store) EventsBefore(f Filter, before uint64, limit int) Page {
 	return p
 }
 
-func (s *Store) keptBefore(f Filter, before uint64, limit int) (p Page, oldest uint64, today string) {
+func (s *Store) keptBefore(f Filter, before uint64, limit int) (p Page, contiguous uint64, today string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.expire()
 	p, today = Page{Events: []Event{}, Next: before}, s.now().UTC().Format(dayLayout)
-	oldest = s.seq + 1
-	if s.n > 0 {
-		oldest = s.ring[s.head].Seq
-	}
+	contiguous = s.seq + 1
 	for i := s.n - 1; i >= 0; i-- {
 		e := &s.ring[(s.head+i)%len(s.ring)]
+		if e.Seq+1 == contiguous {
+			contiguous = e.Seq
+		}
 		if (before > 0 && e.Seq >= before) || !f.match(e) {
 			continue
 		}
@@ -43,48 +47,74 @@ func (s *Store) keptBefore(f Filter, before uint64, limit int) (p Page, oldest u
 		}
 		p.Events = append(p.Events, *e)
 	}
-	return p, oldest, today
+	return p, contiguous, today
 }
 
-func (s *Store) addOlder(p *Page, f Filter, before, kept uint64, limit int, today string) {
+type historyDay struct {
+	day  string
+	last uint64
+}
+
+func (s *Store) historyDays(f Filter) []historyDay {
 	if s.writtenSeq.Load() < s.queuedSeq.Load() {
 		s.Flush()
 	}
 	days, err := s.dayFiles(f)
 	if err != nil {
 		log.Printf("usage: reading older requests: %v", err)
-		return
 	}
-	below := kept
-	if before > 0 {
-		below = min(below, before)
+	ordered := make([]historyDay, 0, len(days))
+	s.mu.Lock()
+	for _, day := range days {
+		last, known := s.daySeq[day]
+		if !known {
+			last = s.seq
+		}
+		ordered = append(ordered, historyDay{day, last})
 	}
-	want := limit + 1 - len(p.Events)
-	codes := codeMarks(f.ErrorCodes)
-	var older []Event
-	for enough := false; len(days) > 0; days = days[:len(days)-1] {
-		day := days[len(days)-1]
-		path := filepath.Join(s.dir, day+daySuffix)
-		if firstSeq(path) >= below || day < today && !s.mayHold(day, f) {
-			continue
+	s.mu.Unlock()
+	slices.SortFunc(ordered, func(a, b historyDay) int { return cmp.Compare(b.last, a.last) })
+	return ordered
+}
+
+func (s *Store) addOlder(p *Page, f Filter, below uint64, limit int, today string) {
+	keep := codeMarks(f.ErrorCodes).mayHold
+	if f.Trace != "" {
+		id := []byte(f.Trace)
+		keep = func(line []byte) bool { return bytes.Contains(line, id) }
+	}
+	seen := map[uint64]bool{}
+	for i := range p.Events {
+		if seq := p.Events[i].Seq; seq < below {
+			seen[seq] = true
 		}
-		if err := readDayFileLines(path, codes.mayHold, func(e Event) {
-			if e.Seq > 0 && e.Seq < below && f.match(&e) {
-				older = append(older, e)
-			}
-		}); err != nil {
-			log.Printf("usage: reading %s: %v", day, err)
+	}
+	trim := func() {
+		slices.SortFunc(p.Events, func(a, b Event) int { return cmp.Compare(b.Seq, a.Seq) })
+		if len(p.Events) > limit {
+			p.More, p.Events = true, p.Events[:limit]
 		}
-		if enough {
+	}
+	for _, d := range s.historyDays(f) {
+		if p.More && len(p.Events) > 0 && d.last <= p.Events[len(p.Events)-1].Seq {
 			break
 		}
-		enough = len(older) >= want
+		path := filepath.Join(s.dir, d.day+daySuffix)
+		if f.Trace == "" && (firstSeq(path) >= below || d.day < today && !s.mayHold(d.day, f)) {
+			continue
+		}
+		if err := readDayFileLines(path, keep, func(e Event) {
+			if e.Seq > 0 && e.Seq < below && !seen[e.Seq] && f.match(&e) {
+				p.Events = append(p.Events, e)
+				if len(p.Events) >= 2*limit {
+					trim()
+				}
+			}
+		}); err != nil {
+			log.Printf("usage: reading %s: %v", d.day, err)
+		}
+		trim()
 	}
-	slices.SortFunc(older, func(a, b Event) int { return cmp.Compare(b.Seq, a.Seq) })
-	if len(older) >= want {
-		p.More, older = true, older[:want-1]
-	}
-	p.Events = append(p.Events, older...)
 }
 
 func (s *Store) KeptSince() *time.Time {

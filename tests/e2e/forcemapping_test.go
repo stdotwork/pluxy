@@ -115,22 +115,23 @@ func TestForceMappingTranslatedReplies(t *testing.T) {
 	t.Parallel()
 	base := startTestextCore(t, nil, map[string]any{"id": "a", "prefix": "team", "models": aliasPair("fake-model", "fake")})
 
-	for _, c := range replyClients("team/fake-forced(high)") {
-		wantModels(t, c.name, c.models(t, base), "fake-forced")
-	}
-	for _, c := range replyClients("team/fake-plain") {
-		want := "fake-model"
-		if strings.HasPrefix(c.name, "responses") {
-			want = "team/fake-plain"
-		}
-		wantModels(t, c.name+" without force_mapping", c.models(t, base), want)
-	}
-
 	conn := dialResponses(t, base)
-	for model, want := range map[string]string{"team/fake-forced": "fake-forced", "team/fake-plain": "team/fake-plain"} {
+	for _, tc := range []struct{ model, want, wantResponses string }{
+		{"team/fake-forced", "fake-forced", "fake-forced"},
+		{"team/fake-forced(high)", "fake-forced", "fake-forced"},
+		{"team/fake-plain", "fake-model", "team/fake-plain"},
+		{"team/fake-plain(HIGH)", "fake-model", "team/fake-plain(high)"},
+	} {
+		for _, c := range replyClients(tc.model) {
+			want := tc.want
+			if strings.HasPrefix(c.name, "responses") {
+				want = tc.wantResponses
+			}
+			wantModels(t, c.name+" "+tc.model, c.models(t, base), want)
+		}
 		turn := wsCreate("hi", "")
-		turn["model"] = model
-		wantModels(t, "websocket "+model, wsModels(t, conn, turn), want)
+		turn["model"] = tc.model
+		wantModels(t, "websocket "+tc.model, wsModels(t, conn, turn), tc.wantResponses)
 	}
 
 	var served []string
@@ -202,12 +203,13 @@ func TestForceMappingNativeResponsesWebSocket(t *testing.T) {
 			acct["models"] = aliasPair("gpt-test", "gpt")
 		}, "k")
 		conn := dialResponses(t, base)
-		for model, want := range map[string]string{"gpt-forced": "gpt-forced", "gpt-plain": "gpt-test"} {
+		for _, flag := range []struct{ model, want string }{
+			{"gpt-forced", "gpt-forced"}, {"gpt-plain", "gpt-test"},
+			{"gpt-forced(high)", "gpt-forced"}, {"gpt-plain(high)", "gpt-test"},
+		} {
 			turn := wsCreate("hi", "")
-			turn["model"] = model
-			wantModels(t, "websocket "+model, wsModels(t, conn, turn), want)
-		}
-		for _, flag := range []struct{ model, want string }{{"gpt-forced", "gpt-forced"}, {"gpt-plain", "gpt-test"}} {
+			turn["model"] = flag.model
+			wantModels(t, "websocket "+flag.model, wsModels(t, conn, turn), flag.want)
 			for _, c := range replyClients(flag.model) {
 				if strings.HasPrefix(c.name, "responses") {
 					wantModels(t, c.name+" "+flag.model, c.models(t, base), flag.want)

@@ -322,7 +322,7 @@ export interface Story {
   reason?: { text: string; order: boolean };
   noServe?: boolean;
   given?: string;
-  next?: { kind: "account"; account: string } | { kind: "signIn"; accounts: string[] } | { kind: "log" };
+  next?: { kind: "account"; account: string } | { kind: "signIn"; accounts: string[] };
 }
 
 const backAt = (l: UsageLeftOut, now: number) => {
@@ -485,7 +485,6 @@ export function whyOf(e: UsageEvent, name: (account: string) => string, now = Da
   if (account && (last || e.attempts)) story.reason = reasonOf(e, name(account));
   if (last) story.next = { kind: "account", account: last.account };
   else if (signedOut.length > 0) story.next = { kind: "signIn", accounts: signedOut };
-  else story.next = { kind: "log" };
   return story;
 }
 

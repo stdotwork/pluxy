@@ -2,14 +2,16 @@ import { OTHER_COLOUR, type Series, StackedBars } from "../charts";
 import { strings } from "../strings";
 import { dateText, daysFrom, formatTime } from "../time";
 import { dayValue, type Filters, NO_WINDOW, type Within } from "./activity";
+import { finishedEvent, matchesFilters } from "./requestsLive";
 import { dayNotice, useUsage } from "./usageRead";
-import { columnWindow, hourName, placed, type UsageSpan, type UsageView } from "./usageView";
+import { columnWindow, hourName, placed, readKey, type UsageSpan, type UsageView } from "./usageView";
 
 const t = strings("requests.chart", {
   label: "Requests over time",
   hour: "Hour",
   day: "Day",
   today: "Today",
+  scope: "The chart shows totals before text search.",
   answered: "Answered",
   failed: "Failed",
 });
@@ -43,12 +45,24 @@ export function chartView(f: Filters, account: string, now = new Date()): UsageV
 export function RequestsChart(props: {
   filters: Filters;
   account: string;
+  searching: boolean;
+  here?: string;
   hrefOf: (filters: Filters) => string;
 }) {
   const { filters } = props;
-  const usage = useUsage(chartView(filters, props.account));
-  const { read } = usage;
-  if (!read) return <div class="req-chart" style={{ minHeight: `${HEIGHT + 36}px` }} aria-hidden="true" />;
+  const view = chartView(filters, props.account);
+  const { read } = useUsage(view, {
+    matches(event) {
+      const row = finishedEvent(event);
+      if (!row) return false;
+      if (view.day && dayValue(new Date(row.timestamp)) !== view.day) return false;
+      const { provider, model, key, device, account } = view.picks;
+      const here = props.here ?? (row.device ? undefined : device);
+      return matchesFilters(row, { provider, model, key_id: key, device, account }, here);
+    },
+  });
+  if (read?.key !== readKey(view))
+    return <div class="req-chart" style={{ minHeight: `${HEIGHT + 36}px` }} aria-hidden="true" />;
   const { span, now: u } = read;
   const failed = placed(u.series, span.starts, "failed");
   const total = placed(u.series, span.starts, "requests");
@@ -88,6 +102,7 @@ export function RequestsChart(props: {
   const shown = columns.slice(firstShown(total, filters));
   return (
     <section class="req-chart" data-part="requests-chart" aria-label={t("label")}>
+      {props.searching && <p class="usage-quiet">{t("scope")}</p>}
       {notice && <span class="usage-quiet">{notice}</span>}
       <StackedBars
         label={t("label")}

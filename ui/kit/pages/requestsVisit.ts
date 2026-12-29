@@ -8,6 +8,7 @@ export const KEPT_VIEWS = 8;
 interface Mark {
   view: string;
   pushed: boolean;
+  fromSearch?: string;
   nearby?: { seq: number; at: number };
 }
 
@@ -25,6 +26,7 @@ export interface List {
   answer?: { want: string; seq?: number };
   older?: boolean;
   stale?: boolean;
+  limited?: boolean;
 }
 
 export interface Held {
@@ -39,7 +41,8 @@ export interface KeptView {
   failed?: { key: string; events: UsageEvent[] };
   listTop?: number;
   pane?: { seq: number; scroll: number };
-  leftBy?: string;
+  leftBy?: { href: string; trace: boolean };
+  requestLog?: boolean;
 }
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null;
@@ -51,6 +54,7 @@ function markOf(state: unknown): Mark | undefined {
   return {
     view: mark.view,
     pushed: mark.pushed === true,
+    fromSearch: typeof mark.fromSearch === "string" ? mark.fromSearch : undefined,
     nearby:
       isRecord(nearby) && typeof nearby.seq === "number" && typeof nearby.at === "number"
         ? { seq: nearby.seq, at: nearby.at }
@@ -61,7 +65,9 @@ function markOf(state: unknown): Mark | undefined {
 let made = 0;
 export const newView = (): string => `${performance.timeOrigin}-${++made}`;
 
-const stateOf = ({ view, pushed, nearby }: Mark) => ({ [ADDRESS]: { view, pushed, nearby } });
+const stateOf = ({ view, pushed, nearby, fromSearch }: Mark) => ({
+  [ADDRESS]: { view, pushed, nearby, fromSearch },
+});
 
 export function visitHere(last?: Visit): Visit | undefined {
   const { path, query: raw } = splitHash(location.hash);
@@ -97,10 +103,14 @@ export function keptView(host: Host, view: string): KeptView {
   return found;
 }
 
-let logOpened: string | undefined;
+export const lastMissingLog = new WeakMap<Host, string>();
 
-export const leaveForLog = (href: string) => {
-  logOpened = href;
-};
-
-export const cameFromRequest = (href: string): boolean => logOpened === href;
+export function leaveForLog(href: string) {
+  window.addEventListener(
+    "hashchange",
+    () => {
+      if (location.hash === href) history.replaceState({ ...history.state, requestLog: href }, "");
+    },
+    { once: true },
+  );
+}

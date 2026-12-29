@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -51,6 +52,35 @@ func TestBodyStallMovesTheDeadlineEachReadAndClearsItAtTheEnd(t *testing.T) {
 		}
 	}), time.Hour)
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/", strings.NewReader("hello")))
+}
+
+func TestBodyStallHonorsCancellationBeforeTheFirstRead(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		rec := &deadlineRecorder{ResponseRecorder: httptest.NewRecorder()}
+		h := WithBodyStall(testHandler(t, &Config{ClientKeys: []string{t.Name()}}, hello), time.Hour)
+		first, release := io.Pipe()
+		r := httptest.NewRequestWithContext(ctx, http.MethodPost, "/v1/chat/completions",
+			io.MultiReader(first, strings.NewReader(chatBody)))
+		r.Header.Set("Authorization", "Bearer "+t.Name())
+		go h.ServeHTTP(rec, r)
+
+		synctest.Wait()
+		deadline := rec.last()
+		if deadline.IsZero() || deadline.After(time.Now()) {
+			t.Errorf("first read deadline %v, want an immediate abort", deadline)
+		}
+
+		release.Close()
+		synctest.Wait()
+		if got := rec.last(); !got.Equal(deadline) {
+			t.Errorf("deadline after EOF %v, want the abort deadline %v", got, deadline)
+		}
+		if rec.Code != http.StatusBadGateway || !strings.Contains(rec.Body.String(), "the request was cancelled") {
+			t.Errorf("status %d, body %q, want a cancellation", rec.Code, rec.Body)
+		}
+	})
 }
 
 func TestBodyStallKeepsAnAbortBetweenReads(t *testing.T) {

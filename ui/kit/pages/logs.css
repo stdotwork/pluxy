@@ -357,6 +357,11 @@
   [data-page="failed-requests"] .cards .item-name {
     overflow-wrap: anywhere;
   }
+  @media (max-width: 720px) {
+    [data-page="failed-requests"] .master[data-open] .master-list {
+      display: none;
+    }
+  }
   [data-page="failed-requests"] .detail {
     min-width: 0;
   }

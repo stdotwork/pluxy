@@ -29,7 +29,9 @@ export default async function (j: Journey) {
     await page.locator('[data-part="request-row"]').click();
     const request = page.locator('[data-part="detail"]');
     await expect(request).toContainText("Ran on device-1");
-    await expect(request).toContainText("Requests → Request logs");
+    await expect(request).toContainText("Requests → All requests");
+    await expect(request).toContainText("Search requests");
+    await expect(request).toContainText("pluxy skips the log when it tries no accounts");
     await expect(request.getByRole("button", { name: /^Copy trace ID / })).toBeVisible();
     await expect(request.locator('a[href^="#/failed-requests/"]')).toHaveCount(0);
   });

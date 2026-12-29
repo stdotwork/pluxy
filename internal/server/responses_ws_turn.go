@@ -190,7 +190,9 @@ func (t *socketTurn) run(arrived time.Time) bool {
 			req = *t.replay
 		}
 	}
-	if model := t.answered.ReplyModel; model != "" && ev.Type != llm.EventError {
+	if model := t.answered.ReplyModel; model == "" {
+		req.Model = askedModel(req)
+	} else if ev.Type != llm.EventError {
 		stream, ev, req.Model = replyModelStream{stream, model}, withReplyModel(ev, model), model
 	}
 	sw := openairesponses.NewMessageWriter(t.send, req)

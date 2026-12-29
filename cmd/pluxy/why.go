@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/stdotwork/pluxy/internal/route"
+	"github.com/stdotwork/pluxy/internal/server"
 	"github.com/stdotwork/pluxy/internal/usage"
 	"github.com/stdotwork/pluxy/management"
 	"github.com/stdotwork/pluxy/sdk/llm"
@@ -113,7 +114,14 @@ func (x *invocation) findRequest() (usage.Event, string, error) {
 		}
 		return usage.Event{}, "", withNextStep{notFoundError{"no recorded request has the number " + said}, "pluxy history shows the last ones"}
 	}
-	e, err := x.pastRequest(url.Values{"limit": {strconv.Itoa(whyPage)}}, func(e usage.Event) bool { return e.ID == said || len(said) >= 8 && strings.HasSuffix(e.ID, said) })
+	q := url.Values{"limit": {strconv.Itoa(whyPage)}}
+	exact := server.IsTraceID(said)
+	if exact {
+		q.Set("trace", said)
+	}
+	e, err := x.pastRequest(q, func(e usage.Event) bool {
+		return e.ID == said || !exact && len(said) >= 8 && strings.HasSuffix(e.ID, said)
+	})
 	if err != nil || e != nil {
 		return found(e, "", err)
 	}

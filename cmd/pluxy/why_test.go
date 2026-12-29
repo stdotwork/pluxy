@@ -145,3 +145,22 @@ func TestDoctorAndLogsWorkWithoutPluxy(t *testing.T) {
 		t.Errorf("doctor --json: exit %d, %v\n%s", code, err, out)
 	}
 }
+
+func TestUsageTraceWithOlderCore(t *testing.T) {
+	const trace = "20261225004607-4feb0e71520395da"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"enabled":true,"events":[{"seq":2,"model":"unrelated"},{"seq":1,"id":"` + trace + `"}]}`))
+	}))
+	defer srv.Close()
+	f := &peopleCore{srv: srv}
+	for _, extra := range [][]string{nil, {"--json"}} {
+		out, stderr, code := f.run(append([]string{"usage", "events", "--trace", trace}, extra...)...)
+		if code == exitOK || out != "" || !strings.Contains(stderr, "update") {
+			t.Errorf("usage events --trace: exit %d stdout %q stderr %q, want an update message", code, out, stderr)
+		}
+	}
+	out, stderr, code := f.run("why", trace, "--json")
+	if code != exitOK || !strings.Contains(out, trace) || strings.Contains(out, "unrelated") {
+		t.Errorf("why: exit %d %s%s, want the matching request", code, out, stderr)
+	}
+}

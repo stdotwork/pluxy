@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
-import { DEVICES_CHANGED, problem, type UsageSummary } from "../api";
+import { DEVICES_CHANGED, deviceUsageArrived, problem, type UsageSummary } from "../api";
+import type { CoreEvent } from "../events";
 import { useNewestRead, useRefreshSource } from "../refresh";
 import { strings } from "../strings";
 import { useCoreEvents, useKit, usePoll } from "../ui";
@@ -15,6 +16,7 @@ import {
 } from "./usageView";
 
 export const USAGE_AFTER_MS = 10_000;
+export const DEVICE_USAGE_MS = 500;
 
 export interface UsageRead {
   key: string;
@@ -49,11 +51,15 @@ interface State {
 }
 
 export interface UsageLoaded extends State {
+  following: boolean;
   loading: boolean;
   reload: () => void;
 }
 
-export function useUsage(view: UsageView, reloadDevices?: () => void): UsageLoaded {
+type Source = { reloadDevices: () => void } | { matches: (event: CoreEvent) => boolean };
+
+export function useUsage(view: UsageView, source: Source): UsageLoaded {
+  const reloadDevices = "reloadDevices" in source ? source.reloadDevices : undefined;
   const { api, unauthorized } = useKit();
   const [state, setState] = useState<State>({});
   const [loading, setLoading] = useState(true);
@@ -65,7 +71,7 @@ export function useUsage(view: UsageView, reloadDevices?: () => void): UsageLoad
     const asked = viewRef.current;
     const key = readKey(asked);
     const span = spanOf(asked);
-    const queries = queriesOf(asked, span);
+    const queries = queriesOf(asked, span, !!reloadDevices);
     setLoading(true);
     const had = compared.current?.query === queries.before ? compared.current.body : undefined;
     const [now, before] = await Promise.all([
@@ -89,15 +95,13 @@ export function useUsage(view: UsageView, reloadDevices?: () => void): UsageLoad
     setState({ read: { key, view: asked, span, now: body, before: then }, at: Date.now() });
     return true;
   };
-  const due = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const [pending, setPending] = useState(false);
   const changed = useRef(false);
   const load = useCallback(async (): Promise<boolean> => {
+    setPending(false);
     if (changed.current) {
       changed.current = false;
-      reloadDevices?.();
       compared.current = undefined;
-      clearTimeout(due.current);
-      due.current = undefined;
     }
     const ok = await newest.start(read);
     answered(ok);
@@ -110,30 +114,31 @@ export function useUsage(view: UsageView, reloadDevices?: () => void): UsageLoad
     return newest.drop;
   }, [key]);
   usePoll(load, 60_000);
-  useEffect(() => {
-    const shown = () => {
-      if (changed.current && document.visibilityState === "visible") void load();
-    };
-    if (reloadDevices) document.addEventListener("visibilitychange", shown);
-    return () => {
-      document.removeEventListener("visibilitychange", shown);
-      clearTimeout(due.current);
-    };
-  }, [load, reloadDevices]);
-  useCoreEvents(reloadDevices ? ["request.finished", DEVICES_CHANGED] : ["request.finished"], (signal) => {
-    if (signal.kind === "resync" || signal.event.type === DEVICES_CHANGED) {
-      if (!reloadDevices) return;
+  const following = useCoreEvents(["request.finished", DEVICES_CHANGED], (signal) => {
+    if (signal.kind === "resync") {
+      reloadDevices?.();
       changed.current = true;
-    }
-    if (due.current !== undefined || document.visibilityState !== "visible") return;
-    due.current = setTimeout(() => {
-      due.current = undefined;
-      if (!changed.current || document.visibilityState === "visible") void load();
-    }, USAGE_AFTER_MS);
+    } else if (signal.event.type === DEVICES_CHANGED) {
+      if (!deviceUsageArrived(signal)) return reloadDevices?.();
+      changed.current = true;
+    } else if ("matches" in source && !source.matches(signal.event)) return;
+    setPending(true);
   });
+  useEffect(() => {
+    if (!pending || loading) return;
+    const shown = () => {
+      if (document.visibilityState === "visible") void load();
+    };
+    const timer = setTimeout(shown, reloadDevices ? USAGE_AFTER_MS : DEVICE_USAGE_MS);
+    document.addEventListener("visibilitychange", shown);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", shown);
+    };
+  }, [pending, loading, load, reloadDevices]);
   const reload = useCallback(() => {
     compared.current = undefined;
     void load();
   }, [load]);
-  return { ...state, loading, reload };
+  return { ...state, following, loading, reload };
 }

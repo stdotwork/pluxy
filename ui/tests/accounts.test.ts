@@ -21,7 +21,7 @@ import type { Turns } from "../kit/pages/turns";
 import { accountCondition } from "../kit/parts";
 import { clockText } from "../kit/time";
 
-const NOW = Date.parse("2026-11-27T12:00:00Z");
+const NOW = new Date(2026, 10, 27, 12).getTime();
 const at = (minutes: number) => new Date(NOW + minutes * 60_000).toISOString();
 
 const account = (id: string, more: Partial<Account> = {}): Account => ({
@@ -456,6 +456,17 @@ test("a fix is offered only where it can work: no Check now for a used-up API ke
     "#/settings/config-file?account=file-quota",
   ]);
   expect(fix("login-quota")).toEqual(["Use for requests", "useForRequests"]);
+});
+
+test("a check at local midnight is described as tomorrow", () => {
+  const now = new Date(2026, 10, 27, 23).getTime();
+  const midnight = new Date(2026, 10, 28);
+  const credit = account("credit", {
+    kind: "api_key",
+    health: { state: "banned", next_check: midnight.toISOString(), action: "check_provider" },
+  });
+  const status = lineOf([credit], credit.id, { now }).status;
+  expect(status.sentence).toContain("checks again tomorrow ");
 });
 
 test("an account pluxy took out says how often it was refused and when pluxy tries it again", () => {

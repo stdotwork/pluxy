@@ -321,11 +321,10 @@ test("a request no account could take lists each account left out, and why", () 
 });
 
 test("a request with no attempt and nothing left out says what went wrong, by its code", () => {
-  expect(story(event({ failed: true, error_code: "not_found" }))).toMatchObject({
-    lines: ["No account serves fake-model."],
-    noServe: true,
-    next: { kind: "log" },
-  });
+  const unserved = story(event({ failed: true, error_code: "not_found" }));
+  expect(unserved.lines).toEqual(["No account serves fake-model."]);
+  expect(unserved.noServe).toBe(true);
+  expect(unserved.next).toBeUndefined();
   expect(story(event({ failed: true, error_code: "auth" })).lines).toEqual([
     "pluxy did not accept the key this request came with.",
   ]);

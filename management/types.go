@@ -802,7 +802,8 @@ type UsageImport struct {
 type UsageImported = usage.ImportResult
 
 type UsageEventsReply struct {
-	Enabled bool `json:"enabled"`
+	Trace   string `json:"trace,omitempty"`
+	Enabled bool   `json:"enabled"`
 	usage.Page
 }
 

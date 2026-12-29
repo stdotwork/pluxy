@@ -13,10 +13,11 @@ import { usePrivacy } from "../privacy";
 import { failureWord } from "../states";
 import { strings } from "../strings";
 import { formatTime, fullTime, parseTime } from "../time";
-import { Facts } from "../ui";
+import { Facts, useKit } from "../ui";
 import { decisionOf, shortCount, type traceMode, whyOf } from "./activity";
 import { devicesHash } from "./computers";
 import { NoServeHelp } from "./requestNoServe";
+import { lastMissingLog } from "./requestsVisit";
 import { RequestTimeline } from "./requestTimeline";
 
 const t = strings("requests.pane", {
@@ -67,11 +68,16 @@ const t = strings("requests.pane", {
   order: "Order & fallbacks",
   openAccount: "Open account",
   openAccountTitle: "Open {account}",
-  openLog: "Open its log",
+  checkLog: "Check for a log",
+  logMissing: "No log found on this computer. To check again, paste the trace ID in Request logs.",
+  logDefault: "By default, pluxy keeps logs for recent failures at an account.",
+  logSuccess: "Successful requests have a log only if “Log every request” was on.",
+  logUntried: "By default, pluxy skips the log when it tries no accounts.",
   nearby: "Nearby requests",
   handled: "Ran on {computer}",
   elsewhere: "Ran on another computer",
-  checkThere: "On that computer, open Requests → Request logs and paste this trace ID.",
+  checkThere:
+    "On that computer, open Requests → All requests and paste this ID into Search requests. Choose Find in all requests. On older versions, use Show older to search more rows.",
   checkAccounts: "Check current accounts for {computer}",
   checkDevice: "View in Devices",
   given: "Reason given: {reason}",
@@ -159,7 +165,10 @@ export function RequestPane(props: {
   const ref = useRef<HTMLElement>(null);
   const e = props.event;
   const computer = e.device && props.linked?.get(e.device);
-  const logHref = e.id && props.trace === "link" ? traceLogAddress(e.id) : undefined;
+  const { host } = useKit();
+  const localTrace = props.trace !== "remote" && e.id;
+  const logMissing = localTrace && lastMissingLog.get(host) === localTrace;
+  const logHref = localTrace && !logMissing ? traceLogAddress(localTrace) : undefined;
   const name = props.name;
   const story = whyOf(e, name);
   const took = timeTaken(e.latency_ms);
@@ -169,6 +178,11 @@ export function RequestPane(props: {
   const source = requestSource({ event: e, keys: props.keys, packages: props.packages, mask: p.id });
   const tokens = e.tokens ?? {};
   const tried = e.tried ?? [];
+  const logHint = !e.failed
+    ? "logSuccess"
+    : e.attempts || tried.length || e.account
+      ? "logDefault"
+      : "logUntried";
   const when = parseTime(e.timestamp);
   const full = when ? fullTime(when) : e.timestamp;
   const reported = tokens.input_tokens !== undefined || tokens.output_tokens !== undefined;
@@ -253,6 +267,7 @@ export function RequestPane(props: {
             <>
               <span>{t("checkThere")}</span>
               <TraceId id={e.id} />
+              <span>{t(logHint)}</span>
             </>
           )}
         </div>
@@ -295,11 +310,6 @@ export function RequestPane(props: {
         {signIn && signedOut && (
           <LinkButton size="small" variant="primary" href={signIn.href}>
             {t("signIn", { fix: signIn.label, account: name(signedOut) })}
-          </LinkButton>
-        )}
-        {(story.next?.kind === "log" || (story.next?.kind === "signIn" && !signIn)) && logHref && (
-          <LinkButton size="small" href={logHref}>
-            {t("openLog")}
           </LinkButton>
         )}
         {when && props.onNearby && (
@@ -375,6 +385,11 @@ export function RequestPane(props: {
           </div>
         </dl>
       )}
+      {localTrace && (
+        <p class="muted">
+          {logMissing ? t("logMissing") : t(logHint)} {logHref && <a href={logHref}>{t("checkLog")}</a>}
+        </p>
+      )}
       <Facts
         rows={[
           [t("when"), full],
@@ -399,7 +414,9 @@ export function RequestPane(props: {
           [t("price"), priceLine(e)],
           [
             t("trace"),
-            e.id && props.trace !== "remote" ? <TraceId id={e.id} href={logHref} compact /> : undefined,
+            localTrace ? (
+              <TraceId id={localTrace} href={props.trace === "link" ? logHref : undefined} compact />
+            ) : undefined,
           ],
         ]}
       />

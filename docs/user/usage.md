@@ -182,10 +182,15 @@ pluxy why                      # the last one that failed
 pluxy why 414                  # one of them, by its number in the list
 pluxy why claude-sonnet-5-5    # the last one for a model
 pluxy usage events --error-code rate_limit --since 1h
+pluxy history --trace 20261109061500-3f9a0c2e5b7d4e18
 ```
 
 `pluxy why` says which accounts a request tried and how each ended, why pluxy chose the one that
 answered, which accounts it left out, and what to do about a failure.
+
+To find the same request on another computer, copy its full trace ID and run
+`pluxy history --trace <id>` there. Request numbers can differ between computers.
+If several WebSocket turns share the ID, `pluxy why <id>` explains the newest turn.
 
 In a pipe, each row of `usage events` (`history` for short) has the request's trace ID (`TRACE`), the same ID that replies carry in a header and that
 the panel shows. A failed request shows the error the client was sent and, when the client was told
@@ -220,17 +225,29 @@ Its list can differ from your home’s. In **Requests** on your home, choose **V
 check which accounts you share with that computer now. If a group includes several computers, open
 an individual request first. The accounts available when it ran may have changed.
 
-Request logs stay on the computer that handled the request. For a [linked computer](devices.md#usage),
-copy the trace ID from **Requests** on your home. On the computer that handled the request, paste the
-ID in **Requests** → **Request logs** and choose **Open**, or run the following command.
+Open **Requests** → **All requests** and paste the full trace ID into **Search requests**.
+Choose **Find in all requests** or press **Enter** to search the history this computer keeps,
+even outside your filters. The newest match opens. If several turns share the ID, close the
+details to see the list. Choose **Refresh** to check for newer turns. **Back to search**
+restores your filters. Other searches cover only the requests already loaded. Choose
+**Show older** to search more of them.
 
-```bash
-pluxy log request <trace>
-```
+<img alt="A trace ID has no matches in the loaded requests. Find in all requests searches the saved history." src="../assets/screens/find-trace.webp" width="390">
 
-pluxy writes a log file for every request that failed at an account. A request it refused without
-trying one, such as while every account rests, has only a line in core's log. To log every request, turn
-on request logs:
+For a [linked computer](devices.md#usage), copy the ID from your home and search on the computer
+that handled the request. Its logs stay there. On older versions without **Find in all requests**,
+clear other filters and use **Show older** until the request appears or the list ends.
+
+The request details show what happened even if there’s no log file. By default, pluxy keeps logs
+for the 10 most recent failures at an account. Successful requests and requests refused
+before pluxy tried an account, such as an unknown model, normally have no file.
+
+Choose **Check for a log** to look for a file. If the file is missing, **Back to request**
+returns to the same turn. You can also paste the trace ID in **Request logs** and choose
+**Open**, or run `pluxy log request <trace>`. If a manual lookup finds no file, choose
+**Find request** to open the request history.
+
+To save logs for future requests, turn on **Log every request** before sending them.
 
 ```bash
 pluxy settings set logs.request_log=true

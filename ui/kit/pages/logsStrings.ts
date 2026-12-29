@@ -41,6 +41,7 @@ export const t = strings("logs", {
 
   local: "Request logs stay on the computer that handled the request.",
   findRequest: "Find request",
+  backRequest: "Back to request",
   everyRequest: "Log every request is on. These logs are available by trace ID only.",
   traceId: "Trace ID",
   open: "Open",
@@ -58,7 +59,7 @@ export const t = strings("logs", {
   opening: "Opening this log…",
   logOf: "Log of {trace}",
   missing:
-    "No log found on this computer. Check where the request ran. By default, pluxy keeps only recent failures at an account. Log every request applies to future requests.",
+    "No log found on this computer. By default, pluxy saves logs for recent failures at an account. Log every request applies to future requests.",
   tooBig:
     "This log is over 2 MiB, too big to show or download here. It is in pluxy's logs folder on the computer pluxy runs on.",
   badTrace: "That is not a trace ID. It looks like {example}.",

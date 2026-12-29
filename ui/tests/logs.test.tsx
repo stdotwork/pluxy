@@ -406,7 +406,7 @@ test("with Log every request on, Request logs says why its list is empty and how
   const b = await off.mount("failed");
   expect(b.text()).toContain("No logs to list.");
   expect(b.text()).toContain("Request logs stay on the computer that handled the request.");
-  expect(b.text()).toContain("A request pluxy turned away itself has only a line in pluxy's log.");
+  expect(b.text()).toContain("You can still find a request in All requests without a log.");
   expect(b.text()).not.toContain(words);
 });
 

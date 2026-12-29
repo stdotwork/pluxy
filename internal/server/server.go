@@ -641,8 +641,11 @@ func serve(w http.ResponseWriter, r *http.Request, g *Generation, f clientFormat
 		request = ev.Response.Translation
 		replyHeaders = ev.Response.Headers
 		if f.format == llm.FormatOpenAIResponses {
-			bindStoredResponse(bindings, ev.Response, req, served.Load())
+			stream = bindStoredResponse(stream, bindings, ev.Response, req, served.Load())
 		}
+	}
+	if f.format == llm.FormatOpenAIResponses && t.replyModel == "" {
+		req.Model = askedModel(req)
 	}
 	if !req.Stream {
 		open.shareHeaders(func(w http.ResponseWriter) { f.writeRateLimitHeaders(w, replyHeaders) })

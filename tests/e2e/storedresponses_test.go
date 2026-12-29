@@ -45,6 +45,7 @@ func (f *fakeStoredResponses) ServeHTTP(w http.ResponseWriter, r *http.Request) 
 	switch {
 	case r.Method == http.MethodPost && r.URL.Path == "/v1/responses":
 		var req struct {
+			Stream             bool   `json:"stream"`
 			Background         bool   `json:"background"`
 			Store              *bool  `json:"store"`
 			PreviousResponseID string `json:"previous_response_id"`
@@ -64,9 +65,16 @@ func (f *fakeStoredResponses) ServeHTTP(w http.ResponseWriter, r *http.Request) 
 			_, _ = fmt.Fprintf(w, `{"id":%q,"object":"response","created_at":1700000000,"status":"queued","background":true,"model":"gpt-test","output":[]}`, id)
 			return
 		}
-		_, _ = fmt.Fprintf(w, `{"id":%q,"object":"response","created_at":1700000000,"status":"completed","model":"gpt-test",`+
+		reply := fmt.Sprintf(`{"id":%q,"object":"response","created_at":1700000000,"status":"completed","model":"gpt-test",`+
 			`"output":[{"id":"msg_1","type":"message","status":"completed","role":"assistant","content":[{"type":"output_text","text":"done","annotations":[]}]}],`+
 			`"usage":{"input_tokens":1,"input_tokens_details":{"cached_tokens":0},"output_tokens":1,"output_tokens_details":{"reasoning_tokens":0},"total_tokens":2}}`, id)
+		if req.Stream {
+			w.Header().Set("Content-Type", "text/event-stream")
+			fmt.Fprintf(w, "event: response.created\ndata: "+`{"type":"response.created","sequence_number":0,"response":{"id":%q,"object":"response","created_at":1700000000,"status":"in_progress","model":"gpt-test","output":[]}}`+"\n\n", id)
+			fmt.Fprintf(w, "event: response.completed\ndata: "+`{"type":"response.completed","sequence_number":1,"response":%s}`+"\n\n", reply)
+			return
+		}
+		_, _ = io.WriteString(w, reply)
 	case r.Method == http.MethodGet && len(segments) == 2 && segments[0] == "responses":
 		id := segments[1]
 		if f.owner[id] != key {
@@ -135,6 +143,29 @@ func TestOpenAIStoredResponsesStayOnTheirAccount(t *testing.T) {
 	status, _, body = resourceCall(t, base, http.MethodPost, "/v1/responses", "application/json", []byte(next), "")
 	readID("the continuation", status, body)
 	onlyTwo("the continuation", "POST /v1/responses")
+
+	for _, stream := range []bool{false, true} {
+		previous := ""
+		for turn, pin := range []string{"two", ""} {
+			input := map[string]any{"model": "gpt-test(high)", "stream": stream, "input": "hi"}
+			if turn > 0 {
+				input["previous_response_id"] = previous
+			}
+			raw, _ := json.Marshal(input)
+			status, _, reply := resourceCall(t, base, http.MethodPost, "/v1/responses", "application/json", raw, pin)
+			what := fmt.Sprintf("suffixed turn %d, stream %t", turn+1, stream)
+			if stream {
+				events := sseData(t, string(reply))
+				if status != http.StatusOK || len(events) == 0 || events[len(events)-1]["type"] != "response.completed" {
+					t.Fatalf("%s: %d %s", what, status, reply)
+				}
+				reply, _ = json.Marshal(events[len(events)-1]["response"])
+			}
+			previous = readID(what, status, reply)
+			wantModels(t, what, modelFields(t, reply), "gpt-test")
+			onlyTwo(what, "POST /v1/responses")
+		}
+	}
 
 	status, _, body = resourceCall(t, base, http.MethodPost, "/v1/responses", "application/json", []byte(`{"model":"gpt-test","background":true,"input":"hi"}`), "two")
 	queued := readID("the background create", status, body)

@@ -417,6 +417,7 @@ var commandExamples = map[string][]example{
 	},
 	"usage events": {
 		{"pluxy usage events --limit 20", "20 recorded requests, oldest first"},
+		{"pluxy usage events --trace 20261109061500-3f9a0c2e5b7d4e18", "the requests with this trace ID, newest first"},
 		{"pluxy usage events --failed true --since 24h", "only requests that failed in the last 24 hours"},
 		{"pluxy usage events --error-code rate_limit --since 24h", "only requests that failed with that error code"},
 	},

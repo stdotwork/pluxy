@@ -51,3 +51,37 @@ func TestUsageOwnerOnlyModes(t *testing.T) {
 		}
 	}
 }
+
+func TestUnreadableLateDay(t *testing.T) {
+	now := time.Date(2026, 12, 29, 23, 58, 0, 0, time.UTC)
+	dir := t.TempDir()
+	old := now.AddDate(0, 0, -7)
+	path := filepath.Join(dir, old.Format(dayLayout)+daySuffix)
+	appendEvents(t, filepath.Join(dir, now.Format(dayLayout)+daySuffix), Event{Seq: 1, Timestamp: now, Model: "today"})
+	appendEvents(t, path, Event{Seq: 2, Timestamp: old, Model: "delayed"})
+	if err := os.WriteFile(filepath.Join(dir, seqFile), []byte(`{"v":1,"seq":2}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(path, 0); err != nil {
+		t.Fatal(err)
+	}
+	if file, err := os.Open(path); err == nil {
+		file.Close()
+		t.Skip("permission changes have no effect")
+	}
+	s, err := openStore(Options{Dir: dir}, func() time.Time { return now }, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if n := s.Add(Event{Timestamp: now, Model: "next"}); n != 3 {
+		t.Fatalf("next %d", n)
+	}
+	if err := os.Chmod(path, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	p := s.EventsBefore(Filter{}, 3, 1)
+	if len(p.Events) != 1 || p.Next != 2 {
+		t.Fatalf("restored file seqs %v", seqs(p))
+	}
+}

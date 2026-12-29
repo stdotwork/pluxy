@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"slices"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/stdotwork/pluxy/internal/route"
 	"github.com/stdotwork/pluxy/sdk/llm"
+	"github.com/stdotwork/pluxy/sdk/protocol"
 )
 
 func nobodyHeldBack(t *testing.T, state *route.State) {
@@ -193,6 +195,61 @@ func TestGeneratePinsByPreviousResponse(t *testing.T) {
 		t.Fatalf("a previous response core does not know went to %v, want a, then b", tried)
 	}
 	nobodyHeldBack(t, state)
+}
+
+func TestSuffixedResponsesOnlyBindConfirmedUpstreamIDs(t *testing.T) {
+	const request = `{"model":"gpt-test(high)","input":"hi"}`
+	const completed = `{"id":"resp_1","object":"response","status":"completed","model":"gpt-test","output":[]}`
+	for _, tc := range []struct {
+		name, body, raw string
+		bind            bool
+	}{
+		{"native", request, completed, true},
+		{"incomplete", request, `{"id":"resp_1","object":"response","status":"incomplete","incomplete_details":{"reason":"max_output_tokens"}}`, true},
+		{"store false", `{"model":"gpt-test(high)","input":"hi","store":false}`, completed, false},
+		{"upstream did not store", request, `{"id":"resp_1","object":"response","status":"completed","store":false}`, false},
+		{"synthetic", request, "", false},
+		{"different id", request, `{"id":"resp_other","object":"response","status":"completed"}`, false},
+		{"failed", request, `{"id":"resp_1","object":"response","status":"failed"}`, false},
+		{"interrupted stream", `{"model":"gpt-test(high)","input":"hi","stream":true}`, `{"type":"response.failed","response":{"id":"resp_1","object":"response","status":"failed"}}`, false},
+		{"no suffix", `{"model":"gpt-test","input":"hi"}`, completed, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			send := func(_ context.Context, _ string, _ protocol.Account, req llm.Request) route.Stream {
+				evs := hello(req)
+				evs[0].Response = &llm.ResponseInfo{ID: "resp_1", Model: "gpt-test", Format: llm.FormatOpenAIResponses,
+					Translation: &llm.Translation{From: llm.FormatOpenAIResponses, To: llm.FormatOpenAIResponses}}
+				if req.Stream {
+					evs[0].Raw = json.RawMessage(`{"type":"response.created","response":{"id":"resp_1","object":"response","status":"in_progress"}}`)
+					evs = evs[:1]
+					return &events{evs: append(evs, llm.Event{Type: llm.EventError, Error: &llm.Error{
+						Code: llm.CodeUpstream, Message: "response failed", Raw: json.RawMessage(tc.raw)}})}
+				}
+				evs[len(evs)-1].Raw = json.RawMessage(tc.raw)
+				return &events{evs: evs}
+			}
+			state := route.NewState()
+			g := restGeneration(t, newRESTUpstream(nil), send, state, restAccount("a", 0))
+			store := NewBindings()
+			h := NewHandler(fixedSource{g}, store)
+			w := postEndpoint(h, "/v1/responses", tc.body, nil)
+			if strings.HasPrefix(w.Header().Get("Content-Type"), "text/event-stream") {
+				if !strings.Contains(w.Body.String(), "response.failed") {
+					t.Fatalf("failed stream: %s", w.Body)
+				}
+			} else {
+				replyID(t, w)
+			}
+			got := store.Saved()
+			if tc.bind {
+				if len(got) != 1 || got[0].ID != "resp_1" || got[0].Account != state.PublicID("a") || got[0].Model != "gpt-test" {
+					t.Errorf("bindings %+v, want resp_1 on a with model gpt-test", got)
+				}
+			} else if len(got) != 0 {
+				t.Errorf("unexpected bindings %+v", got)
+			}
+		})
+	}
 }
 
 func TestInputTokensAfterAnAccountSaidThePreviousResponseIsNotThere(t *testing.T) {

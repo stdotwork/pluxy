@@ -111,7 +111,7 @@ for (const shape of SHAPES) {
     expect(await top(page)).toBe(at);
   });
 
-  test(`on ${shape.name}, Back from a request's log returns to the request and its filters, with focus where Back from an account puts it`, async ({
+  test(`on ${shape.name}, Back from a request's log returns to the request and its filters, with focus on the link that opened the log`, async ({
     page,
   }) => {
     await page.setViewportSize(shape);
@@ -122,22 +122,25 @@ for (const shape of SHAPES) {
     const request = inRun(page).nth(1).getByRole("button");
     await request.click();
     const opened = hash(page);
-    const log = detail(page).locator('.facts a[href^="#/failed-requests/"]');
-    await paneStill(page);
-    await log.evaluate((el) => el.scrollIntoView({ block: "center" }));
+    const trace = detail(page).locator('.facts a[href^="#/failed-requests/"]');
+    const check = detail(page).getByRole("link", { name: "Check for a log" });
     const logText = page.getByRole("region", { name: /^Log of/ });
-    for (const leave of [
-      () => detail(page).getByRole("button", { name: "Close" }).click(),
-      () => page.goBack(),
-    ]) {
-      await log.click();
-      await expect(logText).toBeVisible();
-      await leave();
-      await expect(providerError(page)).toHaveAttribute("aria-pressed", "true");
-      expect(hash(page)).toBe(opened);
-      await expect(detail(page)).toContainText("server-error");
-      await expect(log).toBeFocused();
-      await expect(log).toBeInViewport();
+    for (const link of [trace, check]) {
+      await paneStill(page);
+      await link.evaluate((el) => el.scrollIntoView({ block: "center" }));
+      for (const [activate, leave] of [
+        [() => link.click(), () => detail(page).getByRole("button", { name: "Close" }).click()],
+        [() => link.press("Enter"), () => page.goBack()],
+      ] as const) {
+        await activate();
+        await expect(logText).toBeVisible();
+        await leave();
+        await expect(providerError(page)).toHaveAttribute("aria-pressed", "true");
+        expect(hash(page)).toBe(opened);
+        await expect(detail(page)).toContainText("server-error");
+        await expect(link).toBeFocused();
+        await expect(link).toBeInViewport();
+      }
     }
   });
 
@@ -339,3 +342,143 @@ for (const shape of SHAPES) {
     await expect(page.getByRole("searchbox", { name: "Search requests" })).toHaveValue(model);
   });
 }
+
+for (const shape of SHAPES) {
+  const submit = shape.listHides ? "click" : "Enter";
+  test(`on ${shape.name}, a full trace submitted by ${submit} searches past the loaded requests and Back restores the search`, async ({
+    page,
+  }) => {
+    const reply = await core.mgmt<{ events: { id: string }[] }>(
+      "GET",
+      "/usage/events?model=server-error&before=0&limit=1",
+    );
+    const trace = reply.body.events[0]?.id;
+    if (!trace) throw new Error("the server error has no trace ID");
+    await page.setViewportSize(shape);
+    await openRequests(page, shape.listHides ? "?failed=1&model=wrong-name-1" : "?failed=1");
+    const search = page.getByRole("searchbox", { name: "Search requests" });
+    const find = page.getByRole("button", { name: "Find in all requests" });
+    const lookups: string[] = [];
+    page.on("request", (r) => {
+      const url = new URL(r.url());
+      if (url.pathname.endsWith("/usage/events")) lookups.push(url.search);
+    });
+    await search.fill(trace.slice(0, -1));
+    await expect(find).toHaveCount(0);
+    await search.fill(` ${trace} `);
+    await expect(find).toBeVisible();
+    await expect(rowButtons(page)).toHaveCount(0);
+    expect(lookups).toEqual([]);
+    const backTo = hash(page);
+    if (submit === "click") await find.click();
+    else await search.press("Enter");
+    await expect(detail(page)).toContainText("server-error");
+    await expect(rowButtons(page)).toHaveCount(1);
+    await expect(failedOnly(page)).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Save as spreadsheet" })).toHaveCount(0);
+    expect(lookups).toEqual([`?before=0&limit=100&trace=${trace}`]);
+    const log = detail(page).getByRole("link", { name: "Check for a log" });
+    await log.click();
+    await expect(page.getByRole("region", { name: `Log of ${trace}` })).toBeVisible();
+    await page.goBack();
+    await expect(log).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(rowButtons(page)).toBeFocused();
+    await page.getByRole("button", { name: "Back to search" }).click();
+    await expect(search).toBeFocused();
+    await expect(failedOnly(page)).toBeChecked();
+    expect(hash(page)).toBe(backTo);
+  });
+}
+
+const sharedTrace = "20261201100000-0123456789abcdef";
+
+async function serveTurns(page: Page, count: number) {
+  const turns = Array.from({ length: count }, (_, i) => turn(count - i, `turn-${count - i}`, sharedTrace));
+  const reads: number[] = [];
+  await page.route("**/v0/management/usage/events?*", (route) => {
+    const params = new URL(route.request().url()).searchParams;
+    if (params.get("trace") !== sharedTrace) return route.fallback();
+    const before = Number(params.get("before"));
+    reads.push(before);
+    const matching = turns.filter((event) => !before || event.seq < before);
+    const events = matching.slice(0, Number(params.get("limit")));
+    return route.fulfill({
+      json: {
+        enabled: true,
+        trace: sharedTrace,
+        events,
+        next: events.at(-1)?.seq ?? before,
+        more: matching.length > events.length,
+        lost: false,
+      },
+    });
+  });
+  return reads;
+}
+
+test("a missing log returns to the chosen turn of a shared trace without repeating the lookup", async ({
+  page,
+}) => {
+  const live = page.locator('[data-part="refresh-state"][data-state="live"]');
+  const reads = await serveTurns(page, 2);
+  await openRequests(page, "?failed=1");
+  await expect(live).toBeVisible();
+  const field = page.getByLabel("Search requests");
+  await field.fill(sharedTrace);
+  await field.press("Enter");
+  await expect(detail(page)).toContainText("turn-2");
+  await expect(page.locator('[data-part="refreshed-at"]')).toHaveAttribute(
+    "title",
+    /Refresh to read it again/,
+  );
+  const older = page.locator('[data-seq="1"] .req-open');
+  await older.click();
+  await expect(detail(page)).toContainText("turn-1");
+  const original = page.url();
+  await detail(page).getByRole("link", { name: "Check for a log" }).click();
+  const log = page.url();
+  await page.getByRole("button", { name: "Back to request", exact: true }).click({ timeout: 5000 });
+  await expect(page).toHaveURL(original);
+  await expect(detail(page)).toContainText("turn-1");
+  await expect(detail(page)).toContainText("No log found on this computer.");
+  await expect(older).toBeFocused();
+  expect(reads).toEqual([0]);
+  await page.getByRole("button", { name: "Back to search" }).click();
+  await expect(field).toBeFocused();
+  await expect(field).toHaveValue(sharedTrace);
+  await expect(failedOnly(page)).toBeChecked();
+  await expect(live).toBeVisible();
+  await page.goto(log);
+  await expect(page.getByRole("link", { name: "Find request" })).toHaveAttribute(
+    "href",
+    `#/requests?trace=${sharedTrace}`,
+  );
+});
+
+test("refresh keeps the way to load missing turns after reopening an older turn", async ({ page }) => {
+  const reads = await serveTurns(page, 125);
+  await openRequests(page, `?trace=${sharedTrace}&turn=10`);
+  const gap = page.getByRole("button", { name: "Show missing requests" });
+  await expect(gap).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(detail(page)).toHaveCount(0);
+  await page.getByRole("button", { name: "Refresh", exact: true }).click();
+  await expect(page.getByText("Page refreshed", { exact: true })).toHaveCount(1);
+  await gap.click({ timeout: 5000 });
+  await expect(rowButtons(page)).toHaveCount(125);
+  expect(reads).toEqual([0, 11, 0, 26]);
+});
+
+test("on a phone a refreshed turn is reachable from the open details", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await serveTurns(page, 1);
+  await openPanel(page, core, `/panel/#/requests?trace=${sharedTrace}&turn=1`);
+  await signIn(page, core);
+  await expect(detail(page)).toContainText("turn-1");
+  await serveTurns(page, 2);
+  await page.getByRole("button", { name: "Refresh", exact: true }).click();
+  await expect(page.getByText("Page refreshed", { exact: true })).toHaveCount(1);
+  await detail(page).press("k");
+  await expect(detail(page)).toContainText("turn-2");
+});

@@ -85,6 +85,7 @@ export interface UsageLeftOut {
 
 export interface UsageEventsReply {
   enabled?: boolean;
+  trace?: string;
   events: UsageEvent[];
   next: number;
   more: boolean;
@@ -93,6 +94,7 @@ export interface UsageEventsReply {
 
 export type UsageFilters = Partial<
   Record<
+    | "trace"
     | "since"
     | "until"
     | "weekday"
@@ -117,8 +119,8 @@ const filtered = (filters: UsageFilters, query: URLSearchParams) => {
 };
 
 export const usageEventsApi = (host: Host) => ({
-  usageEventsBefore: (filters: UsageFilters, before: number, limit: number) => {
+  usageEventsBefore: (filters: UsageFilters, before: number, limit: number, signal?: AbortSignal) => {
     const query = filtered(filters, new URLSearchParams({ before: String(before), limit: String(limit) }));
-    return host.call<UsageEventsReply>("GET", `/usage/events?${query}`);
+    return host.call<UsageEventsReply>("GET", `/usage/events?${query}`, undefined, signal && { signal });
   },
 });

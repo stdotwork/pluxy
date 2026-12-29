@@ -14,11 +14,12 @@ const t = strings("usage.computers", {
   filter: "Filter by computer",
   open: "View computer",
   connected: "Online · View computer",
+  lastOnline: "Last known online · View computer",
   online: "Online",
   offline: "Offline",
   delay: "Usage may be delayed.",
-  one: "{computer} is offline (last seen {time}). It reports usage when it reconnects.",
-  many: "{count} computers are offline. They report usage when they reconnect.",
+  one: "{computer} was offline at the last check (last seen {time}). It reports usage when it reconnects.",
+  many: "{count} computers were offline at the last check. They report usage when they reconnect.",
   seen: "Last seen {time}",
 });
 
@@ -47,6 +48,7 @@ export function ComputerFilter(props: {
   here?: string;
   devices: readonly Device[];
   selected?: string;
+  live: boolean;
   nameOf: NameOf;
   onPick: (id: string) => void;
 }) {
@@ -57,7 +59,7 @@ export function ComputerFilter(props: {
     if (!pick) return null;
     return (
       <LinkButton variant="ghost" size="small" icon="computer" href={devicesHash({ pick })}>
-        {t(device?.online === true ? "connected" : "open")}
+        {t(device?.online === true ? (props.live ? "connected" : "lastOnline") : "open")}
       </LinkButton>
     );
   }
@@ -66,8 +68,9 @@ export function ComputerFilter(props: {
     .map((d) => ({
       value: d.id,
       label: nameOf("device", d.id),
-      hint:
-        d.online === true
+      hint: !props.live
+        ? undefined
+        : d.online === true
           ? t("online")
           : d.online === false && parseTime(d.last_seen)
             ? t("offline")
@@ -88,21 +91,30 @@ export function ComputerFilter(props: {
 export function delayedComputers(devices: readonly Device[], read: UsageRead) {
   const { device, ...others } = read.view.picks;
   const filtered = Object.values(others).some(Boolean);
-  const end = read.span.until?.getTime() ?? Date.now();
+  return offlineBefore(
+    filtered ? devices.filter((d) => read.now.devices?.some((g) => g.name === d.id)) : devices,
+    device,
+    read.span.until?.getTime(),
+  );
+}
+
+export function offlineBefore(devices: readonly Device[], device?: string, end = Date.now()) {
   return devices.flatMap((d) => {
     if (d.online !== false || (device && d.id !== device)) return [];
-    if (filtered && !read.now.devices?.some((g) => g.name === d.id)) return [];
     const seen = parseTime(d.last_seen);
     return seen && seen.getTime() < end ? [{ id: d.id, seen }] : [];
   });
 }
 
-export function UsageDelay(props: { delayed: ReturnType<typeof delayedComputers>; nameOf: NameOf }) {
+export function UsageDelay(props: {
+  delayed: ReturnType<typeof delayedComputers>;
+  nameOf: (id: string) => string;
+}) {
   const { delayed, nameOf } = props;
   const [first] = delayed;
   if (!first) return null;
   const time = (at: Date) => `${dateText(at, Date.now())}, ${formatTime(at, "clock")}`;
-  const link = (id: string) => <a href={devicesHash({ pick: id })}>{nameOf("device", id)}</a>;
+  const link = (id: string) => <a href={devicesHash({ pick: id })}>{nameOf(id)}</a>;
   return (
     <div class="notice usage-delay" data-tone="warn" role="status">
       <strong>{t("delay")}</strong>{" "}

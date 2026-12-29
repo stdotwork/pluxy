@@ -123,7 +123,11 @@ export function spanOf(view: Pick<UsageView, "range" | "day">, now = new Date())
   };
 }
 
-export function queriesOf(view: UsageView, span: UsageSpan): { now: string; before: string } {
+export function queriesOf(
+  view: UsageView,
+  span: UsageSpan,
+  breakdown = true,
+): { now: string; before: string } {
   const both = {
     ...(span.unit === "hour" ? { bucket: "1h" } : { bucket: "24h", day_basis: "local" }),
     zone: hereZone(),
@@ -134,9 +138,8 @@ export function queriesOf(view: UsageView, span: UsageSpan): { now: string; befo
       since: iso(span.since),
       ...(span.until && { until: iso(span.until) }),
       ...both,
-      split: view.by,
-      flows: "true",
-      ...(span.unit === "day" && { clock: "true" }),
+      ...(breakdown && { split: view.by, flows: "true" }),
+      ...(breakdown && span.unit === "day" && { clock: "true" }),
     }).toString(),
     before: new URLSearchParams({
       since: iso(span.before.since),

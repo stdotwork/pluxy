@@ -214,10 +214,11 @@ test("an attempt pluxy did not time is listed with no bar, and a request no acco
   expect(attemptsOf(event({ failed: true, account: undefined, tried: undefined }))).toEqual([]);
 });
 
-test("an opened request's trace is a link to its log, or copyable text only when the page says so", () => {
+test("a successful request can have a log even after Log every request is off", () => {
   expect(renderToString(<Pane e={event()} />)).toContain('href="#/failed-requests/trace-abc"');
   const text = renderToString(<Pane e={event()} trace="text" />);
-  expect(text).not.toContain('href="#/failed-requests/');
+  expect(text).toContain('href="#/failed-requests/trace-abc">Check for a log</a>');
+  expect(text).toContain("only if “Log every request” was on.");
   expect(text).toContain('data-part="trace-id"');
 });
 
@@ -231,12 +232,14 @@ test("linked requests keep the trace copyable and point to the computer that han
     const html = renderToString(<Pane e={e} />);
     expect(html).not.toContain("#/failed-requests/");
     expect(shown(html)).toContain("Study laptop");
-    expect(shown(html)).toContain("Requests → Request logs");
+    expect(shown(html)).toContain("Requests → All requests");
+    expect(shown(html)).toContain("Find in all requests");
+    expect(shown(html)).toContain("Show older");
     expect(html).toContain('aria-label="Copy trace ID trace-abc"');
     const masked = hidden(<Pane e={e} />);
     expect(masked).not.toContain("Study laptop");
     expect(masked).not.toContain(device.device);
-    expect(masked).toContain("Requests → Request logs");
+    expect(masked).toContain("Requests → All requests");
   }
   const unnamed = renderToString(<Pane e={untried({ device: device.device })} />);
   expect(unnamed).not.toContain(device.device);
@@ -417,14 +420,14 @@ test("a request whose accounts all need sign-in says so, and its main button sig
   expect(plain(now)).toContain("Needs sign-in");
   expect(now).toContain('href="#/accounts/acc_a/sign-in"');
   expect(plain(now)).toContain("Sign in again: Alpha");
-  expect(plain(now)).not.toContain("Open its log");
+  expect(plain(now)).toContain("pluxy skips the log when it tries no accounts");
   const other = renderToString(
     <Pane e={e} signIn={(id) => (id === "acc_b" ? { label: "Sign in again", href: "#/b" } : undefined)} />,
   );
   expect(plain(other)).toContain("Sign in again: Beta");
   const since = renderToString(<Pane e={e} />);
   expect(plain(since)).not.toContain("Sign in again");
-  expect(plain(since)).toContain("Open its log");
+  expect(plain(since)).toContain("Check for a log");
 });
 
 test("a request an account refused shows the reason it was given, masked in privacy mode", () => {

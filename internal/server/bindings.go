@@ -416,11 +416,59 @@ func (o jsonObject) list(field string) []jsonObject {
 	return out
 }
 
-func bindStoredResponse(store *resources.Store, reply *llm.ResponseInfo, req llm.Request, a *route.Attempt) {
-	if a == nil || reply.Format != llm.FormatOpenAIResponses || reply.Translation == nil || !reply.Translation.Passthrough || notStored(req) {
-		return
+func bindStoredResponse(stream Stream, store *resources.Store, reply *llm.ResponseInfo, req llm.Request, a *route.Attempt) Stream {
+	tr := reply.Translation
+	if a == nil || reply.Format != llm.FormatOpenAIResponses || tr == nil || reply.ID == "" || notStored(req) {
+		return stream
 	}
-	store.Bind(kindResponse, reply.ID, resources.Owner{Account: a.Public, Model: req.Model})
+	owner := resources.Owner{Account: a.Public, Model: req.Model}
+	if tr.Passthrough {
+		store.Bind(kindResponse, reply.ID, owner)
+		return stream
+	}
+	if req.Options.ThinkingSuffix == "" || tr.From != reply.Format || tr.To != reply.Format || tr.Dropped() {
+		return stream
+	}
+	return &storedResponseStream{Stream: stream, store: store, id: reply.ID, owner: owner}
+}
+
+type storedResponseStream struct {
+	Stream
+	store *resources.Store
+	id    string
+	owner resources.Owner
+}
+
+func (s *storedResponseStream) Next() llm.Event {
+	ev := s.Stream.Next()
+	if ev.Type == llm.EventFinish && confirmsStoredResponse(ev.Raw, s.id) {
+		s.store.Bind(kindResponse, s.id, s.owner)
+	}
+	return ev
+}
+
+func confirmsStoredResponse(raw json.RawMessage, id string) bool {
+	type response struct {
+		ID, Object, Status string
+		Store              *bool
+	}
+	var final struct {
+		response
+		Type     string
+		Response response
+	}
+	if json.Unmarshal(raw, &final) != nil {
+		return false
+	}
+	r := final.response
+	switch final.Type {
+	case "response.completed", "response.incomplete":
+		r = final.Response
+	case "":
+	default:
+		return false
+	}
+	return r.Object == "response" && r.ID == id && (r.Status == "completed" || r.Status == "incomplete") && (r.Store == nil || *r.Store)
 }
 
 func notStored(req llm.Request) bool {

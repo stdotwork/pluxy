@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/stdotwork/pluxy/internal/private"
+	"github.com/stdotwork/pluxy/internal/server"
 	"github.com/stdotwork/pluxy/internal/usage"
 	"github.com/stdotwork/pluxy/management"
 )
@@ -143,6 +144,14 @@ func withRemainder(u management.UsageReply, name string) []usage.Group {
 	return append(groups, usage.Group{Name: name, Totals: rest})
 }
 
+func (o *opts) setTrace(id string) error {
+	if !server.IsTraceID(id) {
+		return errors.New("use a full trace ID such as 20261109061500-3f9a0c2e5b7d4e18")
+	}
+	o.requestTrace = id
+	return nil
+}
+
 func runUsageEvents(x *invocation) error {
 	if x.opts.limit < 0 {
 		return usageError{"--limit must be 0 or greater (0 uses core's default of 100)"}
@@ -178,7 +187,7 @@ func runUsageEvents(x *invocation) error {
 		q.Set("limit", strconv.Itoa(cmp.Or(x.opts.limit, eventsOnTerminal)))
 	}
 	var r management.UsageEventsReply
-	return x.call(http.MethodGet, "/usage/events", q, nil, &r, func() {
+	show := func() {
 		if x.draw(func(width int) []line { return x.around(false, true).pastRequests(r, width) }) {
 			return
 		}
@@ -254,7 +263,27 @@ func runUsageEvents(x *invocation) error {
 			rows = append(rows, row)
 		}
 		x.table(rows)
-	})
+	}
+	trace := x.opts.requestTrace
+	if trace == "" {
+		return x.call(http.MethodGet, "/usage/events", q, nil, &r, show)
+	}
+	q.Set("trace", trace)
+	if !q.Has("after") && !q.Has("before") {
+		q.Set("before", "0")
+	}
+	body, err := x.client.Call(x.ctx, http.MethodGet, "/usage/events", q, nil, &r)
+	if err != nil {
+		return err
+	}
+	if r.Trace != trace || slices.ContainsFunc(r.Events, func(e usage.Event) bool { return e.ID != trace }) {
+		return errors.New("this core did not filter by trace ID. Please update it to use --trace")
+	}
+	if x.json {
+		return x.writeBody(body)
+	}
+	show()
+	return nil
 }
 
 const usageExportPage = 1000
