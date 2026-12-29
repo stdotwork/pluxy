@@ -10,9 +10,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stdotwork/pluxy/internal/cred"
 	"github.com/stdotwork/pluxy/internal/link"
 	"github.com/stdotwork/pluxy/internal/route"
 	"github.com/stdotwork/pluxy/internal/usage"
+	"github.com/stdotwork/pluxy/sdk/protocol"
 )
 
 func TestSpendingStopsPaidRequests(t *testing.T) {
@@ -199,4 +201,35 @@ func TestSimultaneousHoldsShareOneBudget(t *testing.T) {
 	check(.03, .97)
 	c.holdSpend("", link.SpendRequest{Cancel: true, ID: "fits"})
 	check(.03, .8)
+}
+
+func TestDeviceAppliesHomeSettingsDuringSpendLimitEdit(t *testing.T) {
+	setTestHome(t)
+	home, _ := startCoreWith(t, homeConfig)
+	device, _ := startCoreWith(t, deviceConfig)
+	_, err := device.creds.Create(cred.Record{
+		ID: "local", Extension: "test/local", State: cred.StateActive,
+		Account:    route.Account{ID: "local"},
+		Credential: protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: t.Name()},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	linkCores(t, home, device)
+	waitFor(t, "initial routing", func() bool { return device.Config().Routing.MaxAttempts == 4 })
+
+	m := device.Management()
+	stays := m.StaysHere
+	m.StaysHere = func(r cred.Record) (*bool, string) {
+		update := manageCall(t, home.Management(), "PATCH", "/settings", `{"routing":{"max_attempts":8}}`)
+		if update.Code != 200 {
+			t.Fatalf("home settings: %d %s", update.Code, update.Body)
+		}
+		waitFor(t, "updated routing during account lookup", func() bool { return device.Config().Routing.MaxAttempts == 8 })
+		return stays(r)
+	}
+	save := manageCall(t, m, "PUT", "/spending", `{"revision":0,"limits":[{"by":"account","id":"local","period":"day","action":"stop","usd":1}]}`)
+	if save.Code != 200 || device.Config().Routing.MaxAttempts != 8 {
+		t.Fatalf("spending: %d %s, routing attempts: %d", save.Code, save.Body, device.Config().Routing.MaxAttempts)
+	}
 }

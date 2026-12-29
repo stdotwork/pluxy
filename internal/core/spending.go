@@ -29,6 +29,8 @@ type spendLimit struct {
 	Action string  `json:"action"`
 }
 
+func (l spendLimit) key() [3]string { return [3]string{l.By, l.ID, l.Period} }
+
 type spendStop struct {
 	By    string    `json:"by"`
 	ID    string    `json:"id"`
@@ -203,9 +205,22 @@ func (s *spending) conditions(out map[string]string, now time.Time) {
 	}
 }
 
+func (s *spending) limitIndex(revision uint64) map[[3]string]int {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if revision != s.saved.Revision {
+		return nil
+	}
+	index := make(map[[3]string]int, len(s.saved.Limits))
+	for i, rule := range s.saved.Limits {
+		index[rule.key()] = i
+	}
+	return index
+}
+
 func (c *Core) handleSpending(m *server.Management) {
 	s := &c.spending
-	reply := func(w http.ResponseWriter) {
+	reply := func() spendSettings {
 		out := spendSettings{Revision: s.saved.Revision, Limits: slices.Clone(s.saved.Limits)}
 		now := time.Now()
 		for i, rule := range out.Limits {
@@ -215,12 +230,13 @@ func (c *Core) handleSpending(m *server.Management) {
 				out.Limits[i].Spent = 0
 			}
 		}
-		respond.JSON(w, 200, out)
+		return out
 	}
 	m.Handle("GET /spending", func(w http.ResponseWriter, r *http.Request) {
 		s.mu.RLock()
-		defer s.mu.RUnlock()
-		reply(w)
+		out := reply()
+		s.mu.RUnlock()
+		respond.JSON(w, 200, out)
 	})
 	m.Handle("PUT /spending", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
@@ -236,17 +252,42 @@ func (c *Core) handleSpending(m *server.Management) {
 		}
 		seen := map[[3]string]bool{}
 		for _, l := range req.Limits {
-			id := [3]string{l.By, l.ID, l.Period}
+			id := l.key()
 			if seen[id] || l.ID == "" || l.By != "account" && l.By != "key" || l.Period != "day" && l.Period != "month" || l.Action != "warn" && l.Action != "stop" || l.USD < 0.01 || l.USD > 1e6 {
 				respond.Error(w, 400, "invalid_request", "Choose one daily and one monthly limit per key or account, from $0.01 to $1,000,000.")
 				return
 			}
 			seen[id] = true
 		}
-		s.mu.Lock()
-		defer s.mu.Unlock()
-		if req.Revision != s.saved.Revision {
+		conflict := func() {
 			respond.Error(w, 409, "conflict", "Spend limits changed. Refresh Usage and try again.")
+		}
+		existing := s.limitIndex(req.Revision)
+		if existing == nil {
+			conflict()
+			return
+		}
+		for _, l := range req.Limits {
+			if _, ok := existing[l.key()]; ok {
+				continue
+			}
+			valid := false
+			if l.By == "account" {
+				a, ok := m.View(l.ID)
+				valid = ok && (a.Kind == protocol.CredentialAPIKey || a.Kind == "service_account" || a.SpendPaidUsage)
+			} else {
+				_, _, valid = c.Config().CallerWithKey(l.ID)
+			}
+			if !valid || !c.Config().Usage.On() {
+				respond.Error(w, 400, "invalid_request", "Choose an API account or client key and turn on usage recording.")
+				return
+			}
+		}
+
+		s.mu.Lock()
+		if req.Revision != s.saved.Revision {
+			s.mu.Unlock()
+			conflict()
 			return
 		}
 		next := spendSettings{Holds: s.saved.Holds, Revision: req.Revision + 1, Limits: []spendRule{}}
@@ -255,25 +296,13 @@ func (c *Core) handleSpending(m *server.Management) {
 		for _, l := range req.Limits {
 			start, reset := spendPeriod(now, l.Period)
 			rule := spendRule{spendLimit: l, Reset: reset}
-			existing := slices.IndexFunc(s.saved.Limits, func(old spendRule) bool { return old.By == l.By && old.ID == l.ID && old.Period == l.Period })
-			if existing >= 0 {
-				old := s.saved.Limits[existing]
+			if i, ok := existing[l.key()]; ok {
+				old := s.saved.Limits[i]
 				if old.Reset.Equal(reset) {
 					rule.Spent = old.Spent
 					rule.through = old.through
 				}
 			} else {
-				valid := false
-				if l.By == "account" {
-					a, ok := m.View(l.ID)
-					valid = ok && (a.Kind == protocol.CredentialAPIKey || a.Kind == "service_account" || a.SpendPaidUsage)
-				} else {
-					_, _, valid = c.Config().CallerWithKey(l.ID)
-				}
-				if !valid || !c.Config().Usage.On() {
-					respond.Error(w, 400, "invalid_request", "Choose an API account or client key and turn on usage recording.")
-					return
-				}
 				sum, ok := summaries[l.Period]
 				if !ok {
 					sum = c.usage.Snapshot(usage.Filter{Since: start, Until: reset}, time.Hour, 0, usage.Detail{})
@@ -294,12 +323,15 @@ func (c *Core) handleSpending(m *server.Management) {
 			next.Limits = append(next.Limits, rule)
 		}
 		if s.write(next) != nil {
+			s.mu.Unlock()
 			respond.Error(w, 500, "internal", "Could not save spend limits.")
 			return
 		}
 		s.saved = next
 		s.broken = false
+		out := reply()
+		s.mu.Unlock()
 		c.lender.poke()
-		reply(w)
+		respond.JSON(w, 200, out)
 	})
 }
