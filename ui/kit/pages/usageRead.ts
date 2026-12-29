@@ -124,8 +124,6 @@ export function useUsage(view: UsageView, source: Source): UsageLoaded {
     } else if ("matches" in source && !source.matches(signal.event)) return;
     setPending(true);
   });
-  // Coalesce bursts, including deliveries from linked computers. A slow read
-  // finishes before the next starts, even if traffic never stops.
   useEffect(() => {
     if (!pending || loading) return;
     const shown = () => {

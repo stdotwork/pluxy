@@ -57,7 +57,6 @@ export function RequestsChart(props: {
       if (!row) return false;
       if (view.day && dayValue(new Date(row.timestamp)) !== view.day) return false;
       const { provider, model, key, device, account } = view.picks;
-      // A local completion can arrive before the local computer ID does.
       const here = props.here ?? (row.device ? undefined : device);
       return matchesFilters(row, { provider, model, key_id: key, device, account }, here);
     },
