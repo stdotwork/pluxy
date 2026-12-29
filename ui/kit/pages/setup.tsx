@@ -307,7 +307,8 @@ export function SetupPage(props: { options?: SetupOptions }) {
   const nav: SetupNav = {
     moved,
     next: () => {
-      checkTools.current = current === "tools";
+      checkTools.current = current === "tools" && !connected.some((c) => proofs[c.id]?.phase === "sending");
+      if (checkTools.current) setProofs({});
       go(steps[index + 1] ?? current);
     },
     back: index > 0 ? () => go(steps[index - 1] ?? current) : undefined,

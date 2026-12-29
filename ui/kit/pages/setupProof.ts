@@ -58,9 +58,14 @@ export function proofOfRequest(e: UsageEvent): Proof {
   };
 }
 
-export function afterRequest(now: Proof | undefined, e: UsageEvent): Proof | undefined {
+export function afterRequest(
+  now: Proof | undefined,
+  e: UsageEvent,
+  configuredModel?: string,
+): Proof | undefined {
   if (now?.phase === "sending") return now;
-  if (now?.phase === "passed" && (now.request === e.id || e.failed)) return now;
+  if (configuredModel && e.model !== configuredModel) return now;
+  if (now?.phase === "passed" && (now.request === e.id || (!configuredModel && e.failed))) return now;
   return proofOfRequest(e);
 }
 

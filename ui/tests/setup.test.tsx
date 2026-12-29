@@ -1189,6 +1189,122 @@ test("Check connection sends one request as each connected tool and says who ans
   expect(w.sent("POST", "/setup/clients/claude-code/test")).toHaveLength(1);
 });
 
+test("Check connection checks again after a pass or failure, with the new request link", async () => {
+  let attempt = 0;
+  const { w, m } = await mount({
+    ...READY,
+    reply: (c) => {
+      if (!c.path.endsWith("/test")) return;
+      attempt++;
+      if (attempt === 2)
+        return { status: 422, error: { code: "unserved", message: "No account serves model-a" } };
+      return {
+        status: 200,
+        body: { result: { ok: true, model: "model-a", latency_ms: 5, request_id: `check-${attempt}` } },
+      };
+    },
+  });
+  await checkTools(m.root);
+  const trace = () => attribute(linkIn(must(proofs(m.root)[0]), "See the request"), "href");
+  expect(trace()).toContain("check-1");
+  await press(buttonIn(foot(m.root), "Back"));
+  await press(buttonIn(foot(m.root), "Check connection"));
+  expect(states(m.root)).toEqual(["failed"]);
+  expect(text(m.root)).toContain("No account serves model-a");
+  expect(text(m.root)).not.toContain("See the request");
+  await checkTools(m.root);
+  expect(states(m.root)).toEqual(["passed"]);
+  expect(trace()).toContain("check-3");
+  expect(w.sent("POST", "/setup/clients/claude-code/test")).toHaveLength(3);
+});
+
+test("a tool can be checked again on its own without charging for the others", async () => {
+  const { w, m } = await mount({
+    ...READY,
+    clients: [CONNECTED, client("codex", "Codex", { state: "configured" })],
+  });
+  await checkTools(m.root);
+  expect(text(m.root)).toContain("cost money");
+  await press(buttonIn(must(proofs(m.root)[1]), "Check again"));
+  expect(w.sent("POST", "/setup/clients/claude-code/test")).toHaveLength(1);
+  expect(w.sent("POST", "/setup/clients/codex/test")).toHaveLength(2);
+  expect(states(m.root)).toEqual(["passed", "passed"]);
+});
+
+test("other models on the same key neither fail a waiting tool nor clear a failure", async () => {
+  const { w, m } = await mount({ ...READY, clients: [KEYED] });
+  expect(text(m.root)).toContain("Open Claude Code and send it a message using model-a.");
+  await w.emit("request.finished", finished({ failed: true, model: "other" }));
+  expect(states(m.root)).toEqual(["waiting"]);
+  await w.emit("request.finished", finished({ id: "check", failed: true, status: 404 }));
+  expect(states(m.root)).toEqual(["failed"]);
+  await w.emit("request.finished", finished({ id: "other-pass", model: "other" }));
+  expect(states(m.root)).toEqual(["failed"]);
+  await w.emit("request.finished", finished({ id: "right-model" }));
+  expect(states(m.root)).toEqual(["passed"]);
+  expect(attribute(linkIn(must(proofs(m.root)[0]), "See the request"), "href")).toContain("right-model");
+});
+
+test("a failed request on the configured model replaces a previous success only for that tool", async () => {
+  const { w, m } = await mount({
+    ...READY,
+    clients: [KEYED, client("codex", "Codex", { state: "configured", key_id: "key-2" })],
+  });
+  await checkTools(m.root);
+  await w.emit("request.finished", finished({ failed: true, model: "other" }));
+  expect(states(m.root)).toEqual(["passed", "passed"]);
+  await w.emit("request.finished", finished({ id: "next", failed: true, status: 404, error: "No model" }));
+  expect(states(m.root)).toEqual(["failed", "passed"]);
+  expect(must(proofs(m.root)[0]).textContent).toContain("No model");
+  await press(buttonIn(must(proofs(m.root)[0]), "Try again"));
+  expect(states(m.root)).toEqual(["passed", "passed"]);
+  expect(w.sent("POST", "/setup/clients/claude-code/test")).toHaveLength(2);
+  expect(w.sent("POST", "/setup/clients/codex/test")).toHaveLength(1);
+});
+
+test("returning to a pending check from Tools never sends it twice", async () => {
+  const pending = Promise.withResolvers<{ status: number; body: object }>();
+  const { w, m } = await mount({
+    ...READY,
+    reply: (c) => (c.path.endsWith("/test") ? pending.promise : undefined),
+  });
+  await checkTools(m.root);
+  await checkTools(m.root);
+  expect(w.sent("POST", "/setup/clients/claude-code/test")).toHaveLength(1);
+  expect(states(m.root)).toEqual(["sending"]);
+  await act(async () =>
+    pending.resolve({ status: 200, body: { result: { ok: true, model: "model-a", latency_ms: 50 } } }),
+  );
+  await flush();
+  expect(states(m.root)).toEqual(["passed"]);
+});
+
+test("an old response cannot replace a newer check after a tool is reconnected", async () => {
+  const first = Promise.withResolvers<{ status: number; body: object }>();
+  let attempts = 0;
+  const { w, m } = await mount({
+    ...READY,
+    reply: (c) =>
+      c.path === "/setup/clients/claude-code/test" && ++attempts === 1 ? first.promise : undefined,
+  });
+  await checkTools(m.root);
+  const scan = async (tool: typeof CONNECTED) => {
+    w.state.setup.found.clients = [tool];
+    fakeWindow().dispatch("focus");
+    await flush();
+    await checkTools(m.root);
+  };
+  await scan(client("codex", "Codex", { state: "configured" }));
+  await scan(KEYED);
+  expect(attempts).toBe(2);
+  expect(states(m.root)).toEqual(["passed"]);
+  await act(async () =>
+    first.resolve({ status: 200, body: { result: { ok: false, error: "old failure" } } }),
+  );
+  await flush();
+  expect(states(m.root)).toEqual(["passed"]);
+});
+
 test("a rescan during a check never tests disconnected or newly found tools", async () => {
   const first = Promise.withResolvers<{ status: number; body: object }>();
   const { w, m } = await mount({
@@ -1288,7 +1404,7 @@ test("which tools wait for their own request follows the accounts that serve the
   expect(needsOwnRequest({ model: "model-a" }, [key], undefined)).toBe(false);
 });
 
-test("a request while the test runs does not end it, and a later failure does not undo a success", () => {
+test("a pending check ignores requests, and without a configured model a failure preserves an earlier success", () => {
   const e = finished() as never;
   const failed = finished({ failed: true, error: "limit reached" }) as never;
   expect(afterRequest({ phase: "sending" }, e)).toEqual({ phase: "sending" });
