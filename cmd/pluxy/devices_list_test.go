@@ -45,11 +45,11 @@ func TestDeviceListJSONKeepsTheSystemsRawName(t *testing.T) {
 func TestDeviceListsDistinguishOldReportsFromCurrentProblems(t *testing.T) {
 	reply := `{"devices":[
 		{"id":"a","name":"Desk","online":true,"since":"2026-12-16T10:00:00Z",
-		 "status":{"reported_at":"2026-12-16T10:00:00Z","accounts":[{"id":"private-account","state":"needs_login"},{"id":"two","state":"exhausted"},{"id":"three","state":"needs_login","disabled":true}],
+		 "status":{"reported_at":"2026-12-16T10:00:00Z","routing_current":false,"accounts":[{"id":"private-account","state":"needs_login"},{"id":"two","state":"exhausted"},{"id":"three","state":"needs_login","disabled":true}],
 		 "packages":[{"id":"test/alpha","state":"crashed"}],"tools":[{"id":"codex","name":"Codex","state":"needs-update"}]}},
 		{"id":"b","name":"Lab","online":true,"since":"2026-12-16T10:01:00Z",
 		 "status":{"reported_at":"2026-12-16T10:00:00Z","accounts":[{"id":"private-account","state":"banned"}],"packages":[]}},
-		{"id":"c","name":"Away","online":false,"status":{"reported_at":"2026-12-16T10:00:00Z","accounts":[],"packages":[]}},
+		{"id":"c","name":"Away","online":false,"status":{"routing_current":true,"routing_state":"applied","reported_at":"2026-12-16T10:00:00Z","accounts":[],"packages":[]}},
 		{"id":"d","name":"Empty","online":true,"since":"2026-12-16T10:00:00Z","limited_to":[],
 		 "status":{"reported_at":"2026-12-16T10:01:00Z","accounts":[],"packages":[]}},
 		{"id":"e","name":"Older","online":true},
@@ -80,6 +80,12 @@ func TestDeviceListsDistinguishOldReportsFromCurrentProblems(t *testing.T) {
 			if !strings.Contains(row, want) {
 				t.Errorf("%s lacks %q for %s in %q", name, want, device, row)
 			}
+		}
+		if !strings.Contains(strings.ToLower(got), "routing") || !strings.Contains(strings.Join(strings.Fields(got), " "), "3 issues pending") {
+			t.Errorf("%s lacks pending routing alongside account, package and tool issues:\n%s", name, got)
+		}
+		if strings.Contains(got, "applied") {
+			t.Errorf("%s shows a routing success from a disconnected computer:\n%s", name, got)
 		}
 		if strings.Contains(got, "private-") {
 			t.Errorf("%s leaked account details", name)
@@ -114,16 +120,30 @@ func TestDeviceListSeparatesAvailableAccountsFromSavedAccess(t *testing.T) {
 	}
 }
 
-func TestDeviceRoutingUsesTheCurrentConnection(t *testing.T) {
+func TestDeviceRoutingUsesTheCurrentConnectionAndSettings(t *testing.T) {
 	for _, tc := range []struct {
 		name, fields, summary, detail string
+		advice                        bool
 	}{
-		{"same second, previous link", `"current":false,"routing_state":"failed"`, "before reconnect", "before reconnect"},
-		{"same second, current link", `"current":true,"routing_state":"failed"`, "routing failed", "failed to apply"},
-		{"rejection", `"current":true,"routing_state":"rejected"`, "routing rejected", "rejected"},
-		{"format", `"current":true,"routing_state":"incompatible"`, "routing mismatch", "unsupported format"},
-		{"recovery", `"current":true,"routing_state":"applied"`, "1 account", "reported as applied"},
-		{"unknown future state", `"current":true,"routing_state":"private-value"`, "1 account", "last report"},
+		{"same second, previous link", `"current":false,"routing_state":"failed"`, "before reconnect", "before reconnect", false},
+		{"previous link success", `"current":false,"routing_current":true,"routing_state":"applied"`, "before reconnect", "before reconnect", false},
+		{"same second, current link", `"current":true,"routing_state":"failed"`, "failed", "failed to apply", true},
+		{"rejection", `"current":true,"routing_state":"rejected"`, "rejected", "rejected", true},
+		{"format", `"current":true,"routing_state":"incompatible"`, "mismatch", "unsupported format", true},
+		{"older home", `"current":true,"routing_state":"applied"`, "unknown", "reported as applied. this may predate your changes", false},
+		{"older progress", `"current":true,"routing_state":"applying"`, "unknown", "was applying home routing", false},
+		{"unknown future state", `"current":true,"routing_state":"private-value"`, "1 account", "last report", false},
+		{"no confirmation", `"current":true,"routing_current":false`, "pending", "confirm the latest home routing settings", false},
+		{"previous success", `"current":true,"routing_current":false,"routing_state":"applied"`, "pending", "confirm the latest home routing settings", false},
+		{"previous failure", `"current":true,"routing_current":false,"routing_state":"failed"`, "pending", "confirm the latest home routing settings", false},
+		{"in progress", `"current":true,"routing_current":true,"routing_state":"applying"`, "applying", "applying the latest home routing settings", false},
+		{"success", `"current":true,"routing_current":true,"routing_state":"applied"`, "applied", "applied the latest home routing settings", false},
+		{"failure", `"current":true,"routing_current":true,"routing_state":"failed"`, "failed", "latest home routing settings failed to apply", true},
+		{"latest rejected", `"current":true,"routing_current":true,"routing_state":"rejected"`, "rejected", "rejected the latest home routing settings", true},
+		{"latest incompatible", `"current":true,"routing_current":true,"routing_state":"incompatible"`, "mismatch", "latest home routing settings use an unsupported format", true},
+		{"unknown", `"current":true,"routing_current":true,"routing_state":"unknown"`, "unknown", "latest home routing settings is unknown", false},
+		{"missing result", `"current":true,"routing_current":true`, "unknown", "latest home routing settings is unknown", false},
+		{"future result", `"current":true,"routing_current":true,"routing_state":"private-value"`, "unknown", "latest home routing settings is unknown", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			reply := `{"devices":[{"id":"a","name":"Desk","online":true,"since":"2026-12-16T10:00:00Z",
@@ -139,9 +159,10 @@ func TestDeviceRoutingUsesTheCurrentConnection(t *testing.T) {
 			if code != 0 || errOut != "" {
 				t.Fatalf("device list: %d %q", code, errOut)
 			}
-			for _, got := range []string{list, plainLines(o.deviceLines(r, 60)), plainLines(o.deviceRows(40))} {
-				if !strings.Contains(got, tc.summary) || strings.Contains(got, "private-value") {
-					t.Errorf("device list lacks %q or leaked an unknown state:\n%s", tc.summary, got)
+			for _, got := range []string{list, plainLines(o.deviceLines(r, 40)), plainLines(o.deviceLines(r, 60)), plainLines(o.deviceRows(40))} {
+				if !strings.Contains(got, tc.summary) || strings.Contains(got, "private-value") ||
+					strings.Contains(got, "applied") != (tc.summary == "applied") {
+					t.Errorf("device list lacks %q or shows the wrong state:\n%s", tc.summary, got)
 				}
 			}
 			show, errOut, code := runLogs(srv, false, "device", "show", "Desk")
@@ -150,8 +171,10 @@ func TestDeviceRoutingUsesTheCurrentConnection(t *testing.T) {
 			}
 			for _, got := range []string{show, plainLines(o.deviceDetail(r.Devices[0], 60))} {
 				text := strings.ToLower(strings.Join(strings.Fields(got), " "))
-				if !strings.Contains(text, tc.detail) || strings.Contains(text, "private-value") || strings.Contains(text, "latest") ||
-					strings.Contains(text, "pluxy link status") != strings.HasPrefix(tc.summary, "routing") {
+				if !strings.Contains(text, tc.detail) || strings.Contains(text, "private-value") ||
+					strings.Contains(text, "applied") != strings.Contains(tc.detail, "applied") ||
+					strings.Contains(text, "latest") != strings.Contains(tc.detail, "latest") ||
+					strings.Contains(text, "pluxy link status") != tc.advice {
 					t.Errorf("device show lacks %q or has incorrect routing advice:\n%s", tc.detail, got)
 				}
 			}

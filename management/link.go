@@ -120,14 +120,17 @@ type DeviceTool struct {
 }
 
 type DeviceStatus struct {
-	Current      *bool           `json:"current,omitempty"`
-	RoutingState string          `json:"routing_state,omitempty"`
-	Tools        []DeviceTool    `json:"tools,omitempty"`
-	ReportedAt   time.Time       `json:"reported_at"`
-	Accounts     []DeviceAccount `json:"accounts"`
-	MoreAccounts int             `json:"more_accounts,omitempty"`
-	Packages     []DevicePackage `json:"packages"`
-	MorePackages int             `json:"more_packages,omitempty"`
+	Current *bool `json:"current,omitempty"`
+	// RoutingCurrent says whether RoutingState describes the latest settings
+	// shared with this device. It is absent if the home cannot tell.
+	RoutingCurrent *bool           `json:"routing_current,omitempty"`
+	RoutingState   string          `json:"routing_state,omitempty"`
+	Tools          []DeviceTool    `json:"tools,omitempty"`
+	ReportedAt     time.Time       `json:"reported_at"`
+	Accounts       []DeviceAccount `json:"accounts"`
+	MoreAccounts   int             `json:"more_accounts,omitempty"`
+	Packages       []DevicePackage `json:"packages"`
+	MorePackages   int             `json:"more_packages,omitempty"`
 }
 
 type DeviceAccount struct {

@@ -149,12 +149,8 @@ func (o *overview) deviceDetail(d management.Device, width int) []line {
 		out = append(append(out, toned(quiet, "It has not said which accounts it runs since this pluxy started.").wrap(width)...), nil)
 	} else {
 		out = append(out, toned(strong, "Last report  ").say(plainTone, reportTime(d)).wrap(width)...)
-		if summary, detail := reportedRouting(d); detail != "" {
-			t := quiet
-			if summary != "" {
-				t = warn
-			}
-			out = append(out, toned(t, detail).wrap(width)...)
+		if r := reportedRouting(d); r.detail != "" {
+			out = append(out, toned(r.tone, r.detail).wrap(width)...)
 		}
 		var rows [][]line
 		accounts := slices.Clone(s.Accounts)

@@ -984,7 +984,7 @@ func (n *Node) greet(ctx context.Context, l *homeLink, r *route) (*websocket.Con
 	}
 	ws.SetReadLimit(maxLeases)
 	var hello message
-	err = wsjson.Write(ctx, ws, message{Type: msgHello, CoreID: n.self.CoreID, Name: cmpOr(l.Name, n.self.Name), Version: n.self.Version, OS: n.self.OS, Tells: []string{tellsLimits}})
+	err = wsjson.Write(ctx, ws, message{Type: msgHello, CoreID: n.self.CoreID, Name: cmpOr(l.Name, n.self.Name), Version: n.self.Version, OS: n.self.OS, Tells: []string{tellsLimits, tellsRouting}})
 	if err == nil {
 		err = wsjson.Read(ctx, ws, &hello)
 	}
@@ -1015,13 +1015,14 @@ func (n *Node) stay(ctx context.Context, l *homeLink, r *route, ws *websocket.Co
 	var online func()
 	if n.link == l {
 		n.homeVer, n.homeLimits = clean(hello.Version), slices.Contains(hello.Tells, tellsLimits)
+		n.routing.receipt = ""
 		n.online, online = p, n.onOnline
 	}
 	n.mu.Unlock()
 	n.setConnection(l, management.ConnectionOnline, "")
 	log.Printf("link: connected to %s (%s)", l.HomeName, r.address)
 	go n.sendMissing(sctx, p)
-	go n.sendStatus(sctx, p)
+	sending.Go(func() { n.sendStatus(sctx, p) })
 	go n.sendUpdates(sctx, p, l)
 	go n.sendRunning(sctx, p)
 	if online != nil {
@@ -1119,7 +1120,7 @@ func (n *Node) fromHome(p *peer, l *homeLink) handlers {
 			return nil
 		}),
 		msgSettings: func(_ context.Context, raw json.RawMessage) error {
-			n.receiveSettings(l, raw)
+			n.receiveSettings(p, l, raw)
 			return nil
 		},
 		msgSpendAnswer: on(func(_ context.Context, m spendAnswer) error { n.spendAnswer(p, m); return nil }),

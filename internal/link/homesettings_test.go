@@ -83,12 +83,14 @@ func TestADeviceKeepsItsSettingsWhenTheHomeSendsAFormatItDoesNotRead(t *testing.
 	eventually(t, "the device gets the home's settings", func() bool { return string(got.last().Config) == `{"routing":{}}` })
 
 	p.node.mu.Lock()
-	l := p.node.link
+	h := p.node.fromHome(p.node.online, p.node.link)[msgSettings]
 	p.node.mu.Unlock()
-	h := p.node.fromHome(nil, l)[msgSettings]
 	newer, _ := json.Marshal(map[string]any{"type": msgSettings, "format": SettingsFormat + 1, "config": map[string]any{"routing": map[string]any{"strategy": "x"}}})
 	if err := h(context.Background(), newer); err != nil {
 		t.Fatal(err)
+	}
+	if got := p.node.Status().RoutingSync.State; got != "incompatible" {
+		t.Fatalf("unknown settings format: %s", got)
 	}
 	if s := p.node.HomeSettings(); string(s.Config) != `{"routing":{}}` {
 		t.Errorf("after a settings message of another format the device has %s, want the ones it had", s.Config)
@@ -208,6 +210,10 @@ func TestRoutingSyncBelongsToOneLinkAcrossReconnects(t *testing.T) {
 	check("applied", n.Status().RoutingSync.LastAppliedAt)
 	n.Stop()
 	n = p.newNode(t)
+	fastStatus(n)
 	eventually(t, "the device reconnects with cached settings", func() bool { return online(n) && p.home.AnyOnline() })
 	check("unknown", nil)
+	if s := list(t, p.home).Devices[0].Status; s.RoutingCurrent == nil || !*s.RoutingCurrent {
+		t.Fatal("the new connection never confirmed receipt of the cached settings")
+	}
 }

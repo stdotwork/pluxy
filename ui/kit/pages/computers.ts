@@ -98,11 +98,15 @@ const routing = strings("computerRouting", {
 });
 
 export function routingReport(d: Device) {
-  const state = d.status?.routing_state;
-  if (!state || reportTiming(d) !== "current") return;
+  const s = d.status;
+  if (!s || reportTiming(d) !== "current") return;
+  const state = s.routing_current === false ? "waiting" : s.routing_state;
+  if (state === "applying" && !s.routing_current) return { state: "wasApplying" } as const;
+  if (state === "waiting" || state === "applying") return { state, pending: true } as const;
   if (state === "failed" || state === "rejected" || state === "incompatible")
     return { state, issue: routing(state) };
-  if (state === "applying" || state === "applied") return { state };
+  if (state === "applied") return { state: s.routing_current === true ? "applied" : "earlier" } as const;
+  if (s.routing_current) return { state: "unreported" } as const;
 }
 
 export function needsUpdate(c: Computer) {
@@ -140,14 +144,15 @@ export function shownNames(
   computers: readonly { id: string; name: string }[],
   p: Privacy,
 ): Map<string, string> {
-  const shown = computers.map((c) => ({ id: c.id, name: p.id(c.name) }));
-  const alike = (name: string) => shown.filter((c) => c.name === name).length > 1;
-  return new Map(
-    shown.map(({ id, name }) => [
-      id,
-      p.on && id !== HERE && id !== HOME && alike(name) ? `${name} · ${id.slice(0, 6)}` : name,
-    ]),
-  );
+  const shown = new Map(computers.map((c) => [c.id, p.id(c.name)]));
+  if (!p.on) return shown;
+  const counts = new Map<string, number>();
+  for (const name of shown.values()) counts.set(name, (counts.get(name) ?? 0) + 1);
+  for (const [id, name] of shown) {
+    if (id !== HERE && id !== HOME && (counts.get(name) ?? 0) > 1)
+      shown.set(id, `${name} · ${id.slice(0, 6)}`);
+  }
+  return shown;
 }
 
 export function activityComputerNames(
@@ -375,6 +380,7 @@ export const COMPUTER_FILTERS = [
   "unknown",
   "never",
   "attention",
+  "routing",
   "failed",
   "running",
 ] as const;
@@ -397,6 +403,8 @@ export function passes(c: Computer, filter: ComputerFilter, find = ""): boolean 
       return !!c.traffic?.running.length;
     case "failed":
       return failures(c) > 0;
+    case "routing":
+      return !!c.routing?.pending;
     case "attention":
       return !!c.routing?.issue || (c.problem !== undefined && c.problem.kind !== "adding") || needsUpdate(c);
     default: {

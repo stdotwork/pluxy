@@ -218,7 +218,7 @@ func runDevices(x *invocation) error {
 		}
 		if len(r.Devices) > 0 {
 			joined := slices.ContainsFunc(r.Devices, func(d management.Device) bool { return d.Code != "" })
-			rows := [][]string{{"NAME", "STATE", "LAST REPORT", "VERSION", "OS", "LAST SEEN", "ADDRESS", "LAST HOUR", "TODAY", "MISSING PROVIDERS", "ID"}}
+			rows := [][]string{{"NAME", "STATE", "LAST REPORT", "ROUTING", "VERSION", "OS", "LAST SEEN", "ADDRESS", "LAST HOUR", "TODAY", "MISSING PROVIDERS", "ID"}}
 			if joined {
 				rows[0] = append(rows[0], "JOIN CODE")
 			}
@@ -234,7 +234,7 @@ func runDevices(x *invocation) error {
 				if d.LastSeen != nil {
 					seen = d.LastSeen.Local().Format(time.DateTime)
 				}
-				rows = append(rows, []string{x.cell(d.Name), state, deviceReport(d).plain(), dash(x.cell(d.Version)), dash(x.cell(osName(d.OS))), seen, dash(d.Address), hour, today, dash(x.cell(strings.Join(d.MissingProviders, ", "))), d.ID})
+				rows = append(rows, []string{x.cell(d.Name), state, deviceReport(d).plain(), dash(reportedRouting(d).summary), dash(x.cell(d.Version)), dash(x.cell(osName(d.OS))), seen, dash(d.Address), hour, today, dash(x.cell(strings.Join(d.MissingProviders, ", "))), d.ID})
 				if joined {
 					rows[len(rows)-1] = append(rows[len(rows)-1], dash(d.Code))
 				}
@@ -674,8 +674,8 @@ func runDeviceShow(x *invocation) error {
 		return nil
 	}
 	x.printf("last report: %s\n", reportTime(d))
-	if _, detail := reportedRouting(d); detail != "" {
-		x.printf("%s\n", detail)
+	if r := reportedRouting(d); r.detail != "" {
+		x.printf("%s\n", r.detail)
 	}
 	for _, tool := range s.Tools {
 		x.printf("%s: %s\n", x.cell(tool.Name), x.cell(tool.State))

@@ -70,6 +70,7 @@ type RoutingState = "unknown" | "applying" | "applied" | "rejected" | "incompati
 export interface DeviceStatus {
   current?: boolean;
   routing_state?: RoutingState;
+  routing_current?: boolean;
   tools?: { id: string; name: string; state: string }[];
   reported_at: string;
   accounts: DeviceAccount[];

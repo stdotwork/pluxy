@@ -90,6 +90,8 @@ func (o homeOwned) apply(cfg *server.Config) {
 }
 
 func (c *Core) shareSettings() {
+	c.homeSettingsMu.Lock()
+	defer c.homeSettingsMu.Unlock()
 	s := c.cur.Load()
 	if c.home == nil || s == nil {
 		return

@@ -3356,6 +3356,71 @@ test("a computer joining a group needs another review if its own choices change"
   ]);
 });
 
+test("removing unavailable computers keeps the group draft and still checks other changes", async () => {
+  const member = deviceN(1, { group: "Studio", access_revision: "one" });
+  const leaving = deviceN(2, { group: "Studio", access_revision: "two" });
+  const moved = deviceN(3, { access_revision: "three" });
+  const joining = deviceN(4, { access_revision: "four" });
+  const devices = {
+    ...home(member, leaving, moved, joining, deviceN(5)),
+    group_access_revisions: true,
+    group_revisions: { Studio: "original" },
+  };
+  let status = 200;
+  const w = world({ devices, accounts: [codexAccount], keys: [], devicesRead: async () => status });
+  const m = await w.mount();
+  const save = () => button(m.root, "Save group");
+  const writes = () => w.calls.filter((c) => c.method === "PUT").map((c) => c.body);
+  await w.click(button(m.root, "Studio · 2"));
+  await change(ticks(m.root)[1], false);
+  for (const n of [2, 3, 4]) await change(ticks(m.root)[n]);
+  await change(radio(m.root, "chosen"));
+  await change(all(m.root, "input").filter((i) => i.value === "chosen")[1]);
+
+  w.state.devices = {
+    ...devices,
+    devices: [
+      member,
+      leaving,
+      { ...moved, group: "Field" },
+      { ...joining, access_revision: "new", limited_to: [] },
+    ],
+  };
+  await w.emit("devices.changed");
+  expect(m.text()).toContain("box-03 is now in Field");
+  status = 503;
+  await w.emit("devices.changed");
+  expect(save().disabled).toBe(true);
+  expect(m.text()).not.toContain("Remove from draft");
+  status = 200;
+  await w.click(button(m.root, "Retry preview"));
+  expect(save().disabled).toBe(true);
+  const remove = button(m.root, "Remove from draft");
+  expect(m.text()).toContain("box-03 is now in Field");
+  expect(m.text()).toContain("box-05 is no longer linked");
+  await w.click(remove);
+  expect(save().disabled).toBe(true);
+  expect(m.text()).toContain("Access changed for box-04");
+  expect(parts(m.root, "group-changes")).toHaveLength(0);
+  await w.click(button(m.root, "Review changes"));
+  const review = parts(m.root, "group-changes")[0]?.textContent;
+  expect(review).toContain("Leaving · box-02");
+  expect(review).toContain("Joining · box-04Accounts addedWork Codex");
+  expect(writes()).toEqual([]);
+  expect(save().disabled).toBeFalsy();
+  await w.click(save());
+  expect(writes()).toEqual([
+    {
+      name: "Studio",
+      devices: [member.id, joining.id],
+      limited_to: ["acc-1"],
+      client_key_ids: [],
+      group_revision: "original",
+      access_revisions: { [member.id]: "one", [joining.id]: "new" },
+    },
+  ]);
+});
+
 test("a group save uses only revisions the home supports", async () => {
   const device = deviceN(1, { group: "Studio", access_revision: "one" });
   const w = world({ devices: { ...home(device), group_revisions: { Studio: "original" } } });
@@ -3573,6 +3638,42 @@ test("a group compares active choices and future additions, excluding computers 
   expect(review()).not.toContain("added");
 });
 
+test("private group choices keep their distinguishing names when a selected computer unlinks", async () => {
+  const alpha = deviceN(1, { id: "123abc".padEnd(32, "0"), name: "Desk-Alpha", access_revision: "one" });
+  const beta = deviceN(2, { id: "456def".padEnd(32, "0"), name: "Desk-Beta", access_revision: "two" });
+  const devices = { ...home(alpha, beta), group_access_revisions: true };
+  const w = world({ devices, accounts: [codexAccount] });
+  const m = await w.mountTree(
+    <PrivacyContext.Provider value={privacyMasks(true)}>
+      <DevicesPage />
+    </PrivacyContext.Provider>,
+  );
+  const labels = () => all(m.root, "label").map((l) => l.textContent);
+  const a = "D***a · 123abc";
+  const b = "D***a · 456def";
+  await w.click(button(m.root, "New group"));
+  await change(ticks(m.root)[0]);
+  await change(ticks(m.root)[1]);
+  expect(labels()).toContain(a);
+  expect(labels()).toContain(b);
+  w.state.devices = { ...devices, devices: [{ ...beta, access_revision: "three", limited_to: [] }] };
+  await w.emit("devices.changed");
+  expect(m.text()).toContain(`${a} is no longer linked`);
+  expect(labels()).toContain(b);
+  expect(ticks(m.root)[0]?.checked).toBe(true);
+  for (const raw of [alpha.name, beta.name, alpha.id, beta.id]) expect(m.text()).not.toContain(raw);
+  await w.click(button(m.root, "Remove from draft"));
+  expect(m.text()).not.toContain(a);
+  expect(m.text()).toContain(`Access changed for ${b}`);
+  await w.click(button(m.root, "Review changes"));
+  expect(labels()).toContain(b);
+  expect(parts(m.root, "group-changes")[0]?.textContent).toContain(`Joining · ${b}`);
+  await w.click(button(m.root, "Cancel"));
+  await w.click(button(m.root, "New group"));
+  expect(labels()).toContain("D***a");
+  expect(labels()).not.toContain(b);
+});
+
 test("group review masks names, groups long lists and warns if a selected computer moves", async () => {
   const accounts = Array.from({ length: 6 }, (_, i) => ({
     ...codexAccount,
@@ -3601,10 +3702,22 @@ test("group review masks names, groups long lists and warns if a selected comput
   await change(radio(m.root, "all"));
   expect(m.text()).toContain("Available nowAll 6");
   expect(m.text()).not.toContain("Workspace");
-  w.state.devices = home({ ...laptop, group: "Other" }, offlineBox);
+  await change(ticks(m.root)[1]);
+  const name = all(m.root, "input").find((i) => attr(i, "type") === "text");
+  if (!name) throw new Error("missing group name");
+  await w.type(name, "Studio");
+  expect(button(m.root, "Save group").disabled).toBeFalsy();
+  w.state.devices = home({ ...laptop, group: "Other" });
   await w.emit("devices.changed");
   expect(review()).toBeUndefined();
-  expect(m.text()).toContain("A selected computer is no longer available");
+  expect(m.text()).toContain("wo***op is now in O***r");
+  expect(m.text()).toContain("a***c is no longer linked");
+  for (const name of [laptop.name, offlineBox.name, "Other"]) expect(m.text()).not.toContain(name);
+  await w.click(button(m.root, "Remove from draft"));
+  expect(m.text()).not.toContain("Remove from draft");
+  expect(m.text()).not.toContain("Dissolve group");
+  expect(button(m.root, "Save group").disabled).toBe(true);
+  expect(w.calls.some((c) => c.method === "PUT")).toBe(false);
 });
 
 test("past eight computers the map groups the quiet ones, and a list with filters in the address holds all", async () => {
@@ -4641,6 +4754,81 @@ test("a same-second reconnect waits for this connection’s report before sugges
   expect(m.text()).toContain("Needs attention 1");
 });
 
+test("a previous success cannot confirm the latest home routing change", async () => {
+  const status = { reported_at: laptop.since, accounts: [], packages: [], current: true };
+  const previous: Device = {
+    ...laptop,
+    status: { ...status, routing_state: "applied", routing_current: false },
+  };
+  const w = world({ devices: home(previous), hash: `#/devices/${laptop.id}?view=list` });
+  const m = await w.mount();
+  const report = () => pane(m.root).textContent;
+  expect(report()).not.toContain("Home routing applied");
+  expect(report()).toContain("Waiting for a report on the latest home routing settings");
+  w.state.devices = home({ ...laptop, status: { ...status, routing_state: "applied" } });
+  await w.emit("devices.changed");
+  expect(report()).toContain("This report can’t confirm the latest settings");
+  expect(report()).not.toContain("Home routing applied");
+  w.state.devices = home({ ...laptop, status: { ...status, routing_state: "applying" } });
+  await w.emit("devices.changed");
+  expect(m.text()).not.toContain("Routing pending");
+  expect(report()).toContain("This computer was applying home routing");
+  w.state.devices = home({
+    ...laptop,
+    status: { ...status, routing_current: true, routing_state: "unknown" },
+  });
+  await w.emit("devices.changed");
+  expect(report()).toContain("No result reported for the latest home routing settings");
+  expect(report()).not.toContain("Home routing applied");
+});
+
+test("Routing pending lists computers waiting or applying, separate from failures", async () => {
+  const status = {
+    reported_at: laptop.since,
+    accounts: [],
+    packages: [],
+    current: true,
+    routing_current: false,
+  };
+  const waiting = deviceN(1, { status: { ...status, routing_state: "failed" } });
+  const applying = deviceN(2, { status: { ...status, routing_current: true, routing_state: "applying" } });
+  const applied = deviceN(3, { status: { ...status, routing_current: true, routing_state: "applied" } });
+  const fault = deviceN(4, { status: { ...status, routing_current: true, routing_state: "failed" } });
+  const previous = deviceN(5, { status: { ...status, current: false } });
+  const offline = { ...offlineBox, status };
+  const w = world({
+    devices: home(waiting, applying, applied, fault, previous, offline),
+    hash: "#/devices?view=list",
+  });
+  const m = await w.mount();
+  expect(m.text()).toContain("Routing pending 2");
+  expect(m.text()).toContain("Needs attention 1");
+  expect(m.text()).not.toContain("Home routing applied");
+  await change(radio(m.root, "routing"));
+  expect(location.hash).toBe("#/devices?show=routing");
+  const rows = () => all(m.root, "button").filter((b) => attr(b, "data-computer"));
+  expect(rows().map((r) => r.textContent)).toEqual([
+    expect.stringMatching(/box-01.*Waiting for a routing report/),
+    expect.stringMatching(/box-02.*Applying routing/),
+  ]);
+  const [, row] = rows();
+  if (!row) throw new Error("missing computer applying routing");
+  await w.click(row);
+  expect(pane(m.root).textContent).toContain("Applying home routing");
+  w.state.devices = home(
+    { ...waiting, status: applied.status },
+    { ...applying, status: applied.status },
+    applied,
+    fault,
+    previous,
+    offline,
+  );
+  await w.emit("devices.changed");
+  expect(rows()).toHaveLength(0);
+  expect(m.text()).toContain("Routing pending 0");
+  expect(pane(m.root).textContent).toContain("Home routing applied");
+});
+
 test("home shows a routing failure while online and clears it on a new report", async () => {
   const status = { reported_at: laptop.since, accounts: [], packages: [], current: true };
   const d: Device = { ...laptop, status: { ...status, routing_state: "failed" } };
@@ -4656,7 +4844,7 @@ test("home shows a routing failure while online and clears it on a new report", 
   expect(m.text()).not.toContain("Routing change failed");
   read = 200;
   for (const state of ["rejected", "incompatible", "applying", "applied"] as const) {
-    w.state.devices = home({ ...d, status: { ...status, routing_state: state } });
+    w.state.devices = home({ ...d, status: { ...status, routing_current: true, routing_state: state } });
     await w.emit("devices.changed");
     expect(report()).toContain(
       {
@@ -4668,7 +4856,10 @@ test("home shows a routing failure while online and clears it on a new report", 
     );
   }
   expect(nodeOf(m.root, d.id).textContent).not.toContain("Routing");
-  w.state.devices = home({ ...d, status: { ...status, current: false, routing_state: "applied" } });
+  w.state.devices = home({
+    ...d,
+    status: { ...status, current: false, routing_current: true, routing_state: "applied" },
+  });
   await w.emit("devices.changed");
   expect(report()).not.toContain("Home routing applied");
 });

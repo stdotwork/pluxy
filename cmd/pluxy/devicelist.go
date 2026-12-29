@@ -25,25 +25,52 @@ func reportTiming(d management.Device) string {
 	return ""
 }
 
-func reportedRouting(d management.Device) (summary, detail string) {
+type routingReport struct {
+	tone            tone
+	summary, detail string
+}
+
+func reportedRouting(d management.Device) routingReport {
 	if reportTiming(d) != "" {
-		return "", ""
+		return routingReport{}
 	}
+	current := d.Status.RoutingCurrent
+	if current != nil && !*current {
+		return routingReport{quiet, "pending", "Waiting for the computer to confirm the latest home routing settings."}
+	}
+	settings := "home routing settings"
+	if current != nil {
+		settings = "the latest home routing settings"
+	}
+	const check = " Run pluxy link status on that computer."
 	switch d.Status.RoutingState {
 	case management.RoutingFailed:
-		summary, detail = "routing failed", "Home routing failed to apply."
+		return routingReport{warn, "failed", sentence(settings+" failed to apply") + check}
 	case management.RoutingRejected:
-		summary, detail = "routing rejected", "The computer rejected home routing."
+		return routingReport{warn, "rejected", "The computer rejected " + settings + "." + check}
 	case management.RoutingIncompatible:
-		summary, detail = "routing mismatch", "Home routing used an unsupported format. Compare pluxy versions."
+		return routingReport{warn, "mismatch", sentence(settings+" use an unsupported format") + " Compare pluxy versions." + check}
 	case management.RoutingApplied:
-		return "", "Home routing reported as applied."
+		if current == nil {
+			return routingReport{quiet, "unknown", "Home routing was reported as applied. This may predate your changes."}
+		}
+		return routingReport{good, "applied", "The computer applied " + settings + "."}
 	case management.RoutingApplying:
-		return "", "The computer was applying home routing."
+		if current == nil {
+			return routingReport{quiet, "unknown", "The computer was applying home routing."}
+		}
+		return routingReport{quiet, "applying", "The computer is applying " + settings + "."}
 	default:
-		return "", ""
+		if current == nil {
+			return routingReport{}
+		}
+		return routingReport{quiet, "unknown", "The result for " + settings + " is unknown."}
 	}
-	return summary, detail + " Run pluxy link status on that computer."
+}
+
+func routingCell(d management.Device) line {
+	r := reportedRouting(d)
+	return toned(r.tone, r.summary)
 }
 
 func packageProblem(p management.DevicePackage) bool {
@@ -53,9 +80,6 @@ func packageProblem(p management.DevicePackage) bool {
 func deviceReport(d management.Device) line {
 	if when := reportTiming(d); when != "" {
 		return toned(quiet, when)
-	}
-	if summary, _ := reportedRouting(d); summary != "" {
-		return toned(warn, summary)
 	}
 	s := d.Status
 	issues := 0
@@ -130,8 +154,12 @@ func (o *overview) deviceLines(r management.DevicesReply, width int) []line {
 	if len(r.Devices) == 0 {
 		out = append(out, toned(plainTone, "No other computer is linked to this pluxy. A linked computer uses the accounts here.").wrap(width)...)
 	} else {
+		nameWidth := 12
+		if width < 54 {
+			nameWidth = 8
+		}
 		cols := []column{
-			{head: "Computer", min: 12}, {head: "Now", min: 14}, {head: "Last report"},
+			{head: "Computer", min: nameWidth}, {head: "Now", min: 15, wraps: true}, {head: "Last report", min: 11, wraps: true}, {head: "Routing"},
 			{head: "Home access", min: 13, wraps: true, drop: 1}, {head: "Today", right: true, drop: 2},
 			{head: "System", drop: 3}, {head: "pluxy", drop: 4}, {head: "Address", drop: 5},
 		}
@@ -143,7 +171,7 @@ func (o *overview) deviceLines(r management.DevicesReply, width int) []line {
 			if d.Requests != nil {
 				today = countOf(int(d.Requests.Today), "request", "requests")
 			}
-			rows = append(rows, []line{deviceName(d, width), now, deviceReport(d), text(o.homeAccess(d)), text(today), toned(quiet, osName(d.OS)), toned(quiet, d.Version), toned(quiet, d.Address)})
+			rows = append(rows, []line{deviceName(d, width), now, deviceReport(d), routingCell(d), text(o.homeAccess(d)), text(today), toned(quiet, osName(d.OS)), toned(quiet, d.Version), toned(quiet, d.Address)})
 			if len(d.MissingProviders) > 0 {
 				var titles []string
 				for _, p := range d.MissingProviders {

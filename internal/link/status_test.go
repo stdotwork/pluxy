@@ -73,13 +73,13 @@ func TestTheDeviceStatusFitsOneMessage(t *testing.T) {
 		long := strings.Repeat("é", 500)
 		accounts = append(accounts, management.DeviceAccount{ID: fmt.Sprintf("acct-%04d", 999-i), Name: long, Label: long, Extension: long, Source: "login", State: "ok", Reason: long})
 	}
-	m := boundStatus(accounts, []management.DevicePackage{{ID: "pluxy/codex", State: "running"}}, nil, "incompatible")
+	m := boundStatus(accounts, []management.DevicePackage{{ID: "pluxy/codex", State: "running"}}, nil, "incompatible", "0123456789abcdef")
 	b, err := json.Marshal(m)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if m.RoutingState != "incompatible" {
-		t.Errorf("large report lost its routing state: %q", m.RoutingState)
+	if m.RoutingState != "incompatible" || m.RoutingReceipt != "0123456789abcdef" {
+		t.Errorf("large report lost its routing result: %q, %q", m.RoutingState, m.RoutingReceipt)
 	}
 	if len(b) > maxStatusBytes {
 		t.Errorf("the status is %d bytes, want at most %d", len(b), maxStatusBytes)

@@ -15,7 +15,7 @@ func BenchmarkBusyDeviceReport(b *testing.B) {
 	}
 	b.ReportAllocs()
 	for b.Loop() {
-		boundStatus(accounts, nil, nil, management.RoutingApplied)
+		boundStatus(accounts, nil, nil, management.RoutingApplied, "0123456789abcdef")
 	}
 }
 
