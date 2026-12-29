@@ -45,7 +45,7 @@ import { LinkedEmpty } from "./linkedEmpty";
 import { LinkRequests } from "./linkRequests";
 import { SettingGroup } from "./settingGroup";
 import { pageTitle } from "./titles";
-import { useApprovalDrafts } from "./useApprovalDrafts";
+import { useApprovals } from "./useApprovals";
 import { type DevicesView, linkSession, useDevices, useSiblings, useTraffic } from "./useComputers";
 
 const t = strings("devices", {
@@ -156,7 +156,7 @@ export function DevicesPage() {
   }, [formAsked]);
 
   const saved = state.data;
-  const drafts = useApprovalDrafts(saved?.devices.requests);
+  const approvals = useApprovals(saved?.devices.requests);
   const view =
     stale && saved?.link.state === "linked"
       ? {
@@ -232,7 +232,7 @@ export function DevicesPage() {
   const requests = view && !stale && accounts.phase === "ready" && (
     <LinkRequests
       devices={view.devices}
-      drafts={drafts}
+      approvals={approvals}
       rows={accountRows}
       reload={state.reload}
       follow={!adding}

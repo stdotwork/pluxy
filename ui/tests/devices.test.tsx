@@ -1275,7 +1275,10 @@ test("a home whose addresses a device would refuse over plain http says to use h
 });
 
 test("a waiting request shows its phrase and where it comes from, and Approve links it", async () => {
+  let status = 200;
   const w = world({
+    accountsRead: () => status,
+    devicesRead: async () => status,
     devices: {
       ...standalone(),
       linking: { open: true, until: LATER },
@@ -1293,6 +1296,13 @@ test("a waiting request shows its phrase and where it comes from, and Approve li
   expect(m.text()).not.toContain("prairie-dune-quill");
   expect(m.text()).toContain("2 of 2 computers online");
   expect(m.text()).toContain("desk is linked.");
+  for (const event of ["account.changed", "devices.changed"]) {
+    status = 503;
+    await w.emit(event);
+    status = 200;
+    await w.emit(event);
+    expect(m.text()).toContain("desk is linked.");
+  }
   w.state.devices = standalone();
   await w.emit("devices.changed");
   expect(m.text()).not.toContain("desk is linked.");

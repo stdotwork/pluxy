@@ -65,7 +65,7 @@ import { laterPending, SetupLaterCard } from "./setupLater";
 import { pageTitle } from "./titles";
 import { useInUse } from "./turns";
 import { midnight } from "./usageView";
-import { useApprovalDrafts } from "./useApprovalDrafts";
+import { useApprovals } from "./useApprovals";
 import { runningElsewhere, useTrafficRead } from "./useComputers";
 
 export const homeMore = later(() => import("./groups/homeMore"));
@@ -464,7 +464,7 @@ export function HomePage() {
   const { setup, keys, packages, settings, readSettings, readPackages, readSetup } = useOnce();
   const outages = round.outages.data ?? [];
   const devices = useLoad("devices", api.devices);
-  const drafts = useApprovalDrafts(devices.data?.requests);
+  const approvals = useApprovals(devices.data?.requests);
   const link = useLoad("link", api.linkStatus);
   const { traffic, staleAt, countSoon } = useTrafficRead();
   useCoreEvents([DEVICES_CHANGED, DEVICE_ASKED, LINK_CHANGED], (signal) => {
@@ -592,7 +592,7 @@ export function HomePage() {
     (devices.data.requests.length > 0 || !!devices.data.devices?.length) && (
       <LinkRequests
         devices={devices.data}
-        drafts={drafts}
+        approvals={approvals}
         rows={sharingRows(devices.data.accounts, list).accountRows}
         reload={devices.reload}
         follow

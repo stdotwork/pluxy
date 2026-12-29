@@ -1078,18 +1078,11 @@ describe("the page", () => {
     });
   }
 
-  test("Home shows what it shares after approval and hides the confirmation on Done", async () => {
-    const page = await mount([good], {
-      devices: (calls) => {
-        const linked = calls.includes("POST /devices/requests/req1/approve");
-        const accounts = [{ id: "work-1", lent: true }];
-        return {
-          linking: { open: true },
-          devices: linked ? [desk] : [],
-          requests: linked ? [] : [asked],
-          accounts,
-        };
-      },
+  test("Home keeps the approval confirmation through failed reads until Done", async () => {
+    jest.useFakeTimers();
+    let response = ok(pending);
+    const page = await mount([good, { ...good, accounts: hiccup }, good], {
+      devicesRead: () => response,
     });
     const card = () => parts(page.root, "link-requests")[0]?.textContent ?? "";
     const press = async (name: string) => {
@@ -1100,10 +1093,19 @@ describe("the page", () => {
     };
     expect(card()).toContain("desk wants to link to this pluxy");
     expect(card()).toContain("prairie-dune-quill");
+    const linked = ok({ ...alone, devices: [desk], accounts: [{ id: "work-1", lent: true }] });
+    response = linked;
     await press("Approve");
     expect(page.calls).toContain("POST /devices/requests/req1/approve");
     expect(card()).not.toContain("prairie-dune-quill");
     expect(card()).toContain("desk is linked.");
+    await page.refresh();
+    await page.refresh();
+    expect(card()).toContain("desk is linked.");
+    response = hiccup;
+    await page.emit({ type: "devices.changed", data: {} });
+    response = linked;
+    await page.emit({ type: "devices.changed", data: {} });
     expect(card()).toContain("This home shares one account");
     expect(card()).toContain("pluxy setup");
     await press("Done");
