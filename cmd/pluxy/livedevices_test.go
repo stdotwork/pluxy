@@ -1,0 +1,115 @@
+package main
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/stdotwork/pluxy/management"
+)
+
+func TestLiveDeviceSelectionAndDetails(t *testing.T) {
+	o := &overview{}
+	for i := 1; i <= 20; i++ {
+		o.devices = append(o.devices, management.Device{
+			ID: fmt.Sprint(i), Name: fmt.Sprintf("melbourne-studio-macbook-pro-%02d", i), Online: true,
+		})
+	}
+	o.devices[18].Group = "Night shift"
+	v := &live{seen: o}
+	s := screen{width: 60, height: 10}
+	view := func(want string) {
+		t.Helper()
+		body := v.body(s)
+		got := plainLines(body)
+		if !strings.Contains(got, want) || len(body) > s.height-2 {
+			t.Fatalf("want %q on screen, got\n%s", want, got)
+		}
+	}
+	v.press("d")
+	view("melbourne-studio-macbook-pro-01")
+	for range 19 {
+		v.press("\x1b[B")
+	}
+	view("melbourne-studio-macbook-pro-20")
+	view("› ")
+	v.press("k")
+	view("melbourne-studio-macbook-pro-19")
+	v.press("\r")
+	view("Night shift")
+	for range 30 {
+		v.press("j")
+	}
+	view("pluxy device")
+	slices.Reverse(o.devices)
+	o.devices[1].Name = "Library laptop"
+	s.height = 24
+	view("Library laptop")
+	view("Night shift")
+	v.press("\x1b")
+	view("› Library laptop")
+	v.press("\n")
+	view("Night shift")
+	o.devices = slices.Delete(o.devices, 1, 2)
+	view("Devices")
+	if got := plainLines(v.body(s)); strings.Contains(got, "Night shift") || strings.Contains(got, "Library laptop") {
+		t.Fatalf("removal left a detail screen open:\n%s", got)
+	}
+}
+
+func TestDeviceListShowsCompleteComputerNames(t *testing.T) {
+	r := management.DevicesReply{Devices: []management.Device{
+		{ID: "one", Name: "melbourne-studio-macbook-pro-01", Online: true},
+		{ID: "two", Name: "melbourne-studio-macbook-pro-02"},
+	}}
+	for _, width := range []int{40, 60, 80, 120} {
+		got := plainLines((&overview{}).deviceLines(r, width))
+		for _, d := range r.Devices {
+			if !strings.Contains(got, d.Name) {
+				t.Errorf("missing %q at %d columns:\n%s", d.Name, width, got)
+			}
+		}
+	}
+}
+
+func TestLiveBorrowedAccountsStillScroll(t *testing.T) {
+	o := &overview{link: &management.LinkStatus{Name: "Laptop", Home: &management.LinkHome{Name: "Studio"}, Connection: management.ConnectionOnline}}
+	for _, name := range []string{"First", "Second", "Third", "Fourth"} {
+		o.accounts = append(o.accounts, management.Account{ID: name, Name: name, Source: "home"})
+	}
+	v := &live{seen: o}
+	s := screen{width: 60, height: 8}
+	v.press("d")
+	if got := plainLines(v.body(s)); !strings.Contains(got, "First") || strings.Contains(got, "Fourth") {
+		t.Fatalf("wrong first screen:\n%s", got)
+	}
+	v.press("\r")
+	v.press("j")
+	v.press("j")
+	if got := plainLines(v.body(s)); !strings.Contains(got, "Fourth") || strings.Contains(got, "First") {
+		t.Fatalf("wrong last screen:\n%s", got)
+	}
+}
+
+func TestLiveDeviceNamesKeepDistinctSuffixes(t *testing.T) {
+	const prefix = "制作部-melbourne-studio-macbook-pro-"
+	v := &live{seen: &overview{devices: []management.Device{
+		{ID: "a", Name: prefix + "01", Online: true},
+		{ID: "b", Name: prefix + "02", Online: true},
+	}}}
+	v.press("d")
+	for _, width := range []int{40, 60, 80, 120} {
+		s := screen{width: width, height: 12}
+		body := v.body(s)
+		got := plainLines(body)
+		if !strings.Contains(got, prefix+"01") || !strings.Contains(got, "02") {
+			t.Errorf("indistinguishable names at %d columns:\n%s", width, got)
+		}
+		for _, l := range append(body, v.foot(s, v.seen.at)...) {
+			if l.width() > width {
+				t.Errorf("line overflows %d columns: %q", width, l.plain())
+			}
+		}
+	}
+}

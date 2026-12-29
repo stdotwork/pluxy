@@ -6,11 +6,12 @@ import (
 )
 
 type column struct {
-	head  string
-	right bool
-	min   int
-	drop  int
-	wraps bool
+	head   string
+	right  bool
+	min    int
+	drop   int
+	wraps  bool
+	middle bool
 }
 
 const columnGap = 2
@@ -105,6 +106,25 @@ func fitGrid(cols []column, rows [][]line, width int) []line {
 
 func spansGrid(cols []column, row []line) bool { return len(row) == 1 && len(cols) > 1 }
 
+func (l line) cutMiddle(width int) line {
+	if l.width() <= width || width < 3 {
+		return l.cut(width)
+	}
+	last := l[len(l)-1]
+	suffix := []rune(escapeTableCell(last.text))
+	start, used := len(suffix), 0
+	for start > 0 {
+		w := runeWidth(suffix[start-1])
+		if used+w > (width-1)/2 {
+			break
+		}
+		used += w
+		start--
+	}
+	last.text = string(suffix[start:])
+	return append(l.cut(width-used), last)
+}
+
 func gridRow(cols []column, shown []int, size map[int]int, row []line) []line {
 	cells := make([][]line, len(shown))
 	high := 1
@@ -115,6 +135,8 @@ func gridRow(cols []column, shown []int, size map[int]int, row []line) []line {
 		}
 		if cols[i].wraps {
 			cells[at] = cell.wrap(size[i])
+		} else if cols[i].middle {
+			cells[at] = []line{cell.cutMiddle(size[i])}
 		} else {
 			cells[at] = []line{cell.cut(size[i])}
 		}

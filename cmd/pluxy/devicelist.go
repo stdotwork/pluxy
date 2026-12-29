@@ -171,7 +171,9 @@ func (o *overview) deviceLines(r management.DevicesReply, width int) []line {
 			if d.Requests != nil {
 				today = countOf(int(d.Requests.Today), "request", "requests")
 			}
-			rows = append(rows, []line{deviceName(d, width), now, deviceReport(d), routingCell(d), text(o.homeAccess(d)), text(today), toned(quiet, osName(d.OS)), toned(quiet, d.Version), toned(quiet, d.Address)})
+			name := deviceName(d, width)
+			cols[0].min = max(cols[0].min, name.width())
+			rows = append(rows, []line{name, now, deviceReport(d), routingCell(d), text(o.homeAccess(d)), text(today), toned(quiet, osName(d.OS)), toned(quiet, d.Version), toned(quiet, d.Address)})
 			if len(d.MissingProviders) > 0 {
 				var titles []string
 				for _, p := range d.MissingProviders {
@@ -182,6 +184,24 @@ func (o *overview) deviceLines(r management.DevicesReply, width int) []line {
 			if d.HeldBack != nil {
 				notes = append(notes, problem{tone: warn, title: d.Name + " has a pluxy too old for limits", why: "It does not get " + heldBackText(*d.HeldBack) + ". Update pluxy on it."})
 			}
+		}
+		statusWidth := cols[1].min + cols[2].min + len("Routing") + cols[4].min + 4*columnGap
+		if cols[0].min > max(nameWidth, width-statusWidth) {
+			cols[1].head = "  Now"
+			cols[1].min += 2
+			var stacked [][]line
+			for _, row := range rows {
+				name := row[0]
+				if name.width() > width {
+					name = name[len(name)-1:]
+				}
+				for _, part := range name.wrap(width) {
+					stacked = append(stacked, []line{part})
+				}
+				row[1] = text("  ").with(row[1]...)
+				stacked = append(stacked, row[1:])
+			}
+			cols, rows = cols[1:], stacked
 		}
 		out = append(out, fitGrid(cols, rows, width)...)
 		if len(notes) > 0 {

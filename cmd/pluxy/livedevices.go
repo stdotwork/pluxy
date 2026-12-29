@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"slices"
 
 	"github.com/stdotwork/pluxy/management"
 )
@@ -30,13 +31,23 @@ func (o *overview) deviceSummary() line {
 		}
 		return text("Home ").say(t, cmpOr(h.Connection, "unknown")).say(quiet, " · ").say(strong, h.Home.Name)
 	}
+	return o.homeSummary("This computer is home")
+}
+
+func (o *overview) homeSummary(label string) line {
 	online := 0
 	for _, d := range o.devices {
 		if d.Online {
 			online++
 		}
 	}
-	return text("This computer is home").say(quiet, " · ").say(plainTone, fmt.Sprintf("%d of %d online", online, len(o.devices)))
+	return text(label).say(quiet, " · ").say(plainTone, fmt.Sprintf("%d of %d online", online, len(o.devices)))
+}
+
+func (v *live) deviceIndex() int {
+	return slices.IndexFunc(v.seen.devices, func(d management.Device) bool {
+		return v.deviceID != "" && d.ID == v.deviceID
+	})
 }
 
 func (v *live) deviceKey(key string) bool {
@@ -44,24 +55,46 @@ func (v *live) deviceKey(key string) bool {
 	case "q", "Q", "\x03", "\x04":
 		return true
 	case "\x1b":
-		v.devices = false
+		if v.inDetail {
+			v.inDetail, v.offset = false, 0
+		} else {
+			v.devices = false
+		}
+	case "\r", "\n":
+		if !v.inDetail && v.deviceIndex() >= 0 {
+			v.inDetail, v.offset = true, 0
+		}
 	case "\x1b[A", "\x1bOA", "k":
-		v.offset = max(0, v.offset-1)
+		v.moveDevice(-1)
 	case "\x1b[B", "\x1bOB", "j":
-		v.offset++
-	case "r", "R":
-		v.mu.Lock()
-		v.manual = true
-		v.mu.Unlock()
-		v.load()
+		v.moveDevice(1)
 	}
 	return false
 }
 
-func (v *live) deviceFoot() []line {
-	keys := toned(strong, "esc").say(quiet, " back  ").say(strong, "r").say(quiet, " refresh  ")
-	if v.canScroll {
-		keys = keys.say(strong, "↑↓").say(quiet, " scroll  ")
+func (v *live) moveDevice(by int) {
+	at := v.deviceIndex()
+	if at < 0 || v.inDetail {
+		v.offset = max(0, v.offset+by)
+		return
+	}
+	all := v.seen.devices
+	v.deviceID = all[(at+by+len(all))%len(all)].ID
+}
+
+func (v *live) deviceFoot(width int) []line {
+	var keys line
+	if v.deviceID != "" && !v.inDetail {
+		keys = toned(strong, "↑↓").say(quiet, " choose  ").say(strong, "enter").say(quiet, " details  ")
+		if width < 42 {
+			keys = toned(strong, "↑↓").say(quiet, " move  ").say(strong, "enter").say(quiet, " open  ")
+		}
+	} else if v.canScroll {
+		keys = toned(strong, "↑↓").say(quiet, " scroll  ")
+	}
+	keys = keys.say(strong, "esc").say(quiet, " back  ")
+	if keys.width()+len("r refresh  q quit") <= width {
+		keys = keys.say(strong, "r").say(quiet, " refresh  ")
 	}
 	keys = keys.say(strong, "q").say(quiet, " quit")
 	var state line
@@ -80,24 +113,56 @@ func (v *live) deviceBody(s screen) []line {
 	if v.lost != nil {
 		return []line{toned(bad, "pluxy does not answer. Retrying…")}
 	}
+	at := v.deviceIndex()
+	linked := o.link != nil && o.link.Home != nil
+	if linked || at < 0 {
+		if v.deviceID != "" {
+			v.offset = 0
+		}
+		v.deviceID, v.inDetail = "", false
+		if !linked && len(o.devices) > 0 {
+			at, v.deviceID = 0, o.devices[0].ID
+		}
+	}
 	if !o.hasDevices() {
 		return []line{toned(warn, "No device information available.")}
 	}
-	out := []line{toned(strong, "Devices  ").with(o.deviceSummary()...)}
+	if v.inDetail {
+		return v.deviceWindow(o.deviceDetail(o.devices[at], s.width), s.height-2)
+	}
+	head := toned(strong, "Devices  ").with(o.deviceSummary()...)
+	if !linked && head.width() > s.width {
+		head = toned(strong, "Devices  ").with(o.homeSummary("Home")...)
+	}
+	out := []line{head}
 	var rows []line
-	if h := o.link; h != nil && h.Home != nil {
-		out = append(out, text("This device  ").say(strong, h.Name))
+	if linked {
+		h := o.link
+		out = append(out, text("This device  ").say(strong, h.Name).wrap(s.width)...)
 		if h.Connection == management.ConnectionOffline {
 			out = append(out, toned(warn, "Check that pluxy is running on your home."))
 		}
 		out = append(out, hint("Connection details  ", "pluxy link status"))
 		rows = o.borrowedRows(s.width)
 	} else {
-		out = append(out, hint("Details  ", "pluxy device show <name>"))
-		rows = o.deviceRows(s.width)
+		if v.deviceID != "" {
+			name := toned(strong, o.devices[at].Name)
+			position := fmt.Sprintf("%d of %d  ", at+1, len(o.devices))
+			if len(position)+name.width() <= s.width {
+				name = toned(quiet, position).with(name...)
+			}
+			out = append(out, name.wrap(s.width)...)
+			rows = o.deviceTable(s.width, v.deviceID)
+		} else {
+			out = append(out, hint("Details  ", "pluxy device show <name>"))
+			rows = o.deviceRows(s.width)
+		}
 	}
-	if s.height > 9 {
+	if s.height > 9 && len(out) < s.height-4 {
 		out = append(out, nil)
+	}
+	if !linked && len(out) > s.height-4 {
+		out = out[1:]
 	}
 	if len(rows) == 0 {
 		return append(out, toned(quiet, "No accounts from home."))
@@ -105,10 +170,20 @@ func (v *live) deviceBody(s screen) []line {
 
 	out = append(out, rows[0])
 	rows = rows[1:]
-	room := max(1, s.height-2-len(out))
+	return append(out, v.deviceWindow(rows, s.height-2-len(out))...)
+}
+
+func (v *live) deviceWindow(rows []line, room int) []line {
+	room = max(1, room)
+	if v.deviceID != "" && !v.inDetail {
+		at := slices.IndexFunc(rows, func(l line) bool { return len(l) > 0 && l[0].tone == picked })
+		if at >= 0 {
+			v.offset = min(at, max(v.offset, at-room+1))
+		}
+	}
 	v.canScroll = len(rows) > room
 	v.offset = min(v.offset, max(0, len(rows)-room))
-	return append(out, firstLines(rows[v.offset:], room)...)
+	return firstLines(rows[v.offset:], room)
 }
 
 func (o *overview) borrowedRows(width int) []line {
@@ -123,6 +198,10 @@ func (o *overview) borrowedRows(width int) []line {
 }
 
 func (o *overview) deviceRows(width int) []line {
+	return o.deviceTable(width, "")
+}
+
+func (o *overview) deviceTable(width int, chosen string) []line {
 	var rows [][]line
 	connection, reportWidth := "Connection", 17
 	for _, d := range o.devices {
@@ -134,14 +213,18 @@ func (o *overview) deviceRows(width int) []line {
 		if width < 54 && !emptyCell(routing) {
 			connection, reportWidth = "Now", 11
 		}
-		rows = append(rows, []line{deviceName(d, width), o.deviceConnection(d, width), deviceReport(d), routing, text(hour), text(today)})
+		name := deviceName(d, width)
+		if chosen != "" && chosen == d.ID {
+			name = toned(picked, chosenMark+" "+d.Name)
+		}
+		rows = append(rows, []line{name, o.deviceConnection(d, width), deviceReport(d), routing, text(hour), text(today)})
 	}
 	hour, today := "Last hour", "Requests today"
 	if width < 72 {
 		hour, today = "1h", "Today"
 	}
 	return fitGrid([]column{
-		{head: "Device", min: 8}, {head: connection, min: 15, wraps: true}, {head: "Last report", min: reportWidth, wraps: true}, {head: "Routing"},
+		{head: "Device", min: 8, middle: true}, {head: connection, min: 15, wraps: true}, {head: "Last report", min: reportWidth, wraps: true}, {head: "Routing"},
 		{head: hour, right: true, drop: 2}, {head: today, right: true, drop: 1},
 	}, rows, width)
 }
