@@ -505,6 +505,7 @@ test("a new device can recheck sharing and choose tools without adding an accoun
   });
   expect(text(m.root)).toContain("On Desk, open Devices and select Kitchen");
   expect(text(m.root)).toContain("Accounts from home");
+  expect(text(m.root)).toContain("Save group");
   expect(text(m.root)).toContain("Save access");
   expect(text(m.root)).not.toContain("Open Devices");
   expect(primaryOf(m.root).textContent).toBe("Check again");

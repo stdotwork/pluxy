@@ -37,8 +37,10 @@ ChatGPT account. Each of the three linked computers has one request in progress.
    If you enter your home’s address instead, choose **Ask to link**. On your home, check which
    accounts to share and choose **Approve** only if both computers show the same match phrase.
 3. Stay in **Setup** on the second computer. If it says **No accounts from home yet**, open
-   **Devices** on your home and select the second computer. Under **Accounts from home**, tick
-   an account and choose **Save access**. If **Setup** still shows none, select **Check again**.
+   **Devices** on your home and select the second computer. If it belongs to a group, open the
+   [group](#choose-accounts-for-a-group), choose accounts for all members and select **Save group**.
+   To change just this computer, tick an account under **Accounts from home** and select **Save access**.
+   This takes it out of its group. If **Setup** still shows none, select **Check again**.
 4. Once an account is ready, select **Choose tools**, then **Connect** beside your coding tool.
    Select **Check connection** to test it. A test can use quota or cost money.
 

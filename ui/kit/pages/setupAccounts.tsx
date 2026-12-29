@@ -90,7 +90,7 @@ const t = strings("setupAccounts", {
   connecting: "Connecting to your home…",
   none: "No accounts from home yet.",
   share:
-    "On {home}, open Devices and select {device}. Under Accounts from home, choose an account and select Save access.",
+    "On {home}, open Devices and select {device}. If it belongs to a group, open the group, choose accounts for all members and select Save group. Otherwise, choose an account under Accounts from home and select Save access.",
   notReady: "No shared account is ready yet. Check the accounts and providers in Devices.",
   received: {
     one: "One account from home. Choose which coding tools to connect.",
