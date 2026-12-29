@@ -11,6 +11,7 @@ import (
 
 	"github.com/stdotwork/pluxy/internal/link"
 	"github.com/stdotwork/pluxy/internal/route"
+	"github.com/stdotwork/pluxy/internal/server"
 	"github.com/stdotwork/pluxy/internal/usage"
 	"github.com/stdotwork/pluxy/sdk/llm"
 )
@@ -98,6 +99,10 @@ func (c *Core) reserveSpend(ctx context.Context, a *route.Account, keys []string
 		s.mu.RUnlock()
 		return "", nil, ""
 	}
+	origin, ok := server.RequestLink(ctx)
+	if !ok {
+		origin = c.LinkGeneration()
+	}
 	local, remote := false, false
 	ownKey, homeKey := "", ""
 	homeAccount := ""
@@ -143,13 +148,13 @@ func (c *Core) reserveSpend(ctx context.Context, a *route.Account, keys []string
 			c.holdSpend("", q)
 		}
 		if remote {
-			c.node.ReserveSpend(c.bgCtx, q)
+			c.node.ReserveSpend(c.bgCtx, origin, q)
 		}
 	}
 	if local && !c.holdSpend("", link.SpendRequest{ID: id, Key: ownKey, Account: a.ID, USD: usd}) {
 		return "", nil, "The estimated cost exceeds the spend limit after pending requests. Check Usage."
 	}
-	if remote && !c.node.ReserveSpend(ctx, link.SpendRequest{ID: id, Account: homeAccount, Key: homeKey, USD: usd}) {
+	if remote && !c.node.ReserveSpend(ctx, origin, link.SpendRequest{ID: id, Account: homeAccount, Key: homeKey, USD: usd}) {
 		cancel()
 		return "", nil, "The home could not reserve this request under its spend limit. Check Usage and the link."
 	}

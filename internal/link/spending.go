@@ -40,12 +40,12 @@ func (h *Home) answerSpend(ctx context.Context, c *homeConn, device string, m Sp
 	return c.send(ctx, spendAnswer{msgSpendAnswer, m.ID, allowed})
 }
 
-func (n *Node) ReserveSpend(ctx context.Context, r SpendRequest) bool {
+func (n *Node) ReserveSpend(ctx context.Context, generation uint64, r SpendRequest) bool {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	n.mu.Lock()
 	p := n.online
-	if p == nil || !p.spend {
+	if p == nil || !p.spend || generation != n.LinkGeneration() {
 		n.mu.Unlock()
 		return false
 	}

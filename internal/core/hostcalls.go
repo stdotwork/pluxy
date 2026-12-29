@@ -606,6 +606,7 @@ func (h *hostCalls) generate(ctx context.Context, pkg string, params json.RawMes
 		caller = route.Everyone
 	}
 	rr := route.Request{LLM: req, Caller: caller, Pin: p.Account, Attempting: g.attempt, AttemptFailed: g.failed}
+	ctx = server.WithRequestLink(ctx, origin)
 	stream := s.Router.Generate(hooks.MadeBy(ctx, pkg), rr)
 	defer stream.Close()
 	out, e := g.collect(stream)

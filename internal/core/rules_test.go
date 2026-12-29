@@ -95,6 +95,9 @@ func serveEchoFake() {
 			if err := out.EndItem(i); err != nil {
 				return err
 			}
+			if call.Request.Model == "priced" {
+				return out.Finish(llm.Finish{Reason: llm.FinishStop}, &llm.Usage{InputTokens: new(int64(10)), OutputTokens: new(int64(1))})
+			}
 			return out.Finish(llm.Finish{Reason: llm.FinishStop}, nil)
 		},
 	}

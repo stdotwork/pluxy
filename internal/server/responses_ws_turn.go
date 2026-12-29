@@ -144,7 +144,7 @@ func (t *socketTurn) requestPhase(req *llm.Request) *llm.Error {
 
 func (t *socketTurn) run(arrived time.Time, origin uint64) bool {
 	s, g, r := t.s, t.g, t.r
-	ctx, cancel := context.WithCancel(t.ctx)
+	ctx, cancel := context.WithCancel(WithRequestLink(t.ctx, origin))
 	defer cancel()
 	if g.RequestLog != nil && g.RequestLog.All {
 		ctx = t.trace.captureUpstream(ctx, g.RequestLog.Redact)

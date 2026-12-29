@@ -16,6 +16,17 @@ import (
 	"github.com/stdotwork/pluxy/sdk/llm"
 )
 
+type requestLinkKey struct{}
+
+func WithRequestLink(ctx context.Context, generation uint64) context.Context {
+	return context.WithValue(ctx, requestLinkKey{}, generation)
+}
+
+func RequestLink(ctx context.Context) (uint64, bool) {
+	generation, ok := ctx.Value(requestLinkKey{}).(uint64)
+	return generation, ok
+}
+
 type Requests struct {
 	mu    sync.Mutex
 	open  map[string]*running
@@ -93,7 +104,7 @@ func (q *Requests) begin(r *http.Request, g *Generation, f clientFormat, origin 
 		}
 		ctx = context.WithValue(ctx, traceKey{}, t)
 	}
-	ctx, cancel := context.WithCancel(ctx)
+	ctx, cancel := context.WithCancel(WithRequestLink(ctx, origin))
 	e := &running{id: t.id, linkGen: origin, start: time.Now(), endpoint: r.URL.Path, client: ClientIP(r), keyID: g.keyIDOf(clientToken(r, f.googleKeys)),
 		cancel: cancel, format: f.format}
 	t.running = e
