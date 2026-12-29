@@ -166,6 +166,16 @@ export function lentRows(lent: readonly LentAccount[], accounts: readonly Accoun
   });
 }
 
+export function sharingRows(lent: readonly LentAccount[] = [], accounts: readonly Account[] = []) {
+  const offered = new Map(lent.map((row) => [row.id, row]));
+  for (const { id, source } of accounts) {
+    if (source === "login" && !offered.has(id)) offered.set(id, { id, lent: false });
+  }
+  const accessRows = lentRows([...offered.values()], accounts);
+  const accountRows = accessRows.filter(({ account }) => account?.source === "login" && !account.disabled);
+  return { accessRows, accountRows };
+}
+
 export const homeName = (home: LinkHome | undefined): string => home?.name || home?.address || "";
 
 export type DeviceState = "online" | "offline" | "never";

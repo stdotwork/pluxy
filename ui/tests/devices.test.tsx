@@ -1344,25 +1344,31 @@ test("a computer that asks gets every account, unless some are chosen before App
 });
 
 for (const adding of [false, true]) {
-  test(`a failed refresh keeps the approval choice in ${adding ? "Add a computer" : "Devices"}`, async () => {
-    let read = 200;
-    const w = world({ ...asking({ requests: [] }), devicesRead: async () => read });
-    const m = await w.mount();
-    if (adding) await w.click(add(m.root));
-    w.state.devices = { ...w.state.devices, requests: [request] };
-    await w.emit("device.asked");
-    await change(radio(m.root, "chosen"));
-    await change(ticks(m.root)[1], false);
-    read = 503;
-    await w.emit("devices.changed");
-    expect(buttonWith(m.root, "Approve")).toBeUndefined();
-    expect(buttonWith(m.root, "Decline")).toBeUndefined();
-    expect(approvals(w)).toEqual([]);
-    read = 200;
-    await w.emit("devices.changed");
-    await w.click(button(m.root, "Approve"));
-    expect(approvals(w)).toEqual([{ limited_to: ["acc-1"] }]);
-  });
+  for (const failed of ["devices", "accounts"]) {
+    test(`a failed ${failed} refresh keeps the approval choice in ${adding ? "Add a computer" : "Devices"}`, async () => {
+      let read = 200;
+      const w = world({
+        ...asking({ requests: [] }),
+        devicesRead: async () => (failed === "devices" ? read : 200),
+        accountsRead: () => (failed === "accounts" ? read : 200),
+      });
+      const m = await w.mount();
+      if (adding) await w.click(add(m.root));
+      w.state.devices = { ...w.state.devices, requests: [request] };
+      await w.emit("device.asked");
+      await change(radio(m.root, "chosen"));
+      await change(ticks(m.root)[1], false);
+      read = 503;
+      await w.emit(failed === "devices" ? "devices.changed" : "account.changed");
+      expect(buttonWith(m.root, "Approve")).toBeUndefined();
+      expect(buttonWith(m.root, "Decline")).toBeUndefined();
+      expect(approvals(w)).toEqual([]);
+      read = 200;
+      await w.emit(failed === "devices" ? "devices.changed" : "account.changed");
+      await w.click(button(m.root, "Approve"));
+      expect(approvals(w)).toEqual([{ limited_to: ["acc-1"] }]);
+    });
+  }
 }
 
 test("opening and closing Add a computer keeps choices with their original request", async () => {

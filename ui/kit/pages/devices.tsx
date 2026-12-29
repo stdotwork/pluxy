@@ -33,7 +33,7 @@ import { ComputerPanel, Day, ProviderPanel, Running } from "./devicePanel";
 import { Meta, useRun } from "./deviceParts";
 import { MissingProviders } from "./deviceProviders";
 import { DeviceSharing } from "./deviceSharing";
-import { isHome, type LentRow, lentRows, linkAddress, linkingNow } from "./devices.helpers";
+import { isHome, type LentRow, linkAddress, linkingNow, sharingRows } from "./devices.helpers";
 import { ComputerList } from "./devicesList";
 import { DevicesMap } from "./devicesMap";
 import { DeviceUpdates, UpdatePermission, UpdateScope } from "./deviceUpdates";
@@ -42,9 +42,10 @@ import { groupAccounts } from "./home.helpers";
 import { BecomeHome, HomeCare, MoveHome, type NextCode, SignInAgain, StillHere } from "./homeFlow";
 import { count } from "./hourly";
 import { LinkedEmpty } from "./linkedEmpty";
-import { LinkRequests, useApprovalDrafts } from "./linkRequests";
+import { LinkRequests } from "./linkRequests";
 import { SettingGroup } from "./settingGroup";
 import { pageTitle } from "./titles";
+import { useApprovalDrafts } from "./useApprovalDrafts";
 import { type DevicesView, linkSession, useDevices, useSiblings, useTraffic } from "./useComputers";
 
 const t = strings("devices", {
@@ -227,8 +228,8 @@ export function DevicesPage() {
     ready = status.data.safe_mode
       ? 0
       : groupAccounts(accounts.data.accounts ?? [], runningExtensions(status.data)).counts.serving;
-  const accountRows = network ? ownAccounts(network).filter((r) => r.account?.source === "login") : [];
-  const requests = view && !stale && (
+  const { accessRows, accountRows } = sharingRows(view?.devices.accounts, accounts.data?.accounts);
+  const requests = view && !stale && accounts.phase === "ready" && (
     <LinkRequests
       devices={view.devices}
       drafts={drafts}
@@ -237,12 +238,7 @@ export function DevicesPage() {
       follow={!adding}
     />
   );
-  const offered = new Map(view?.devices.accounts.map((row) => [row.id, row]));
-  for (const { id, source } of accounts.data?.accounts ?? []) {
-    if (source === "login" && !offered.has(id)) offered.set(id, { id, lent: false });
-  }
-  const accessRows = lentRows([...offered.values()], accounts.data?.accounts);
-  const fromHome = network ? ownAccounts(network, false) : [];
+  const fromHome = network?.providers.flatMap((n) => n.accounts).filter((row) => !isOwnRow(row)) ?? [];
   const waiting = view?.link.state === "waiting";
   const alone = network?.computers.length === 1;
   const retry = !!view?.link.attempt?.ended_at;
@@ -657,9 +653,6 @@ function Overview(props: { network: Network; linked: boolean; show?: (filter: Co
     </div>
   );
 }
-
-const ownAccounts = (network: Network, own = true): LentRow[] =>
-  network.providers.flatMap((n) => n.accounts).filter((row) => isOwnRow(row) === own);
 
 function Picked(props: {
   onSharing: (id: string) => void;
