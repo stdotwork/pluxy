@@ -114,6 +114,7 @@ type Core struct {
 	shared         *server.SharedKeys
 	overlay        atomic.Pointer[homeOverlay]
 	homeApply      chan struct{}
+	homeSettingsMu sync.Mutex
 	lentProviders  *lentProviders
 	homeBound      *homeBound
 	leaseWakeMu    sync.Mutex
@@ -1256,6 +1257,7 @@ func (c *Core) publish(next, prev *snapshot, hash, why string) {
 	c.pokeAccountEvents()
 	c.lender.poke()
 	c.pokeAddresses()
+	c.shareSettings()
 	c.publishConfigChange(next, prev, why)
 }
 

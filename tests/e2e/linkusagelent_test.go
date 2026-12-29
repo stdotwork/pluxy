@@ -158,6 +158,40 @@ func TestAHomeStoresADevicesUsageThatArrivesBeforeItsLenderKnowsWhatItLends(t *t
 	requireUsageUnderTheLentAccount(t, home, name)
 }
 
+func TestRoutingChangesReachDevicesWhileALeaseIsBlocked(t *testing.T) {
+	t.Parallel()
+	home, dev := startLendingHome(t), startLendingDevice(t)
+	linkDevice(t, home.linkCore, dev)
+	var before time.Time
+	within(t, 15*time.Second, "the device confirms its first routing", func() bool {
+		s := home.devices(t).Devices[0].Status
+		if s == nil || s.RoutingCurrent == nil || !*s.RoutingCurrent || s.RoutingState != "applied" {
+			return false
+		}
+		before = s.ReportedAt
+		return true
+	})
+
+	touch(t, filepath.Join(home.pkg, "lease-hold"))
+	defer touch(t, filepath.Join(home.pkg, "release-lease"))
+	addTestKeyAccount(t, home.base, "work")
+	within(t, 10*time.Second, "the provider is preparing a lease", func() bool {
+		_, err := os.Stat(filepath.Join(home.pkg, "lease-held"))
+		return err == nil
+	})
+	if r := home.cli(t, "settings", "set", "routing.max_attempts=8"); r.code != 0 {
+		t.Fatalf("changing routing: %+v", r)
+	}
+	s := home.devices(t).Devices[0].Status
+	if s == nil || s.RoutingCurrent == nil || *s.RoutingCurrent && s.ReportedAt.Equal(before) {
+		t.Fatalf("home still credits the previous routing report after the edit: %+v", s)
+	}
+	within(t, 5*time.Second, "the device uses the new routing before the lease is released", func() bool {
+		var settings mgmt.Settings
+		return manage(t, dev.base, http.MethodGet, "/settings", nil, &settings) == http.StatusOK && settings.Routing.MaxAttempts == 8
+	})
+}
+
 func TestARequestRunningWhenTheHomeTurnsItsAccountOffIsFiledUnderThatAccount(t *testing.T) {
 	t.Parallel()
 	upstream := newGate(t)
