@@ -1,0 +1,216 @@
+import { useEffect, useLayoutEffect, useMemo, useState } from "preact/hooks";
+import type { Account } from "../api/accounts";
+import type { DevicesReply } from "../api/devices";
+import { Search, SegmentedControl, Select } from "../base";
+import { Info } from "../base/info";
+import { Icon } from "../icons";
+import { accountHref, accountName, providerName } from "../parts";
+import { type Privacy, usePrivacy } from "../privacy";
+import { strings } from "../strings";
+import { Time } from "../time";
+import { sharingFor, sharingNote } from "./accountSharing";
+import type { Computer } from "./computers";
+import { groupNames } from "./deviceAccess";
+import { deviceState, recipientSummary } from "./devices.helpers";
+
+const t = strings("deviceSharingView", {
+  account: "Account",
+  open: "Open account",
+  title: "Account sharing",
+  find: "Find a computer or group",
+  show: "Show computers",
+  all: "All",
+  ready: "Reported ready",
+  check: "To check",
+  excluded: "Not selected",
+  computer: "Computer",
+  selection: "Selection",
+  home: "From home",
+  report: "Last report",
+  previous: "Previously · {state}",
+  about: "How sharing is counted",
+  counts:
+    "Reported ready requires a shared account and a complete report from this connection. To check lists the other selected computers. Offline computers can keep access until they reconnect or the sign-in expires.",
+  online: "Online",
+  offline: "Offline",
+  never: "Not connected yet",
+  group: "{name} group",
+  noMatch: "No computer matches.",
+  reset: "Show all",
+  loading: "Reading accounts…",
+  failed: "Could not read accounts.",
+  stale: "Showing the last known choices and reports.",
+  empty: "Add an account on your home to share it.",
+  accounts: "Open Accounts",
+});
+
+const filters = ["all", "ready", "check", "excluded"] as const;
+type Filter = (typeof filters)[number];
+
+function accountOptions(accounts: Account[], p: Privacy) {
+  const counts = new Map<string, number>();
+  const options = accounts.map((a) => {
+    const label = `${p.id(accountName(a))} · ${providerName(a.extension)}`;
+    counts.set(label, (counts.get(label) ?? 0) + 1);
+    return { value: a.id, label };
+  });
+  return options.map(({ value, label }, i) => ({
+    value,
+    label: counts.get(label) === 1 ? label : `${label} · ${p.on ? i + 1 : value}`,
+  }));
+}
+
+export function DeviceSharing(props: {
+  accounts?: Account[];
+  devices: DevicesReply;
+  computers: Computer[];
+  stale: boolean;
+  account?: string;
+  choose: (id: string) => void;
+  pick?: string;
+  onPick: (id: string | undefined) => void;
+}) {
+  const p = usePrivacy();
+  const [filter, setFilter] = useState<Filter>("all");
+  const [search, setSearch] = useState("");
+  useLayoutEffect(() => setSearch(""), [p.on]);
+  const accounts = useMemo(() => props.accounts?.filter((a) => a.source === "login") ?? [], [props.accounts]);
+  const options = useMemo(() => accountOptions(accounts, p), [accounts, p]);
+  const account = accounts.find((a) => a.id === props.account) ?? accounts[0];
+  useEffect(() => {
+    if (account && account.id !== props.account) props.choose(account.id);
+  }, [account?.id, props.account]);
+  if (!account)
+    return (
+      <p class="dnet-caption">
+        {!props.accounts ? t(props.stale ? "failed" : "loading") : t("empty")}{" "}
+        <a href="#/accounts">{t("accounts")}</a>
+      </p>
+    );
+
+  const { devices } = props;
+  const loan = devices.accounts.find((a) => a.id === account.id);
+  const note = sharingNote(account, loan, p.on);
+  const group = groupNames(
+    devices.devices.flatMap((d) => d.group ?? []),
+    p,
+  );
+  const query = search.trim().toLowerCase();
+  const matches = props.computers.flatMap((c) => {
+    const d = c.device;
+    if (!d) return [];
+    const name = d.group && group(d.group);
+    if (query && !c.shown.toLowerCase().includes(query) && !name?.toLowerCase().includes(query)) return [];
+    const sharing = sharingFor(d, account, loan);
+    const ready = !props.stale && sharing.shared && sharing.report.ready;
+    return [{ c, d, name, ...sharing, kind: !sharing.selected ? "excluded" : ready ? "ready" : "check" }];
+  });
+  const rows = matches.filter((r) => filter === "all" || r.kind === filter);
+  return (
+    <section class="dlist dshare" aria-label={t("title")}>
+      <header class="dlist-head">
+        <h2 tabIndex={-1}>{t("title")}</h2>
+        <Select
+          label={t("account")}
+          value={account.id}
+          options={options}
+          onChange={(id) => {
+            props.choose(id);
+            setFilter("all");
+            setSearch("");
+          }}
+        />
+        <a href={accountHref(account.id)}>
+          {t("open")} <Icon name="arrowUpRight" size={13} />
+        </a>
+      </header>
+      <p class="dnet-caption" role="status">
+        {recipientSummary(devices.devices, account.id)} <Info label={t("about")}>{t("counts")}</Info>
+        {note && ` · ${note}`} {props.stale && t("stale")}
+      </p>
+      <div class="dlist-head">
+        <Search label={t("find")} value={search} onInput={setSearch} />
+        <SegmentedControl
+          label={t("show")}
+          value={filter}
+          choices={filters.map((value) => ({
+            value,
+            label: `${t(value)} ${value === "all" ? matches.length : matches.filter((r) => r.kind === value).length}`,
+          }))}
+          onChange={setFilter}
+        />
+      </div>
+      {rows.length ? (
+        <>
+          <div class="dshare-columns dlist-access" aria-hidden="true">
+            <span>{t("computer")}</span>
+            <span>{t("selection")}</span>
+            <span>{t("home")}</span>
+            <span>{t("report")}</span>
+          </div>
+          <ul class="dlist-rows">
+            {rows.map(({ c, d, name, choice, home, report, kind }) => (
+              <li key={c.id}>
+                <button
+                  type="button"
+                  class="dlist-row dshare-columns"
+                  aria-pressed={c.id === props.pick}
+                  data-computer={c.id}
+                  onClick={() => props.onPick(c.id === props.pick ? undefined : c.id)}
+                >
+                  <span class="dlist-identity">
+                    <strong>{c.shown}</strong>
+                    <span class="dlist-access dnet-is" data-state={c.state}>
+                      <i class="dnet-state" aria-hidden="true" />
+                      {t(deviceState(d))}
+                    </span>
+                  </span>
+                  <span class="dlist-identity">
+                    <span class="dshare-label">{t("selection")}</span>
+                    {choice}
+                    {name && <span class="dlist-access">{t("group", { name })}</span>}
+                  </span>
+                  <span class="dlist-identity">
+                    <span class="dshare-label">{t("home")}</span>
+                    {home}
+                  </span>
+                  <span class="dlist-identity">
+                    <span class="dshare-label">{t("report")}</span>
+                    <span data-result={kind}>
+                      {report.when ||
+                        (kind !== "ready" && report.ready
+                          ? t("previous", { state: report.text })
+                          : report.text)}
+                    </span>
+                    {(report.when || report.at) && (
+                      <span class="dlist-access">
+                        {report.when && report.text}
+                        {report.when && report.at && " · "}
+                        {report.at && <Time value={report.at} />}
+                      </span>
+                    )}
+                  </span>
+                  <Icon name="chevron" size={14} />
+                </button>
+              </li>
+            ))}
+          </ul>
+        </>
+      ) : (
+        <p class="dlist-none">
+          {t("noMatch")}{" "}
+          <button
+            class="link"
+            type="button"
+            onClick={() => {
+              setFilter("all");
+              setSearch("");
+            }}
+          >
+            {t("reset")}
+          </button>
+        </p>
+      )}
+    </section>
+  );
+}

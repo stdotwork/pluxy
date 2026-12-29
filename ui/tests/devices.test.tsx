@@ -4488,3 +4488,137 @@ test("a saved failure filter with a removed computer and no history can be clear
   expect(location.hash).toBe("#/devices?view=list");
   expect(buttonWith(m.root, "work laptop")).toBeDefined();
 });
+
+test("Sharing distinguishes a ready report from a previous connection, a partial report and a different account", async () => {
+  const fromHome = {
+    id: codexAccount.id,
+    source: "home",
+    name: "Work Codex",
+    extension: codexAccount.extension,
+    state: "ok",
+  };
+  const status = { accounts: [fromHome], packages: [], reported_at: EARLIER };
+  const w = world({
+    hash: "#/devices?view=sharing",
+    accounts: [{ ...codexAccount, only_for: ["codex"] }],
+    devices: home(
+      deviceN(1, { status }),
+      deviceN(2, { status, since: LATER }),
+      deviceN(3, { status, online: false }),
+      deviceN(4, { status: { ...status, accounts: [], more_accounts: 2 } }),
+      deviceN(5, { status: { ...status, accounts: [{ ...fromHome, source: "login" }] } }),
+      deviceN(6, { status, held_back: { accounts: 1 } }),
+      deviceN(7, { status, missing_providers: ["pluxy/codex"] }),
+      deviceN(8, { status, limited_to: ["other"] }),
+      deviceN(9, { status, limited_to: [] }),
+      deviceN(10, { status: { ...status, accounts: [{ ...fromHome, disabled: true }] } }),
+      deviceN(11, { status: { ...status, accounts: [{ ...fromHome, extension: "pluxy/claude" }] } }),
+      deviceN(12),
+    ),
+  });
+  const m = await w.mount();
+  expect(m.text()).toContain("10 of 12 set to receive it");
+  const row = (id: string) => all(m.root, "button").find((b) => b.textContent.includes(id))?.textContent;
+  expect(row("box-02")).toContain("Before reconnect");
+  expect(row("box-03")).toContain("Before disconnect");
+  expect(row("box-04")).toContain("Partial report");
+  expect(row("box-05")).toContain("No report for this account");
+  expect(row("box-06")).toContain("Update pluxy");
+  expect(row("box-07")).toContain("Provider unavailable");
+  expect(row("box-08")).toContain("Not selected");
+  expect(row("box-09")).toContain("No accounts");
+  expect(row("box-10")).toContain("Turned off");
+  expect(row("box-11")).toContain("No report for this account");
+  expect(row("box-12")).toContain("No report yet");
+  await change(radio(m.root, "ready"));
+  expect(m.text().match(/box-\d+/g)).toEqual(["box-01"]);
+  expect(location.hash).toBe("#/devices?view=sharing");
+  expect(w.calls.filter((c) => c.path === "/devices")).toHaveLength(1);
+});
+
+test("a provider can open Sharing for an account even when the computer has sent no requests", async () => {
+  const spare = { ...codexAccount, id: "spare", label: "Other" };
+  const w = world({
+    devices: {
+      ...home({ ...laptop, limited_to: [spare.id] }),
+      accounts: [codexAccount, spare].map(({ id }) => ({ id, lent: true })),
+    },
+    accounts: [codexAccount, spare],
+    traffic: dayOf(),
+  });
+  const m = await w.mount();
+  await w.click(nodeOf(m.root, "provider:pluxy/codex"));
+  expect(pane(m.root).textContent).toContain("Requests by computer");
+  expect(pane(m.root).textContent).not.toContain(laptop.name);
+  const other = all(pane(m.root), "li").find((li) => li.textContent.includes("Other"));
+  if (!other) throw new Error("Missing second account");
+  await w.click(button(other, "View sharing"));
+  expect(location.hash).toBe("#/devices?view=sharing");
+  expect(m.text()).toContain("1 of 1 set to receive it");
+  expect(m.text()).toContain(laptop.name);
+  expect(all(m.root, "a").map((a) => attr(a, "href"))).toContain("#/accounts/spare");
+});
+
+test("Sharing keeps an unavailable account's selection separate from old reports and hides the reason in private", async () => {
+  const why = "Sign in as somebody@example.com";
+  const device = {
+    ...laptop,
+    group: "Private group",
+    status: {
+      reported_at: EARLIER,
+      accounts: [
+        {
+          id: codexAccount.id,
+          extension: codexAccount.extension,
+          name: "Account",
+          source: "home",
+          state: "ok",
+        },
+      ],
+      packages: [],
+    },
+  };
+  let status = 200;
+  const w = world({
+    hash: "#/devices?view=sharing",
+    accounts: [codexAccount],
+    devices: { ...home(device), accounts: [{ id: codexAccount.id, lent: false, why }] },
+    devicesRead: async () => status,
+  });
+  const m = await w.mountTree(
+    <PrivacyContext.Provider value={privacyMasks(true)}>
+      <DevicesPage />
+    </PrivacyContext.Provider>,
+  );
+  expect(m.text()).toContain("1 of 1 set to receive it");
+  expect(m.text()).toContain("Not shared");
+  expect(m.text()).toContain("Reported ready 0");
+  for (const name of [why, device.group, device.name, codexAccount.label])
+    if (name) expect(m.text()).not.toContain(name);
+  w.state.devices = home(device);
+  await w.emit("devices.changed");
+  expect(m.text()).toContain("Reported ready 1");
+  status = 503;
+  await w.emit("devices.changed");
+  expect(m.text()).toContain("Reported ready 0");
+  expect(m.text()).toContain("Showing the last known choices and reports.");
+});
+
+test("Sharing includes turned-off accounts and flags a missing home decision", async () => {
+  const w = world({
+    devices: home(laptop),
+    accounts: [{ ...codexAccount, disabled: true }],
+    hash: "#/devices?view=sharing",
+  });
+  const m = await w.mount();
+  expect(m.text()).toContain("Sharing is paused while this account is turned off.");
+  expect(m.text()).toContain("To check 1");
+  const unknown = world({
+    devices: { ...home(laptop), accounts: [] },
+    accounts: [codexAccount],
+    hash: "#/devices?view=sharing",
+  });
+  const next = await unknown.mount();
+  expect(next.text()).toContain("Your home hasn’t reported whether it can share this account.");
+  expect(next.text()).toContain("To check 1");
+});

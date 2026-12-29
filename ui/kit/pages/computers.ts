@@ -78,10 +78,10 @@ function lacking(details: MissingProvider[]): ComputerProblem {
 
 const PASSES: readonly string[] = ["ok", "ready", "exhausted", "cooling"];
 
-export function reportTiming(d: Device) {
+export function reportTiming(d: Device, at = d.status?.reported_at) {
   if (!d.online) return "offline";
   const since = parseTime(d.since);
-  const reported = parseTime(d.status?.reported_at);
+  const reported = parseTime(at);
   if (!since || !reported) return "unknown";
   return reported < since ? "previous" : "current";
 }
@@ -617,7 +617,7 @@ export const machineKind = (c: Pick<Computer, "name" | "os">): MachineKind =>
   MACHINE_WORDS.find(([, words]) => words.test(c.name))?.[0] ?? (c.os === "macOS" ? "laptop" : "desktop");
 
 export interface DevicesAddress {
-  view: "map" | "list";
+  view: "map" | "list" | "sharing";
   pick?: string;
   filter: ComputerFilter;
   find: string;
@@ -634,15 +634,18 @@ export function devicesAddress(hash: string): DevicesAddress {
   } catch {}
   const find = q.get("find") ?? "";
   const view = q.get("view") ?? (find || filter !== "all" ? "list" : "map");
-  return { view: view === "list" ? "list" : "map", pick: id, filter, find };
+  return { view: view === "sharing" || view === "list" ? view : "map", pick: id, filter, find };
 }
 
 export function devicesHash(a: Partial<DevicesAddress>): string {
   const q = new URLSearchParams();
-  if (a.filter && a.filter !== "all") q.set("show", a.filter);
-  if (a.find) q.set("find", a.find);
-  if (a.view === "list" && !q.size) q.set("view", "list");
-  if (a.view === "map" && q.size) q.set("view", "map");
+  if (a.view === "sharing") q.set("view", "sharing");
+  else {
+    if (a.filter && a.filter !== "all") q.set("show", a.filter);
+    if (a.find) q.set("find", a.find);
+    if (a.view === "list" && !q.size) q.set("view", "list");
+    if (a.view === "map" && q.size) q.set("view", "map");
+  }
   const query = q.toString();
   return `#/devices${a.pick ? `/${encodeURIComponent(a.pick)}` : ""}${query ? `?${query}` : ""}`;
 }

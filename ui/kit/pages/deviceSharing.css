@@ -1,0 +1,118 @@
+@layer kit {
+  .devices-split .dpane-account > .dpane-main {
+    flex-basis: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .dshare {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .dshare > .dlist-head > h2 {
+    flex: none;
+  }
+
+  .dshare .b-select {
+    height: auto;
+    min-height: var(--b-select-h);
+    max-width: min(360px, 100%);
+    padding-block: var(--s);
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .dshare .b-select-label {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .dshare > .dlist-head > a {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--s);
+    font-size: var(--px-font-size-small);
+  }
+
+  .dshare .dshare-columns {
+    display: grid;
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 0.85fr) minmax(0, 1.3fr) 14px;
+    gap: calc(var(--s) * 3);
+    font-size: var(--px-font-size-small);
+    overflow-wrap: anywhere;
+  }
+
+  .dshare .dlist-identity > strong {
+    font-size: var(--px-font-size);
+    font-weight: var(--px-font-weight-medium);
+  }
+
+  .dshare .dlist-rows > li {
+    border-top: var(--px-shape-border) solid var(--px-color-border);
+  }
+
+  .dshare-label {
+    position: absolute;
+    clip-path: inset(50%);
+    height: 1px;
+    width: 1px;
+  }
+
+  .dshare [data-result="ready"] {
+    color: var(--px-tone-good);
+  }
+
+  .dshare [data-result="check"] {
+    color: var(--px-tone-warn);
+  }
+
+  .dshare [data-result="excluded"] {
+    color: var(--px-color-text-muted);
+  }
+
+  @container dlist (max-width: 570px) {
+    .dshare > .dshare-columns {
+      display: none;
+    }
+
+    .dshare .dlist-row {
+      grid-template-columns: minmax(0, 1fr) 14px;
+      grid-template-areas: none;
+      gap: var(--s) calc(var(--s) * 2);
+      padding-block: calc(var(--s) * 3);
+    }
+
+    .dshare .dlist-row > .dlist-identity {
+      grid-column: 1;
+      grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
+      column-gap: calc(var(--s) * 2);
+    }
+
+    .dshare .dlist-row > .dlist-identity:first-child {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .dshare-label {
+      position: static;
+      clip-path: none;
+      height: auto;
+      width: auto;
+      grid-row: span 2;
+      color: var(--px-color-text-muted);
+    }
+
+    .dshare .dlist-row > [data-part="icon"] {
+      grid-column: 2;
+      grid-row: 1;
+    }
+  }
+
+  @container devices (max-width: 360px) {
+    .devices-toolbar .b-choice-mark {
+      display: none;
+    }
+  }
+}

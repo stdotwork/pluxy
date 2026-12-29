@@ -128,6 +128,21 @@ on the other computer. Accounts managed on that computer need attention there.
 If a provider is missing, use **Try again now** when offered. An unverified extension needs someone
 at the computer to review it. A tool pointing to an old address needs reconnecting in Tools there.
 
+## Check one account across computers
+
+On your home, open **Devices**, choose **Sharing** and pick an account. You can also select a
+provider on the map and choose **View sharing** beside an account. **Requests by computer**
+shows recent activity. Sharing includes computers that haven’t sent a request.
+
+**Selection** shows which computers should receive the account. **From home** shows whether
+your home shares it with each one. **Last report** shows what that computer reported, even if
+the selection has changed since then.
+
+Choose **To check** to find selected computers without a confirmed ready report. For example,
+a computer may be offline, missing a provider or running an older pluxy. A partial report can
+leave out accounts. Select a computer to check its details or change its access. Choose
+**Open account** to manage the account on your home.
+
 ## Choose accounts for one computer
 
 On your home, open **Devices**, select the computer and look under **Accounts from home**.

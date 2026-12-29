@@ -109,7 +109,9 @@ const t = strings("devicePanel", {
   homeOff: "While this home is offline, existing sign-ins may work until they expire.",
   alone: "Your tools on this computer send their requests through this pluxy.",
   openAccounts: "Open Accounts",
-  usedBy: "Used by",
+  byComputer: "Requests by computer",
+  viewSharing: "View sharing",
+  viewFor: "View sharing for {name}",
   fromTo: "{total} from {computer} to {provider}",
   failedRequests: { one: "{count} failed request", other: "{count} failed requests" },
   yours: "Accounts",
@@ -729,6 +731,7 @@ function ComputerProviders(props: {
 export function ProviderPanel(props: {
   back: string;
   node: ProviderNode;
+  onSharing: (id: string) => void;
   hereFilter: string;
   network: Network;
   pick: (id: string) => void;
@@ -766,7 +769,7 @@ export function ProviderPanel(props: {
         </>
       }
     >
-      <Section title={t("usedBy")} end={<span class="dpane-total">{t("day")}</span>}>
+      <Section title={t("byComputer")} end={<span class="dpane-total">{t("day")}</span>}>
         {users.length === 0 ? (
           <p class="dpane-quiet">{t("noRequests")}</p>
         ) : (
@@ -797,6 +800,17 @@ export function ProviderPanel(props: {
                   <AccountName row={row} />
                 </a>
                 <span class="dpane-why">{sharing(row)}</span>
+                {devices.length > 0 && row.account?.source === "login" && (
+                  <Button
+                    size="small"
+                    variant="ghost"
+                    label={t("viewFor", { name: privacy.id(row.name) })}
+                    icon="share"
+                    onClick={() => props.onSharing(row.id)}
+                  >
+                    {t("viewSharing")}
+                  </Button>
+                )}
               </li>
             ))}
           </ul>
