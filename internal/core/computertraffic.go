@@ -15,14 +15,28 @@ const (
 	runningSettle = 200 * time.Millisecond
 )
 
-func (c *Core) runningHere() []management.ComputerRequest {
-	cfg := c.Config()
-	out := []management.ComputerRequest{}
-	for _, r := range c.requests.List() {
-		out = append(out, management.ComputerRequest{ID: r.ID, StartedAt: r.StartedAt, Model: r.Model, Provider: r.Provider,
-			Account: r.Account, KeyID: r.KeyID, Label: cfg.KeyLabel(r.KeyID)})
+func (c *Core) LinkGeneration() uint64 {
+	if c.node == nil {
+		return 0
 	}
-	return out
+	return c.node.LinkGeneration()
+}
+
+func (c *Core) runningHere(generation uint64) (all, shared []management.ComputerRequest) {
+	cfg := c.Config()
+	all = []management.ComputerRequest{}
+	c.requests.Visit(func(r management.RunningRequest, origin uint64) {
+		req := management.ComputerRequest{ID: r.ID, StartedAt: r.StartedAt, Model: r.Model, Provider: r.Provider,
+			Account: r.Account, KeyID: r.KeyID, Label: cfg.KeyLabel(r.KeyID)}
+		all = append(all, req)
+		if generation != 0 && origin == generation {
+			if req.Account != "" {
+				req.Account = c.state.PublicID(req.Account)
+			}
+			shared = append(shared, req)
+		}
+	})
+	return all, shared
 }
 
 func (c *Core) followRunning() {
@@ -35,19 +49,21 @@ func (c *Core) followRunning() {
 	})
 	c.bgWG.Go(func() {
 		last := []management.ComputerRequest{}
+		var lastGeneration uint64
 		for {
 			select {
 			case <-c.bgCtx.Done():
 				return
 			case <-wake:
 			}
-			now := c.runningHere()
-			if slices.Equal(now, last) {
+			generation := c.LinkGeneration()
+			now, shared := c.runningHere(generation)
+			if generation == lastGeneration && slices.Equal(now, last) {
 				continue
 			}
-			last = now
+			last, lastGeneration = now, generation
 			c.publishRunning("", now)
-			c.node.SetRunning(c.withPublicAccounts(now))
+			c.node.SetRunning(generation, shared)
 			select {
 			case <-c.bgCtx.Done():
 				return
@@ -55,16 +71,6 @@ func (c *Core) followRunning() {
 			}
 		}
 	})
-}
-
-func (c *Core) withPublicAccounts(requests []management.ComputerRequest) []management.ComputerRequest {
-	out := slices.Clone(requests)
-	for i, r := range out {
-		if r.Account != "" {
-			out[i].Account = c.state.PublicID(r.Account)
-		}
-	}
-	return out
 }
 
 func (c *Core) withLentAccounts(requests []management.ComputerRequest) []management.ComputerRequest {
@@ -109,7 +115,8 @@ func (c *Core) computersTraffic() management.ComputersTraffic {
 		at[id] = len(out.Computers)
 		out.Computers = append(out.Computers, computer)
 	}
-	add("", c.runningHere())
+	here, _ := c.runningHere(0)
+	add("", here)
 	for id := range names {
 		add(id, c.withLentAccounts(append([]management.ComputerRequest{}, running[id]...)))
 	}

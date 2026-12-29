@@ -88,7 +88,12 @@ type requestsCore struct {
 	g        *Generation
 	client   *http.Client
 	encoding string
+
+	link atomic.Uint64
 }
+
+func (c *requestsCore) Acquire() (*Generation, func()) { return c.g, func() {} }
+func (c *requestsCore) LinkGeneration() uint64         { return c.link.Load() }
 
 func newRequestsCore(t *testing.T) *requestsCore { return newRequestsCoreWith(t, "k", false, nil) }
 
@@ -115,7 +120,7 @@ func newRequestsCoreWith(t *testing.T, key string, h2 bool, openSession OpenSess
 	}
 	c.g = &Generation{Config: cfg, Router: router, Attempt: attempt, Count: attempt, Endpoint: attempt, OpenSession: openSession, Usage: store, Requests: c.q,
 		KeyID: func(string) string { return "id-of-k" }, Info: servesGemini}
-	c.Server = httptest.NewUnstartedServer(NewHandler(fixedSource{c.g}, nil))
+	c.Server = httptest.NewUnstartedServer(NewHandler(c, nil))
 	if h2 {
 		c.EnableHTTP2 = true
 		c.StartTLS()
@@ -539,16 +544,26 @@ func TestRequestsWebSocketTurn(t *testing.T) {
 		if l := c.q.List(); len(l) != 0 {
 			t.Fatalf("a socket with no turn is listed: %+v", l)
 		}
-		for range 2 {
+		c.link.Store(1)
+		for _, origin := range []uint64{1, 2} {
 			h := c.holding(replyStart, replyEnd)
 			create(t, conn)
 			waitEntered(t, h, 1)
 			listed(t, c, trace)
+			c.link.Add(1)
+			c.q.Visit(func(_ management.RunningRequest, got uint64) {
+				if got != origin {
+					t.Errorf("running turn belongs to link %d, want %d", got, origin)
+				}
+			})
 			close(h.release)
 			if err := readUntil(conn, "response.completed"); err != nil {
 				t.Fatal(err)
 			}
 			c.waitEmpty(t)
+			if got := c.lastEvent(t).LinkGeneration; got != origin {
+				t.Errorf("finished turn belongs to link %d, want %d", got, origin)
+			}
 		}
 	})
 	t.Run("a cancel", func(t *testing.T) {

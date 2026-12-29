@@ -434,6 +434,11 @@ move rules.
 
 ## Usage records
 
+A device reports a running request and its final usage only to the home it was linked to when
+the request started. Each WebSocket turn counts separately. Reconnecting to the same home
+keeps the link. If the device switches homes or first links while a request is running, that
+request finishes and stays in local history. The new home sees only requests started on its link.
+
 The device numbers each record, appends it to `state/home-usage.jsonl`, and sends them in `usage`
 messages, one batch at a time: the next goes after a `usage.ack`, or after a minute without one. It
 sends nothing on a connection until the first `usage.ack`. Before each batch it saves the highest

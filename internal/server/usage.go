@@ -58,6 +58,7 @@ func (g *Generation) newMeter(r *http.Request, start time.Time, req llm.Request,
 	}
 	if m.running != nil {
 		m.ev.KeyID = m.running.keyID
+		m.ev.LinkGeneration = m.running.linkGen
 	} else {
 		m.ev.KeyID = g.keyIDOf(key)
 	}

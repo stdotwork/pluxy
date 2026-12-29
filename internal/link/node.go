@@ -872,6 +872,7 @@ func (n *Node) clearHomeLocked() {
 	n.online = nil
 	n.finishComputers()
 	n.computers = computersAnswer{}
+	n.running = nil
 	n.keys.drop()
 	n.settings.drop()
 	n.routing = routingSync{latest: n.routing.latest, settled: n.routing.latest}
@@ -1108,7 +1109,7 @@ func (n *Node) stay(ctx context.Context, l *homeLink, r *route, ws *websocket.Co
 	sending.Go(func() { n.sendMissing(sctx, p) })
 	sending.Go(func() { n.sendStatus(sctx, p) })
 	go n.sendUpdates(sctx, p, l)
-	go n.sendRunning(sctx, p)
+	sending.Go(func() { n.sendRunning(sctx, p) })
 	if online != nil {
 		online()
 	}

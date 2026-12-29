@@ -52,6 +52,7 @@ func (q *Requests) Len() int {
 type running struct {
 	id       string
 	seq      uint64
+	linkGen  uint64
 	start    time.Time
 	endpoint string
 	client   netip.Addr
@@ -78,7 +79,7 @@ type running struct {
 	upload     requestUpload
 }
 
-func (q *Requests) begin(r *http.Request, g *Generation, f clientFormat) (*http.Request, *trace, *running) {
+func (q *Requests) begin(r *http.Request, g *Generation, f clientFormat, origin uint64) (*http.Request, *trace, *running) {
 	if q == nil {
 		r, t := requestTrace(r)
 		return r, t, nil
@@ -93,18 +94,18 @@ func (q *Requests) begin(r *http.Request, g *Generation, f clientFormat) (*http.
 		ctx = context.WithValue(ctx, traceKey{}, t)
 	}
 	ctx, cancel := context.WithCancel(ctx)
-	e := &running{id: t.id, start: time.Now(), endpoint: r.URL.Path, client: ClientIP(r), keyID: g.keyIDOf(clientToken(r, f.googleKeys)),
+	e := &running{id: t.id, linkGen: origin, start: time.Now(), endpoint: r.URL.Path, client: ClientIP(r), keyID: g.keyIDOf(clientToken(r, f.googleKeys)),
 		cancel: cancel, format: f.format}
 	t.running = e
 	q.add(e)
 	return r.WithContext(host.WithProgress(ctx, e.progress)), t, e
 }
 
-func (q *Requests) beginTurn(r *http.Request, g *Generation, t *trace, start time.Time, model string, cancel context.CancelFunc) *running {
+func (q *Requests) beginTurn(r *http.Request, g *Generation, t *trace, start time.Time, model string, cancel context.CancelFunc, origin uint64) *running {
 	if q == nil {
 		return nil
 	}
-	e := &running{id: t.id, start: start, endpoint: r.URL.Path, client: ClientIP(r), keyID: g.keyIDOf(clientToken(r, false)),
+	e := &running{id: t.id, linkGen: origin, start: start, endpoint: r.URL.Path, client: ClientIP(r), keyID: g.keyIDOf(clientToken(r, false)),
 		cancel: cancel, format: llm.FormatOpenAIResponses, model: model, stream: true}
 	t.running = e
 	q.add(e)
@@ -207,8 +208,13 @@ func (e *running) view() management.RunningRequest {
 
 func (q *Requests) List() []management.RunningRequest {
 	out := []management.RunningRequest{}
+	q.Visit(func(r management.RunningRequest, _ uint64) { out = append(out, r) })
+	return out
+}
+
+func (q *Requests) Visit(visit func(management.RunningRequest, uint64)) {
 	if q == nil {
-		return out
+		return
 	}
 	q.mu.Lock()
 	es := make([]*running, 0, len(q.open))
@@ -220,9 +226,8 @@ func (q *Requests) List() []management.RunningRequest {
 		return cmp.Or(a.start.Compare(b.start), cmp.Compare(a.seq, b.seq))
 	})
 	for _, e := range es {
-		out = append(out, e.view())
+		visit(e.view(), e.linkGen)
 	}
-	return out
 }
 
 func (q *Requests) Cancel(id string) (management.RunningRequest, bool) {

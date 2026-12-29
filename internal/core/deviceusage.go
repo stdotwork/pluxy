@@ -66,6 +66,9 @@ func (c *Core) shareUsage(e usage.Event) {
 		return
 	}
 	c.node.SendUsage(func() json.RawMessage {
+		if e.LinkGeneration != c.node.LinkGeneration() {
+			return nil
+		}
 		if e.RetryAt != nil {
 			at := c.node.AtHome(*e.RetryAt)
 			e.RetryAt = &at
