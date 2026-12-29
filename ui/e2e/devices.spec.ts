@@ -331,9 +331,26 @@ test("a small home can find a device, switch views and return to the same filter
     await row.press("Enter");
     const details = page.getByLabel("Details: studio");
     await expect(details).toBeVisible();
-    await page.keyboard.press("Escape");
+    await search.fill("studio");
+    await page.getByRole("radio", { name: "Not connected yet 1" }).check();
+    await details.press("Escape");
     await expect(details).toBeHidden();
     await expect(row).toBeFocused();
+    await expect(search).toHaveValue("studio");
+    await page.goForward();
+    await expect(details).toBeVisible();
+    await search.fill("studi");
+    await page.goBack();
+    await expect(search).toHaveValue("studi");
+    await page.getByRole("radio", { name: "All 1", exact: true }).check();
+    await row.press("Enter");
+    await search.fill("none");
+    await expect(details).toBeHidden();
+    await page.goBack();
+    await expect(page.getByRole("heading", { level: 1, name: "Overview" })).toBeVisible();
+    await page.goForward();
+    await expect(search).toHaveValue("none");
+    await search.fill("stud");
     await row.press("Enter");
     await expect(details).toBeVisible();
     await page.getByRole("radio", { name: "Map", exact: true }).check();
@@ -446,6 +463,28 @@ test("a phone follows a computer to its provider and back to filtered history", 
     await expect(details).toBeFocused();
     await page.goBack();
     await expect(page.locator(`[data-node="${id}"]`)).toBeFocused();
+
+    await page.getByRole("radio", { name: "List", exact: true }).check();
+    await page.getByRole("radio", { name: "Computers with failures 1" }).check();
+    const row = page.getByRole("button", { name: /^studio/ });
+    await row.press("Enter");
+    await details.getByRole("link", { name: "See its usage" }).click();
+    await expect(page.getByRole("heading", { level: 1, name: "Usage" })).toBeVisible();
+    const traffic = Promise.withResolvers<void>();
+    await page.route("**/v0/management/devices/traffic", async (route) => {
+      await traffic.promise;
+      await route.fallback();
+    });
+    try {
+      await page.goBack();
+      await expect(details).toBeFocused();
+      await page.goBack();
+      await expect(page.getByRole("radio", { name: /Computers with failures/ })).toBeChecked();
+      await expect(row).toHaveCount(0);
+    } finally {
+      traffic.resolve();
+    }
+    await expect(row).toBeFocused();
   } finally {
     await core.mgmt("DELETE", `/devices/${id}`);
   }
@@ -491,6 +530,9 @@ test("Sharing compares a chosen account, keeps filters and focus on a phone, and
     await openPanel(page, core);
     await signIn(page, core);
     await goTo(page, "Devices");
+    await page.getByRole("radio", { name: "List", exact: true }).check();
+    const online = page.getByRole("radio", { name: /^Online / });
+    await online.check();
     await page.getByRole("radio", { name: "Sharing", exact: true }).check();
     const section = page.getByRole("region", { name: "Account sharing" });
     const picker = section.getByRole("combobox", { name: "Account" });
@@ -521,7 +563,11 @@ test("Sharing compares a chosen account, keeps filters and focus on a phone, and
     await expect(origin).toBeInViewport();
     await page.keyboard.press("Tab");
     await expect(section.getByRole("button", { name: "How sharing is counted" })).toBeFocused();
+    await goTo(page, "Usage");
+    await page.goBack();
+    await expect(search).toBeFocused();
     await page.getByRole("radio", { name: "List", exact: true }).check();
+    await expect(online).toBeChecked();
     await expect(page.getByRole("searchbox")).toHaveValue("");
     await page.getByRole("radio", { name: "Sharing", exact: true }).check();
     await expect(search).toHaveValue("Workstation");
@@ -553,6 +599,18 @@ test("Sharing compares a chosen account, keeps filters and focus on a phone, and
     await expect(section.getByRole("radio", { name: "To check 1", exact: true })).toBeChecked();
     expect(new URL(page.url()).hash).toBe("#/devices?view=sharing");
     await page.setViewportSize({ width: 1280, height: 800 });
+    await row.press("Enter");
+    await expect(detail).toBeFocused();
+    await picker.press("Home");
+    await picker.press("Enter");
+    await expect(picker).toContainText("sharing-a");
+    await detail.getByRole("button", { name: "Close details" }).click();
+    await expect(detail).toHaveCount(0);
+    await expect(picker).toContainText("sharing-a");
+    await expect(search).toHaveValue("");
+    await picker.press("End");
+    await picker.press("Enter");
+    await search.fill("Workstation");
     await goTo(page, "General");
     await page.getByRole("switch", { name: "Hide names" }).check();
     await closeSettings(page);
@@ -594,6 +652,8 @@ test("computer searches stay with this core and privacy mode, including on Back"
     await expect(search).toHaveValue("studio");
     await expect(search).toBeFocused();
     await goTo(page, "Usage");
+    await page.reload();
+    await expect(page.getByRole("heading", { name: "Usage", level: 1 })).toBeVisible();
     for (const name of ["Hide names", "Show names"]) {
       await page.keyboard.press("Control+k");
       await page.getByRole("combobox", { name: "Search pluxy" }).fill(name);

@@ -1,7 +1,7 @@
-import { useEffect, useLayoutEffect, useState } from "preact/hooks";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { LinkStatus } from "../api/devices";
-import type { PrivacyState } from "../privacy";
-import { type DevicesAddress, devicesAddress, devicesHash } from "./computers";
+import { COMPUTER_FILTERS, type DevicesAddress, devicesAddress, devicesHash } from "./computers";
+import { searchRevision } from "./deviceSearch";
 import { linkSession } from "./useComputers";
 
 export const sharingFilters = ["all", "ready", "check", "excluded"] as const;
@@ -18,28 +18,7 @@ interface Visit extends DevicesAddress {
 }
 
 const empty: SharingView = { filter: "all", search: "" };
-const revisions = new WeakMap<PrivacyState, string>();
 const devicesPage = /^#\/?devices([/?]|$)/;
-const revisionKey = "pluxy.devices.searchRevision";
-
-function searchRevision(privacy: PrivacyState) {
-  if (!revisions.has(privacy)) {
-    let revision = "";
-    try {
-      revision = sessionStorage.getItem(revisionKey) ?? "";
-    } catch {}
-    revisions.set(privacy, revision);
-    privacy.subscribe(() => {
-      const next = String(performance.timeOrigin + performance.now());
-      revisions.set(privacy, next);
-      try {
-        sessionStorage.setItem(revisionKey, next);
-      } catch {}
-    });
-  }
-  return revisions.get(privacy) ?? "";
-}
-
 const record = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null;
 
 interface Entry {
@@ -62,6 +41,10 @@ function readVisit(): Entry {
     saved: { core, hidden, revision },
     address: {
       ...address,
+      filter:
+        address.view === "sharing"
+          ? (COMPUTER_FILTERS.find((f) => f === saved.listFilter) ?? "all")
+          : address.filter,
       find: typeof find === "string" ? find : "",
       sharing: {
         account: typeof account === "string" ? account : undefined,
@@ -73,10 +56,11 @@ function readVisit(): Entry {
   };
 }
 
-export function useDevicesVisit(link: LinkStatus | undefined, privacy: PrivacyState, hidden: boolean) {
+export function useDevicesVisit(link: LinkStatus | undefined, hidden: boolean) {
   const [entry, setEntry] = useState(readVisit);
+  const closing = useRef<Partial<DevicesAddress> | undefined>(undefined);
   const core = link && [link.core_id, linkSession(link)].join("/");
-  const revision = searchRevision(privacy);
+  const revision = searchRevision();
   const { saved, address: at } = entry;
   const changed = !!saved && saved.core !== core;
   const clear = saved ? saved.hidden !== hidden || saved.revision !== revision : hidden && !!at.find;
@@ -89,10 +73,21 @@ export function useDevicesVisit(link: LinkStatus | undefined, privacy: PrivacySt
   const go = (next: Partial<Visit>, how: "push" | "replace") => {
     if (!core || (location.hash && !devicesPage.test(location.hash))) return;
     const to = { ...address, accountTop: undefined, ...next };
-    const devices = { core, hidden, revision, find: to.find, ...to.sharing, accountTop: to.accountTop };
+    const devices = {
+      core,
+      hidden,
+      revision,
+      listFilter: to.filter,
+      find: to.find,
+      ...to.sharing,
+      accountTop: to.accountTop,
+    };
     const hash = devicesHash(to);
-    if (how === "push") history.pushState({ devicesFrom: location.hash, devices }, "", hash);
-    else history.replaceState({ ...history.state, devices }, "", hash);
+    if (how === "push") {
+      const origin = to.pick ? performance.timeOrigin + performance.now() : undefined;
+      if (origin) history.replaceState({ ...history.state, devicesOrigin: origin }, "");
+      history.pushState({ devicesFrom: origin, devices }, "", hash);
+    } else history.replaceState({ ...history.state, devices }, "", hash);
     setEntry({ address: to, saved: { core, hidden, revision } });
   };
 
@@ -100,14 +95,26 @@ export function useDevicesVisit(link: LinkStatus | undefined, privacy: PrivacySt
     if (core && ((!saved && at.find) || changed || clear)) go({ accountTop: address.accountTop }, "replace");
   }, [core, entry, clear, changed]);
 
-  useEffect(() => {
+  const close = (change?: Partial<DevicesAddress>) => {
+    if (!address.pick || !history.state?.devicesFrom) return go({ ...change, pick: undefined }, "replace");
+    const pending = closing.current;
+    closing.current = { ...pending, ...change };
+    if (!pending) history.back();
+  };
+
+  useLayoutEffect(() => {
+    const from = history.state?.devicesFrom;
     const read = () => {
+      const change = closing.current;
+      closing.current = undefined;
       if (!devicesPage.test(location.hash)) return;
-      if (!history.state?.devices && location.hash === devicesHash(address)) go({}, "replace");
+      if (core && address.pick && from && (history.state?.devicesOrigin === from || location.hash === from))
+        go({ ...change, pick: undefined }, "replace");
+      else if (!history.state?.devices && location.hash === devicesHash(address)) go({}, "replace");
       else setEntry(readVisit());
     };
     window.addEventListener("hashchange", read);
     return () => window.removeEventListener("hashchange", read);
   }, [entry, core, revision, hidden]);
-  return { address, go, returning: !!core && saved?.core === core };
+  return { address, go, close, returning: !!core && saved?.core === core };
 }

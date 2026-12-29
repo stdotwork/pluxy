@@ -17,7 +17,6 @@ import { AddComputer, LinkHowTo, WithoutCode } from "./addComputer";
 import {
   type ComputerFilter,
   type DevicesAddress,
-  devicesHash,
   HERE,
   HOME,
   isOwnRow,
@@ -115,9 +114,11 @@ const t = strings("devices", {
 export function DevicesPage() {
   usePageRefresh();
   const p = usePrivacy();
-  const { toasts, api, privacy } = useKit();
+  const { toasts, api } = useKit();
   const state = useDevices();
-  const traffic = useTraffic(state.phase === "ready" ? state.data?.devices.devices : undefined);
+  const { traffic, loading: loadingTraffic } = useTraffic(
+    state.phase === "ready" ? state.data?.devices.devices : undefined,
+  );
   const accounts = useLoad("accounts", api.accounts);
   const stale = state.phase === "failed";
   const previewFailed = stale || accounts.phase === "failed";
@@ -128,7 +129,7 @@ export function DevicesPage() {
   }, [previewFailed, previewLoading]);
   useCoreEvents(["account.changed"], () => accounts.reload());
   const status = useLoad("status", api.status);
-  const { address, go, returning } = useDevicesVisit(state.data?.link, privacy, p.on);
+  const { address, go, close, returning } = useDevicesVisit(state.data?.link, p.on);
   const [formAsked] = useState(() => linkFormAsked(location.hash));
   const [removed, setRemoved] = useState<DeviceRemoved>();
   const [notTold, setNotTold] = useState<string>();
@@ -176,7 +177,12 @@ export function DevicesPage() {
   useEffect(() => {
     const last = previousPick.current;
     const pane = map.current?.parentElement?.querySelector<HTMLElement>(":scope > .dpane");
-    const waitingForRows = showSharing && !accounts.data && accounts.loading;
+    const waitingForRows =
+      (showSharing && !accounts.data && accounts.loading) ||
+      (showList &&
+        !traffic &&
+        loadingTraffic &&
+        (address.filter === "failed" || address.filter === "running"));
     if (pane || !waitingForRows) previousPick.current = pane ? address.pick : undefined;
     if (focusList.current && showList) {
       focusList.current = false;
@@ -204,11 +210,12 @@ export function DevicesPage() {
           target.focus({ preventScroll: true });
           if (top !== undefined) scrollParent(target)?.scrollBy(0, target.getBoundingClientRect().top - top);
           target.scrollIntoView({ block: "nearest" });
+          if (top !== undefined) go({}, "replace");
           return;
         }
       }
     }
-    if (active !== document.body) return;
+    if (active !== document.body || waitingForRows) return;
     if (linked && before !== undefined && before !== link) return node(`[data-node="${HOME}"]`)?.focus();
     if (!showMap && last && !address.pick) {
       const row = node(`[data-computer="${CSS.escape(last)}"]`);
@@ -279,9 +286,8 @@ export function DevicesPage() {
         0);
 
   const pick = (id: string | undefined) => {
-    if (!id && history.state?.devicesFrom === devicesHash({ ...address, pick: undefined }))
-      return history.back();
-    go({ pick: id }, !id || address.pick ? "replace" : "push");
+    if (!id) return close();
+    go({ pick: id }, address.pick ? "replace" : "push");
   };
   const show = (filter: ComputerFilter) => {
     const matches = network?.computers.filter((c) => passes(c, filter));
@@ -466,7 +472,8 @@ export function DevicesPage() {
                         const keep =
                           selected &&
                           passes(selected, change.filter ?? address.filter, change.find ?? address.find, p);
-                        go({ ...change, pick: keep ? address.pick : undefined }, "replace");
+                        if (keep) go(change, "replace");
+                        else close(change);
                       }}
                       onPick={pick}
                     />

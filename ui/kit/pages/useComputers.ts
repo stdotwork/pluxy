@@ -206,7 +206,7 @@ function useConnectedTraffic(devices: readonly Device[] | undefined) {
   return { traffic: current, countSoon, loading };
 }
 
-export function useTraffic(devices: readonly Device[] | undefined): ComputersTraffic | undefined {
+export function useTraffic(devices: readonly Device[] | undefined) {
   const { traffic, countSoon, loading } = useConnectedTraffic(devices);
   const queued = useRef(false);
   useCoreEvents([DEVICES_CHANGED], (signal) => {
@@ -219,7 +219,7 @@ export function useTraffic(devices: readonly Device[] | undefined): ComputersTra
     queued.current = false;
     countSoon();
   }, [loading]);
-  return traffic;
+  return { traffic, loading };
 }
 
 export function useRunningElsewhere(devices: readonly Device[] | undefined): RunningRequest[] {
