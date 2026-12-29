@@ -185,7 +185,6 @@
 
   .b-chip {
     --b-tone-fg: var(--px-tone-muted-text);
-    --b-tone-bg: var(--px-tone-muted-surface);
     --b-tone-dot: var(--px-tone-muted);
     display: inline-flex;
     flex: none;
@@ -251,25 +250,21 @@
 
   .b-chip[data-tone="good"] {
     --b-tone-fg: var(--px-tone-good-text);
-    --b-tone-bg: var(--px-tone-good-surface);
     --b-tone-dot: var(--px-tone-good);
   }
 
   .b-chip[data-tone="warn"] {
     --b-tone-fg: var(--px-tone-warn-text);
-    --b-tone-bg: var(--px-tone-warn-surface);
     --b-tone-dot: var(--px-tone-warn);
   }
 
   .b-chip[data-tone="bad"] {
     --b-tone-fg: var(--px-tone-bad-text);
-    --b-tone-bg: var(--px-tone-bad-surface);
     --b-tone-dot: var(--px-tone-bad);
   }
 
   .b-chip[data-tone="info"] {
     --b-tone-fg: var(--px-tone-info-text);
-    --b-tone-bg: var(--px-tone-info-surface);
     --b-tone-dot: var(--px-tone-info);
   }
 }

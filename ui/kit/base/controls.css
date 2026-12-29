@@ -701,17 +701,6 @@
   .b-raw[data-kind="message"] .b-raw-text {
     font-size: var(--px-font-size);
   }
-
-  .b-match {
-    border-radius: 2px;
-    background: var(--px-color-search-match-background);
-    color: var(--px-color-search-match-foreground);
-  }
-
-  .b-match[data-active] {
-    background: var(--px-color-search-match-active-background);
-    color: var(--px-color-search-match-active-foreground);
-  }
 }
 
 @layer kit {

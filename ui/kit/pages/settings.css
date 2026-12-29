@@ -152,15 +152,6 @@
     color: var(--px-color-text-subtle);
   }
 
-  .setting-group-card .setting-key {
-    width: fit-content;
-    max-width: 100%;
-    margin-top: calc(var(--s) * 0.5);
-    color: var(--px-color-text-subtle);
-    font-size: var(--px-font-size-label);
-    line-height: 14px;
-  }
-
   .setting-changed {
     display: flex;
     flex-wrap: wrap;
