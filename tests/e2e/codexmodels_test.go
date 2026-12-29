@@ -93,7 +93,7 @@ func TestCodexCatalogNoEnabledAccounts(t *testing.T) {
 				if code := manage(t, base, "POST", "/accounts", map[string]any{"id": "off", "method": "api_key", "settings": map[string]any{"base_url": srv.URL}, "input": map[string]string{"api_key": srv.IssueToken("text")}}, &login); code != http.StatusAccepted {
 					t.Fatalf("login status %d", code)
 				}
-				waitLogin(t, base, login)
+				waitLogin(t, base, login, 100*time.Millisecond)
 				if code := manage(t, base, "PATCH", "/accounts/off", map[string]any{"disabled": true}, nil); code != http.StatusOK {
 					t.Fatalf("disable status %d", code)
 				}

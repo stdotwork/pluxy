@@ -15,16 +15,7 @@ import (
 
 func antigravityLogin(t *testing.T, base string, srv *agtest.Server, id string) {
 	t.Helper()
-	var l struct {
-		Login struct {
-			ID     string `json:"id"`
-			State  string `json:"state"`
-			Prompt *struct {
-				URL string `json:"url"`
-			} `json:"prompt"`
-			Error *struct{ Code, Message string } `json:"error"`
-		} `json:"login"`
-	}
+	var l loginReply
 	if code := manage(t, base, "POST", "/accounts", map[string]any{
 		"id": id, "method": "browser", "settings": srv.Settings(),
 	}, &l); code != http.StatusAccepted || l.Login.Prompt == nil || l.Login.Prompt.URL == "" {
@@ -45,17 +36,7 @@ func antigravityLogin(t *testing.T, base string, srv *agtest.Server, id string) 
 	}, nil); code/100 != 2 {
 		t.Fatalf("sending the redirect address: status %d", code)
 	}
-	deadline := time.Now().Add(15 * time.Second)
-	for l.Login.State == "pending" {
-		if time.Now().After(deadline) {
-			t.Fatal("the login did not finish")
-		}
-		time.Sleep(50 * time.Millisecond)
-		manage(t, base, "GET", "/logins/"+l.Login.ID, nil, &l)
-	}
-	if l.Login.State != "done" {
-		t.Fatalf("login ended %s: %+v", l.Login.State, l.Login.Error)
-	}
+	waitLogin(t, base, l, 50*time.Millisecond)
 }
 
 func TestAntigravityAccount(t *testing.T) {

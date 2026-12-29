@@ -3,7 +3,6 @@ package core
 import (
 	"encoding/json"
 	"net/http"
-	"path/filepath"
 	"testing"
 
 	"github.com/stdotwork/pluxy/management"
@@ -11,13 +10,7 @@ import (
 
 func TestManagementNotFoundMessages(t *testing.T) {
 	setTestHome(t)
-	cfgPath := filepath.Join(t.TempDir(), "config.json")
-	writeTestFile(t, cfgPath, `{"listen":"127.0.0.1:0","client_keys":["fake-client-key-1"],"management_key":"mgmt-key"}`)
-	c, err := Start(Options{ConfigPath: cfgPath, SafeMode: true})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer c.Stop()
+	c, _ := startCoreWith(t, managementTestConfig)
 
 	for _, tc := range []struct {
 		method string

@@ -5,8 +5,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -83,15 +81,7 @@ func rank(last bool) int {
 
 func TestEveryLinkErrorIsTheEnvelope(t *testing.T) {
 	setTestHome(t)
-	path := filepath.Join(t.TempDir(), "config.json")
-	if err := os.WriteFile(path, []byte(managementTestConfig), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	c, err := Start(Options{ConfigPath: path, SafeMode: true})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(c.Stop)
+	c, _ := startCoreWith(t, managementTestConfig)
 	h := c.LinkHandler(c.Management())
 	idle := httptest.NewRecorder()
 	h.ServeHTTP(idle, httptest.NewRequest(http.MethodPut, "/v0/link/requests", nil))

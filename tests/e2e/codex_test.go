@@ -26,34 +26,7 @@ func TestCodexSubscriptionLoginAndConcurrentRefresh(t *testing.T) {
 	}
 	release := srv.BlockRefresh()
 	defer release()
-	base := runCore(t, map[string]any{
-		"listen":          "127.0.0.1:0",
-		"client_keys":     []string{clientKey},
-		"management_key":  managementKeyHash,
-		"credentials_dir": filepath.Join(t.TempDir(), "credentials"),
-		"extension": map[string]any{
-			"manifest": filepath.Join(binDir, "codex", "pluxy-extension.json"),
-			"accounts": []any{},
-		},
-	})
-	settings := map[string]any{"base_url": srv.URL + "/backend-api/codex", "auth_base_url": srv.URL}
-	var l loginReply
-	if code := manage(t, base, "POST", "/accounts", map[string]any{"id": "chatgpt", "method": "device", "settings": settings}, &l); code != http.StatusAccepted ||
-		l.Login.Prompt == nil || l.Login.Prompt.UserCode == "" {
-		t.Fatalf("starting the login: status %d, %+v", code, l.Login)
-	}
-	srv.ApproveDevice(l.Login.Prompt.UserCode)
-	deadline := time.Now().Add(15 * time.Second)
-	for l.Login.State == "pending" {
-		if time.Now().After(deadline) {
-			t.Fatal("the login did not finish")
-		}
-		time.Sleep(100 * time.Millisecond)
-		manage(t, base, "GET", "/logins/"+l.Login.ID, nil, &l)
-	}
-	if l.Login.State != "done" {
-		t.Fatalf("login ended %s: %+v", l.Login.State, l.Login.Error)
-	}
+	base := codexSubscriptionCore(t, srv)
 
 	front := frontCore(t, base)
 	const n = 10

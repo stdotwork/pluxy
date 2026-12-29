@@ -263,7 +263,7 @@ func TestModelsEntryDisplayName(t *testing.T) {
 	}, &l); code != http.StatusAccepted {
 		t.Fatalf("starting the API key login: status %d, %+v", code, l.Login)
 	}
-	waitLogin(t, base, l)
+	waitLogin(t, base, l, 100*time.Millisecond)
 	set := runCLI(t, []string{"PLUXY_URL=" + base, "PLUXY_MANAGEMENT_KEY=" + managementKey},
 		"account", "set", "sub", `models=[{"name":"m1","alias":"one","display_name":"The First"}]`)
 	if set.code != 0 {

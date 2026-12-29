@@ -4,7 +4,9 @@ import (
 	"bufio"
 	"bytes"
 	"cmp"
+	"io"
 	"log"
+	"os"
 	"path/filepath"
 	"slices"
 	"time"
@@ -78,10 +80,22 @@ func (s *Store) historyDays(f Filter) []historyDay {
 }
 
 func (s *Store) addOlder(p *Page, f Filter, below uint64, limit int, today string) {
-	keep := codeMarks(f.ErrorCodes).mayHold
+	var keep func([]byte) bool
 	if f.Trace != "" {
 		id := []byte(f.Trace)
 		keep = func(line []byte) bool { return bytes.Contains(line, id) }
+	} else if len(f.ErrorCodes) > 0 {
+		keep = codeMarks(f.ErrorCodes).mayHold
+	}
+	var after uint64
+	if keep == nil && p.More && len(p.Events) > 0 {
+		after = p.Events[len(p.Events)-1].Seq
+		for i := len(p.Events) - 2; i >= 0 && p.Events[i].Seq == after+1; i-- {
+			after++
+		}
+		if after+1 >= below {
+			return
+		}
 	}
 	seen := map[uint64]bool{}
 	for i := range p.Events {
@@ -96,15 +110,15 @@ func (s *Store) addOlder(p *Page, f Filter, below uint64, limit int, today strin
 		}
 	}
 	for _, d := range s.historyDays(f) {
-		if p.More && len(p.Events) > 0 && d.last <= p.Events[len(p.Events)-1].Seq {
+		if p.More && len(p.Events) > 0 && d.last <= max(after, p.Events[len(p.Events)-1].Seq) {
 			break
 		}
 		path := filepath.Join(s.dir, d.day+daySuffix)
-		if f.Trace == "" && (firstSeq(path) >= below || d.day < today && !s.mayHold(d.day, f)) {
+		if after == 0 && f.Trace == "" && (firstSeq(path) >= below || d.day < today && !s.mayHold(d.day, f)) {
 			continue
 		}
-		if err := readDayFileLines(path, keep, func(e Event) {
-			if e.Seq > 0 && e.Seq < below && !seen[e.Seq] && f.match(&e) {
+		if err := readDayFileLines(path, after, keep, func(e Event) {
+			if e.Seq > after && e.Seq < below && !seen[e.Seq] && f.match(&e) {
 				p.Events = append(p.Events, e)
 				if len(p.Events) >= 2*limit {
 					trim()
@@ -115,6 +129,43 @@ func (s *Store) addOlder(p *Page, f Filter, below uint64, limit int, today strin
 		}
 		trim()
 	}
+}
+
+func readDayTail(file *os.File, after uint64, fn func(Event)) error {
+	info, err := file.Stat()
+	if err != nil {
+		return err
+	}
+	end := info.Size()
+	buf := make([]byte, min(end, 64<<10))
+	for end > 0 {
+		start := max(0, end-int64(len(buf)))
+		block := buf[:end-start]
+		if _, err := file.ReadAt(block, start); err != nil {
+			return err
+		}
+		lines := bytes.Split(block, []byte{'\n'})
+		if start > 0 {
+			if len(lines) == 1 {
+				return readDayRecords(io.LimitReader(file, end), nil, fn)
+			}
+			start += int64(len(lines[0]))
+			lines = lines[1:]
+		}
+		for i := len(lines) - 1; i >= 0; i-- {
+			if bytes.HasPrefix(lines[i], []byte(`{"v":1,"seq":0,`)) {
+				continue
+			}
+			if e, ok := decodeRecord(lines[i]); ok && e.Seq != 0 {
+				if e.Seq <= after {
+					return nil
+				}
+				fn(e)
+			}
+		}
+		end = start
+	}
+	return nil
 }
 
 func (s *Store) KeptSince() *time.Time {

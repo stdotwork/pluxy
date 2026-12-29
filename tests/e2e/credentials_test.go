@@ -73,10 +73,26 @@ type loginReply struct {
 		State  string `json:"state"`
 		Prompt *struct {
 			Kind     string `json:"kind"`
+			URL      string `json:"url"`
 			UserCode string `json:"user_code"`
 		} `json:"prompt"`
 		Error *struct{ Code, Message string } `json:"error"`
 	} `json:"login"`
+}
+
+func waitLogin(t *testing.T, base string, l loginReply, interval time.Duration) {
+	t.Helper()
+	deadline := time.Now().Add(15 * time.Second)
+	for l.Login.State == "pending" {
+		if time.Now().After(deadline) {
+			t.Fatal("the login did not finish")
+		}
+		time.Sleep(interval)
+		manage(t, base, "GET", "/logins/"+l.Login.ID, nil, &l)
+	}
+	if l.Login.State != "done" {
+		t.Fatalf("login ended %s: %+v", l.Login.State, l.Login.Error)
+	}
 }
 
 func deviceLogin(t *testing.T, base string, srv *oauthtest.Server, id string) {
@@ -92,17 +108,7 @@ func deviceLoginWith(t *testing.T, base string, srv *oauthtest.Server, account m
 		t.Fatalf("starting the login: status %d, %+v", code, l.Login)
 	}
 	srv.ApproveDevice(l.Login.Prompt.UserCode)
-	deadline := time.Now().Add(15 * time.Second)
-	for l.Login.State == "pending" {
-		if time.Now().After(deadline) {
-			t.Fatal("the login did not finish")
-		}
-		time.Sleep(100 * time.Millisecond)
-		manage(t, base, "GET", "/logins/"+l.Login.ID, nil, &l)
-	}
-	if l.Login.State != "done" {
-		t.Fatalf("login ended %s: %+v", l.Login.State, l.Login.Error)
-	}
+	waitLogin(t, base, l, 100*time.Millisecond)
 }
 
 type accountList struct {
