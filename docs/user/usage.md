@@ -182,10 +182,15 @@ pluxy why                      # the last one that failed
 pluxy why 414                  # one of them, by its number in the list
 pluxy why claude-sonnet-5-5    # the last one for a model
 pluxy usage events --error-code rate_limit --since 1h
+pluxy history --trace 20261109061500-3f9a0c2e5b7d4e18
 ```
 
 `pluxy why` says which accounts a request tried and how each ended, why pluxy chose the one that
 answered, which accounts it left out, and what to do about a failure.
+
+To find the same request on another computer, copy its full trace ID and run
+`pluxy history --trace <id>` there. Request numbers can differ between computers.
+If several WebSocket turns share the ID, `pluxy why <id>` explains the newest turn.
 
 In a pipe, each row of `usage events` (`history` for short) has the request's trace ID (`TRACE`), the same ID that replies carry in a header and that
 the panel shows. A failed request shows the error the client was sent and, when the client was told

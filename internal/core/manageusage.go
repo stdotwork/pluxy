@@ -153,6 +153,13 @@ func (c *Core) handleUsage(m *server.Management) {
 			writeUsageError(w, err)
 			return
 		}
+		if q.Has("trace") {
+			if len(q["trace"]) != 1 || !server.IsTraceID(q.Get("trace")) {
+				writeUsageError(w, errors.New("trace must be one full trace ID"))
+				return
+			}
+			f.Trace = q.Get("trace")
+		}
 		hasAfter := q.Has("after")
 		hasBefore := q.Has("before")
 		if hasAfter && hasBefore {
@@ -180,7 +187,7 @@ func (c *Core) handleUsage(m *server.Management) {
 			}
 		}
 		var page usage.Page
-		if hasBefore {
+		if hasBefore || f.Trace != "" && !hasAfter {
 			page = c.usage.EventsBefore(f, before, limit)
 		} else {
 			page = c.usage.Events(f, after, limit)
@@ -192,7 +199,7 @@ func (c *Core) handleUsage(m *server.Management) {
 				page.Events[i].AccountName = names[e.Account]
 			}
 		}
-		respond.JSON(w, http.StatusOK, management.UsageEventsReply{Enabled: c.Config().Usage.On(), Page: page})
+		respond.JSON(w, http.StatusOK, management.UsageEventsReply{Enabled: c.Config().Usage.On(), Trace: f.Trace, Page: page})
 	})
 	m.Handle("GET /usage/export", func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()

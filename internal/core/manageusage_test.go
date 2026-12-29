@@ -497,3 +497,51 @@ func TestUsageCalendarLimitWhenMidnightIsSkipped(t *testing.T) {
 		t.Errorf("1,441 local dates returned status %d", code)
 	}
 }
+
+func TestUsageEventsByTrace(t *testing.T) {
+	const trace = "20261225004607-4feb0e71520395da"
+	const other = "20261225004607-4feb0e71520395db"
+	now := time.Now().UTC()
+	day := now.AddDate(0, 0, -5)
+	c := startTestCoreWithUsage(t, func(dir string) {
+		writeRawUsageDay(t, dir, day, []usage.Event{
+			{Seq: 1, ID: trace, Timestamp: day, Model: "one", Device: "laptop"},
+			{Seq: 2, ID: other, Timestamp: day, Model: "two", Error: trace},
+			{ID: trace, Timestamp: day, Model: "imported"},
+		})
+	})
+	c.usage.Add(usage.Event{Timestamp: now, ID: trace, Model: "three", Failed: true})
+	c.usage.Add(usage.Event{Timestamp: now, ID: other, Model: "four"})
+	for _, tc := range []struct {
+		query  string
+		models string
+		more   bool
+	}{
+		{"", "[three one]", false},
+		{"&before=0&limit=1", "[three]", true},
+		{"&before=3&limit=1", "[one]", false},
+		{"&device=laptop", "[one]", false},
+		{"&failed=true", "[three]", false},
+		{"&model=two", "[]", false},
+		{"&after=0", "[three]", false},
+	} {
+		var got struct {
+			Trace string `json:"trace"`
+			usage.Page
+		}
+		path := "/usage/events?trace=" + trace + tc.query
+		code, body := callUsageMgmt(t, c, path, &got)
+		var models []string
+		for _, e := range got.Events {
+			models = append(models, e.Model)
+		}
+		if code != http.StatusOK || got.Trace != trace || fmt.Sprint(models) != tc.models || got.More != tc.more || len(got.Events) > 0 && got.Next != got.Events[len(got.Events)-1].Seq {
+			t.Errorf("%s: %d %s, want trace and %s, more=%t", path, code, body, tc.models, tc.more)
+		}
+	}
+	for _, bad := range []string{"", "4feb0e71520395da", trace + "1", trace + "&trace=" + other} {
+		if code, _ := callUsageMgmt(t, c, "/usage/events?trace="+bad, nil); code != http.StatusBadRequest {
+			t.Errorf("trace=%q: %d, want 400", bad, code)
+		}
+	}
+}

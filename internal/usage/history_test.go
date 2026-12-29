@@ -126,3 +126,41 @@ func TestLocalHourFindsRequestsOutsideTheRing(t *testing.T) {
 		t.Errorf("history %+v, want request 2", p)
 	}
 }
+
+func TestTraceFindsLateDeviceTurnsAfterRestart(t *testing.T) {
+	const id = "20261225004607-4feb0e71520395da"
+	now := time.Date(2026, 12, 25, 12, 0, 0, 0, time.UTC)
+	opts := Options{Dir: t.TempDir()}
+	open := func() *Store {
+		s, err := openStore(opts, func() time.Time { return now }, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	s := open()
+	for i, ago := range []time.Duration{time.Hour, 48 * time.Hour, 72 * time.Hour, 96 * time.Hour, 120 * time.Hour} {
+		s.Add(Event{Timestamp: now.Add(-ago), ID: id, Device: "laptop", Model: fmt.Sprint(i)})
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s = open()
+	defer s.Close()
+	var got []string
+	var before uint64
+	for range 6 {
+		page := s.EventsBefore(Filter{Trace: id}, before, 1)
+		if len(page.Events) != 1 {
+			t.Fatalf("page before %d: %+v", before, page)
+		}
+		got = append(got, page.Events[0].Model)
+		if !page.More {
+			break
+		}
+		before = page.Next
+	}
+	if fmt.Sprint(got) != "[4 3 2 1 0]" {
+		t.Errorf("turns %v, want all five by sequence, newest first", got)
+	}
+}

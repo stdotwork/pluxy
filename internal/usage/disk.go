@@ -243,6 +243,7 @@ func (s *Store) refill() error {
 			if e.Seq > s.seq {
 				s.seq = e.Seq
 			} else {
+				e.diskSeq = e.Seq
 				s.seq++
 				e.Seq = s.seq
 			}
@@ -397,8 +398,15 @@ func readDayRecords(f io.Reader, keep func([]byte) bool, fn func(Event)) error {
 		var err error
 		for err == nil && len(lines) < recordBatch {
 			var line []byte
-			if line, err = r.ReadBytes('\n'); keep == nil || keep(line) {
-				lines = append(lines, line)
+			line, err = r.ReadSlice('\n')
+			if err == bufio.ErrBufferFull {
+				line = bytes.Clone(line)
+				var tail []byte
+				tail, err = r.ReadBytes('\n')
+				line = append(line, tail...)
+			}
+			if keep == nil || keep(line) {
+				lines = append(lines, bytes.Clone(line))
 			}
 		}
 		for _, e := range decodeRecords(lines) {

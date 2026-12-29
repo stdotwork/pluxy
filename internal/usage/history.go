@@ -13,9 +13,17 @@ import (
 )
 
 func (s *Store) EventsBefore(f Filter, before uint64, limit int) Page {
-	p, kept, today := s.keptBefore(f, before, limit)
-	if s.dir != "" && !p.More && before != 1 {
-		s.addOlder(&p, f, before, kept, limit, today)
+	var reloaded map[uint64]bool
+	if f.Trace != "" && s.openSeq > 0 {
+		reloaded = make(map[uint64]bool)
+	}
+	p, kept, today := s.keptBefore(f, before, limit, reloaded)
+	if s.dir != "" && before != 1 {
+		if f.Trace != "" {
+			s.addTraceMatches(&p, f, kept, limit, reloaded)
+		} else if !p.More {
+			s.addOlder(&p, f, before, kept, limit, today)
+		}
 	}
 	if n := len(p.Events); n > 0 {
 		p.Next = p.Events[n-1].Seq
@@ -23,7 +31,7 @@ func (s *Store) EventsBefore(f Filter, before uint64, limit int) Page {
 	return p
 }
 
-func (s *Store) keptBefore(f Filter, before uint64, limit int) (p Page, oldest uint64, today string) {
+func (s *Store) keptBefore(f Filter, before uint64, limit int, reloaded map[uint64]bool) (p Page, oldest uint64, today string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.expire()
@@ -34,6 +42,9 @@ func (s *Store) keptBefore(f Filter, before uint64, limit int) (p Page, oldest u
 	}
 	for i := s.n - 1; i >= 0; i-- {
 		e := &s.ring[(s.head+i)%len(s.ring)]
+		if reloaded != nil && e.Seq <= s.openSeq && e.ID == f.Trace {
+			reloaded[cmp.Or(e.diskSeq, e.Seq)] = true
+		}
 		if (before > 0 && e.Seq >= before) || !f.match(e) {
 			continue
 		}
@@ -46,15 +57,54 @@ func (s *Store) keptBefore(f Filter, before uint64, limit int) (p Page, oldest u
 	return p, oldest, today
 }
 
-func (s *Store) addOlder(p *Page, f Filter, before, kept uint64, limit int, today string) {
+func (s *Store) historyDays(f Filter) []string {
 	if s.writtenSeq.Load() < s.queuedSeq.Load() {
 		s.Flush()
 	}
 	days, err := s.dayFiles(f)
 	if err != nil {
 		log.Printf("usage: reading older requests: %v", err)
+	}
+	return days
+}
+
+func (s *Store) addTraceMatches(p *Page, f Filter, kept uint64, limit int, reloaded map[uint64]bool) {
+	if p.More && (len(p.Events) == 0 || p.Events[len(p.Events)-1].Seq > s.openSeq) {
 		return
 	}
+	below := max(kept, s.openSeq+1)
+	if p.Next != 0 {
+		below = min(p.Next, below)
+	}
+	if below <= 1 {
+		return
+	}
+
+	id := []byte(f.Trace)
+	keep := func(line []byte) bool { return bytes.Contains(line, id) }
+	trim := func() {
+		slices.SortFunc(p.Events, func(a, b Event) int { return cmp.Compare(b.Seq, a.Seq) })
+		if len(p.Events) > limit {
+			p.More, p.Events = true, p.Events[:limit]
+		}
+	}
+	for _, day := range s.historyDays(f) {
+		if err := readDayFileLines(filepath.Join(s.dir, day+daySuffix), keep, func(e Event) {
+			if e.Seq > 0 && e.Seq < below && !reloaded[e.Seq] && f.match(&e) {
+				p.Events = append(p.Events, e)
+				if len(p.Events) >= 2*limit {
+					trim()
+				}
+			}
+		}); err != nil {
+			log.Printf("usage: reading %s: %v", day, err)
+		}
+	}
+	trim()
+}
+
+func (s *Store) addOlder(p *Page, f Filter, before, kept uint64, limit int, today string) {
+	days := s.historyDays(f)
 	below := kept
 	if before > 0 {
 		below = min(below, before)
