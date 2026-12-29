@@ -342,3 +342,50 @@ for (const shape of SHAPES) {
     await expect(page.getByRole("searchbox", { name: "Search requests" })).toHaveValue(model);
   });
 }
+
+for (const shape of SHAPES) {
+  test(`on ${shape.name}, a full trace searches past the loaded requests and Back restores the search`, async ({
+    page,
+  }) => {
+    const reply = await core.mgmt<{ events: { id: string }[] }>(
+      "GET",
+      "/usage/events?model=server-error&before=0&limit=1",
+    );
+    const trace = reply.body.events[0]?.id;
+    if (!trace) throw new Error("the server error has no trace ID");
+    await page.setViewportSize(shape);
+    await openRequests(page, shape.listHides ? "?failed=1&model=wrong-name-1" : "?failed=1");
+    const search = page.getByRole("searchbox", { name: "Search requests" });
+    const find = page.getByRole("button", { name: "Find in all requests" });
+    const lookups: string[] = [];
+    page.on("request", (r) => {
+      const url = new URL(r.url());
+      if (url.pathname.endsWith("/usage/events")) lookups.push(url.search);
+    });
+    await search.fill(trace.slice(0, -1));
+    await expect(find).toHaveCount(0);
+    await search.fill(` ${trace} `);
+    await expect(find).toBeVisible();
+    await expect(rowButtons(page)).toHaveCount(0);
+    expect(lookups).toEqual([]);
+    const backTo = hash(page);
+    if (shape.listHides) await find.click();
+    else await search.press("Enter");
+    await expect(detail(page)).toContainText("server-error");
+    await expect(rowButtons(page)).toHaveCount(1);
+    await expect(failedOnly(page)).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Save as spreadsheet" })).toHaveCount(0);
+    expect(lookups).toEqual([`?before=0&limit=100&trace=${trace}`]);
+    const log = detail(page).getByRole("link", { name: "Check for a log" });
+    await log.click();
+    await expect(page.getByRole("region", { name: `Log of ${trace}` })).toBeVisible();
+    await page.goBack();
+    await expect(log).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(rowButtons(page)).toBeFocused();
+    await page.getByRole("button", { name: "Back to search" }).click();
+    await expect(search).toBeFocused();
+    await expect(failedOnly(page)).toBeChecked();
+    expect(hash(page)).toBe(backTo);
+  });
+}

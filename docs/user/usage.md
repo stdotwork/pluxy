@@ -225,13 +225,17 @@ Its list can differ from your home’s. In **Requests** on your home, choose **V
 check which accounts you share with that computer now. If a group includes several computers, open
 an individual request first. The accounts available when it ran may have changed.
 
-To find a request by trace ID, open **Requests** → **All requests** and paste the ID into
-**Search requests**. Search covers the requests already loaded. Choose **Show older** to look
-further back. For a [linked computer](devices.md#usage), copy the ID from your home and search on
-the computer that handled the request. Its logs stay there.
+Open **Requests** → **All requests** and paste the full trace ID into **Search requests**.
+Choose **Find in all requests** or press **Enter** to search the history this computer keeps,
+even outside your filters. The newest match opens. If several requests share the ID, close the
+details to see the list. **Back to search** restores your filters. Other searches cover only
+the requests already loaded. Choose **Show older** to search more of them.
 
-Open the matching request to see what happened, even if there’s no log file. By default, pluxy
-keeps logs for the 10 most recent failures at an account. Successful requests and requests refused
+For a [linked computer](devices.md#usage), copy the ID from your home and search on the computer
+that handled the request. Its logs stay there.
+
+The request details show what happened even if there’s no log file. By default, pluxy keeps logs
+for the 10 most recent failures at an account. Successful requests and requests refused
 before pluxy tried an account, such as an unknown model, normally have no file.
 
 Choose **Check for a log** to look for a file. You can also paste the trace ID in **Request logs**

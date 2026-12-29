@@ -13,7 +13,7 @@ Guide: [usage and logs](../../../../docs/user/usage.md).
 | Panel: Requests | Each request, with a detail pane that tells how it was routed |
 | Panel: Usage | Totals, charts, a breakdown, and saving or adding history |
 | Panel: Usage > Filter by computer | On a [home](devices.md), select a computer even before it reports usage. A delay notice links to the offline computer. |
-| Panel: Requests > All requests > Search requests | Paste a trace ID and open the request. **Check for a log** looks for a separate file on that computer. |
+| Panel: Requests > All requests > Search requests | Paste a full trace ID and choose **Find in all requests** to search beyond the loaded rows and filters. **Check for a log** looks for a separate file on that computer. |
 | Panel: Requests > Request logs | Enter a trace ID and choose **Open**. If no log is found, **Find request** opens the history with a copyable trace. |
 | Panel: Requests > pluxy's log | Core’s log |
 | Panel: Settings > History & logs | What is kept, and for how long |

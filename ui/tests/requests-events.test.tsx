@@ -780,3 +780,96 @@ test("Failed shows 50 rows and counts only the newest 1,000 failures as more arr
   await page.click("Show older");
   expect(page.root.textContent).toContain("model-950");
 });
+
+const trace = "20261201100000-0123456789abcdef";
+const traced = { ...finished, id: trace, model: "on-this-trace" };
+
+test("a trace link shows just the matching turns, even as other requests finish", async () => {
+  location.hash = `#/requests?trace=${trace}`;
+  const page = await mountWith(<RequestsPage />, (path) => {
+    if (!path.startsWith("/usage/events")) return requestsAnswer(path);
+    const before = new URL(path, "http://localhost").searchParams.get("before");
+    const events = before === "0" ? [traced] : [{ ...traced, seq: 6, model: "older-turn" }];
+    return ok({ enabled: true, trace, events, next: events[0]?.seq, more: before === "0", lost: false });
+  });
+  const reads = () => page.reads.filter((path) => path.startsWith("/usage/events"));
+  expect(reads()).toEqual([`/usage/events?before=0&limit=100&trace=${trace}`]);
+  expect(page.root.textContent).toContain("on-this-trace");
+  await page.hear("request.finished", { ...finished, seq: 8, model: "unrelated" });
+  expect(page.root.textContent).not.toContain("unrelated");
+  await page.click("Show older");
+  expect(reads()).toEqual([`/usage/events?before=7&limit=100&trace=${trace}`]);
+  expect(page.root.textContent).toContain("older-turn");
+  expect(page.root.textContent).not.toContain("Show older");
+});
+
+test("an older core still opens a direct trace link beyond one page without showing unrelated requests", async () => {
+  location.hash = `#/requests?trace=${trace}`;
+  const page = await mountWith(<RequestsPage />, (path) => {
+    if (!path.startsWith("/usage/events")) return requestsAnswer(path);
+    const first = new URL(path, "http://localhost").searchParams.get("before") === "0";
+    const events = first ? [{ ...finished, seq: 8, model: "unrelated" }] : [traced];
+    return ok({ enabled: true, events, next: first ? 8 : 7, more: first, lost: false });
+  });
+  expect(page.root.textContent).toContain("on-this-trace");
+  expect(page.root.textContent).not.toContain("unrelated");
+  expect(page.root.textContent).toContain("Update pluxy");
+});
+
+for (const reply of [
+  { trace: finished.id, events: [traced] },
+  { trace, events: [traced, { ...finished, model: "unrelated" }] },
+]) {
+  test(`a mismatched trace response is a failure, even with a matching row (${reply.trace})`, async () => {
+    location.hash = `#/requests?trace=${trace}`;
+    const page = await mountWith(<RequestsPage />, (path) =>
+      path.startsWith("/usage/events")
+        ? ok({ enabled: true, ...reply, next: 7, more: false, lost: false })
+        : requestsAnswer(path),
+    );
+    expect(page.root.textContent).toContain("Try again");
+    expect(page.root.textContent).not.toContain("on-this-trace");
+    expect(page.root.textContent).not.toContain("unrelated");
+  });
+}
+
+test("restoring an older turn keeps newer matches and bounds the read to two pages", async () => {
+  location.hash = `#/requests?trace=${trace}&turn=7`;
+  const page = await mountWith(<RequestsPage />, (path) => {
+    if (!path.startsWith("/usage/events")) return requestsAnswer(path);
+    const before = new URL(path, "http://localhost").searchParams.get("before");
+    const events = before === "0" ? [{ ...traced, seq: 15, model: "newest-turn" }] : [traced];
+    return ok({ enabled: true, trace, events, next: events[0]?.seq, more: before === "0", lost: false });
+  });
+  expect(page.root.textContent).toContain("newest-turn");
+  expect(page.root.textContent).toContain("on-this-trace");
+  expect(page.root.textContent).toContain("Show missing requests");
+  expect(page.reads.filter((path) => path.startsWith("/usage/events"))).toHaveLength(2);
+});
+
+test("a pasted trace on an older core offers an update without treating unfiltered rows as matches", async () => {
+  location.hash = `#/requests?trace=${trace}`;
+  Object.assign(history, {
+    state: { requests: { view: "results", pushed: false, fromSearch: "search" } },
+  });
+  const page = await mountWith(<RequestsPage />, (path) =>
+    path.startsWith("/usage/events")
+      ? ok({ enabled: true, events: [traced], next: 7, more: true, lost: false })
+      : requestsAnswer(path),
+  );
+  expect(page.root.textContent).toContain("Update pluxy");
+  expect(page.root.textContent).not.toContain("on-this-trace");
+  expect(page.root.textContent).not.toContain("Request not found");
+  expect(page.reads.filter((path) => path.startsWith("/usage/events"))).toHaveLength(1);
+});
+
+test("a disabled history does not expose requests in a trace response", async () => {
+  location.hash = `#/requests?trace=${trace}`;
+  const page = await mountWith(<RequestsPage />, (path) =>
+    path.startsWith("/usage/events")
+      ? ok({ enabled: false, events: [traced], next: 7, more: false, lost: false })
+      : requestsAnswer(path),
+  );
+  expect(page.root.textContent).toContain("pluxy is not keeping a record of requests.");
+  expect(page.root.textContent).not.toContain("on-this-trace");
+});

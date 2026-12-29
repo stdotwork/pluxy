@@ -1,9 +1,10 @@
 import type { ComponentProps } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { problem, type UsageEvent, type UsageGroup } from "../api";
+import { problem, type UsageEvent, type UsageEventsReply, type UsageGroup } from "../api";
 import { DEVICES_CHANGED, type Device, deviceUsageArrived } from "../api/devices";
 import { usePageFrame } from "../appFrame";
 import { Button, Empty, Search, SegmentedControl, SkeletonRows } from "../base";
+import type { Reply } from "../host";
 import { Kept } from "../kept";
 import { TRACE_LOG_ADDRESS } from "../nav";
 import {
@@ -54,6 +55,7 @@ import {
 import { FilterChip, type FilterChoice, FilterMenu, type FilterOption } from "./activityChips";
 import { RecordOff, recordOffReason } from "./activityParts";
 import { activityComputerNames, shownNames } from "./computers";
+import { TRACE_SHAPE } from "./logs.helpers";
 import { causesOf, RequestCauses } from "./requestCauses";
 import { RequestPane } from "./requestPane";
 import type { Run } from "./requestRuns";
@@ -100,8 +102,20 @@ const t = strings("requests", {
   inMonth: "{count} in 30 days",
   clearFilters: "Clear filters",
   find: "Search requests",
+  findTrace: "Find in all requests",
+  back: "Back to search",
+  allRequests: "All requests",
+  trace: "Trace ID {id}",
+  missing: "This computer has no saved request with that trace ID.",
+  unsupported: "This version can’t search all requests by trace ID.",
+  searchOlder: "Update pluxy on this computer or go back to search and choose Show older.",
+  limited:
+    "This version can only check recent requests. Update pluxy on this computer to search all saved requests.",
+  invalid: "Could not verify the trace ID in the reply.",
   clearSearch: "Clear search",
   noFoundTitle: "No matching requests",
+  noLoaded: "No match in the loaded requests",
+  findFurther: "Choose Find in all requests to search the full history without filters.",
   noFound: "No loaded request matches “{search}”.",
   searchLoaded: "Searching the {count} newest requests loaded. Show older to search further.",
   which: "Which requests",
@@ -208,7 +222,20 @@ function Running(props: { names: ComponentProps<typeof RunningNow>["names"]; dev
   return <RunningNow requests={[...requests, ...elsewhere]} names={props.names} reload={reload} />;
 }
 
+function traceOf(query: URLSearchParams) {
+  const id = query.get("trace");
+  return id && TRACE_SHAPE.test(id) && !query.has("seq") && !searchOf(query) && !hasFilters(filtersOf(query))
+    ? id
+    : undefined;
+}
+
 export function RequestsPage() {
+  const { host } = useKit();
+  const key = useMemo(newView, [host]);
+  return <RequestHistory key={key} />;
+}
+
+function RequestHistory() {
   const { api, host, unauthorized } = useKit();
   const p = usePrivacy();
   const [visit, setVisit] = useState<Visit>(
@@ -217,12 +244,19 @@ export function RequestsPage() {
   const memory = keptView(host, visit.view);
   const { query, nearby } = visit;
   const filters = filtersOf(query);
-  const wanted = wantedOf(query);
+  const lookup = traceOf(query);
+  const selected = query.get("turn");
+  const seq = Number(selected);
+  const wanted = lookup
+    ? selected === "all"
+      ? undefined
+      : { trace: lookup, seq: Number.isSafeInteger(seq) && seq > 0 ? seq : undefined }
+    : wantedOf(query);
   const want = wanted ? `${wanted.seq ?? ""}/${wanted.trace}` : "";
   const search = searchOf(query);
   const { turn, next, wait, settle } = useTurned();
   const end = useMemo(dayEnd, [turn, visit.view]);
-  const key = listKey(filters, end);
+  const key = lookup ?? listKey(filters, end);
   const accounts = useLoad("accounts", api.accounts);
   const devices = useLoad("devices", api.devices);
   const [delivered, setDelivered] = useState(false);
@@ -256,6 +290,8 @@ export function RequestsPage() {
   const run = useRef(0);
   const arrived = useRef<UsageEvent[] | undefined>(undefined);
   const root = useRef<HTMLDivElement>(null);
+  const focusSearch = useRef(false);
+  const backButton = useRef<HTMLButtonElement>(null);
   const [listTop, setListTop] = useState<HTMLDivElement | null>(null);
   const grab = useRef(false);
   const leave = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -328,13 +364,15 @@ export function RequestsPage() {
     const next = visitHere(last);
     if (!next) return;
     grab.current = false;
+    focusSearch.current = last.fromSearch === next.view;
     if (next.view !== last.view) {
       const back = keptView(host, next.view);
       setList(restoredList(back, turn));
       setExpanded(back.expanded ?? new Set());
       setFailedSeen(back.failed);
       newest.current = back.held;
-      restoring.current = back.list !== undefined && back.list.key === listKey(filtersOf(next.query));
+      restoring.current =
+        back.list !== undefined && back.list.key === (traceOf(next.query) ?? listKey(filtersOf(next.query)));
     }
     show(next);
   };
@@ -372,7 +410,19 @@ export function RequestsPage() {
     };
   }, [everyFailed, turn, accounts.phase, reasonsRead]);
 
-  const read = async (before: number, limit: number) => {
+  const controller = useMemo(() => new AbortController(), [key, visit.view, turn]);
+  useEffect(() => () => controller.abort(), [controller]);
+  const read = async (before: number, limit: number): Promise<Reply<UsageEventsReply>> => {
+    if (lookup) {
+      const r = await api.usageEventsBefore({ trace: lookup }, before, 100, controller.signal);
+      const body = r.body;
+      if (r.status !== 200 || !body) return r;
+      if (body.enabled === false || (body.trace === undefined && !before))
+        return { ...r, body: { ...body, events: [], more: false } };
+      if (body.trace !== lookup || !Array.isArray(body.events) || body.events.some((e) => e?.id !== lookup))
+        return { status: 502, error: { code: "trace", message: t("invalid") } };
+      return r;
+    }
     const shared = !before && everyFailed && everyFailed === key && pendingFailures.current;
     if (!shared) return api.usageEventsBefore(coreFilter(), before, limit);
     const r = await shared.read;
@@ -385,7 +435,7 @@ export function RequestsPage() {
     if (shown?.revision === turn && !seek) {
       setReading(false);
       setFailure(undefined);
-      if (shown.stale) void catchUp();
+      if (shown.stale && !lookup) void catchUp();
       settle(turn, true);
       return;
     }
@@ -399,13 +449,32 @@ export function RequestsPage() {
       let more: boolean;
       let answered: List["answer"];
       let enabled: boolean | undefined;
-      const target = nearby ? { seq: Math.min(nearby.seq, wanted?.seq ?? nearby.seq), trace: "" } : wanted;
-      if (target) {
+      const target = nearby
+        ? { seq: Math.min(nearby.seq, wanted?.seq ?? nearby.seq), trace: "" }
+        : (wanted ?? (lookup ? { trace: lookup } : undefined));
+      let first = lookup ? await read(0, SHOW) : undefined;
+      if (mine !== run.current) return;
+      let newerTurns: Rows | undefined;
+      if (wanted?.seq && first?.body?.more && first.body.next > wanted.seq) {
+        newerTurns = { rows: first.body.events, more: true };
+        first = await read(wanted.seq + 1, SHOW);
+      }
+      if (mine !== run.current) return;
+      const limited = !!(
+        first?.status === 200 &&
+        first.body &&
+        first.body.enabled !== false &&
+        first.body.trace === undefined
+      );
+      if (target && (!lookup || (limited && !visit.fromSearch))) {
         const r = await readDownTo(
           target,
           SHOW,
           async (before, limit) => {
-            const reply = await read(before, limit);
+            if (mine !== run.current) return { status: 0 };
+            const reply = lookup
+              ? await api.usageEventsBefore({}, before, limit, controller.signal)
+              : await read(before, limit);
             if (reply.body?.enabled === false) enabled = false;
             return reply;
           },
@@ -421,7 +490,11 @@ export function RequestsPage() {
           return;
         }
         ({ rows, more } = r);
-        if (wanted) {
+        if (lookup) {
+          rows = rows.filter((e) => e.id === lookup);
+          more = false;
+        }
+        if (wanted && !lookup) {
           const seq = nearby
             ? rows.find((e) => isWanted(e, wanted))?.seq
             : r.found
@@ -430,7 +503,7 @@ export function RequestsPage() {
           answered = { want, seq };
         }
       } else {
-        const r = await read(0, SHOW);
+        const r = first ?? (await read(0, SHOW));
         if (mine !== run.current) return;
         if (r.status === 401) return unauthorized();
         const why = problem(r);
@@ -449,7 +522,14 @@ export function RequestsPage() {
       const again = before?.key === key ? before : undefined;
       setOff(enabled === false);
       const newest = { rows: withNewer(rows, arrived.current ?? []), more };
-      const combined = !again ? newest : nearby ? nearbyPage(again, newest) : withOlder(newest, again);
+      const combined = newerTurns
+        ? nearbyPage(newest, newerTurns)
+        : !again
+          ? newest
+          : nearby
+            ? nearbyPage(again, newest)
+            : withOlder(newest, again);
+      if (lookup && wanted) answered = { want, seq: combined.rows.find((e) => isWanted(e, wanted))?.seq };
       arrived.current = undefined;
       setList({
         key,
@@ -457,6 +537,7 @@ export function RequestsPage() {
         at: Date.now(),
         revision: turn,
         answer: answered,
+        limited,
         older: again?.older,
       });
       if (landing) {
@@ -504,7 +585,7 @@ export function RequestsPage() {
     });
   };
   const sync = () => {
-    if (arrived.current || !shown) return;
+    if (lookup || arrived.current || !shown) return;
     if (everyFailed) readFailures();
     return catchUp();
   };
@@ -524,6 +605,7 @@ export function RequestsPage() {
     return () => clearTimeout(timer);
   }, [delivered, reading, syncingDelivery]);
   const addFinished = (events: UsageEvent[]) => {
+    if (lookup) return;
     const selected = coreFilter();
     const all = selected.error_code ? { ...selected, error_code: "" } : selected;
     const matching = events.filter((e) => matchesFilters(e, all, here));
@@ -548,6 +630,7 @@ export function RequestsPage() {
     pendingLocal.current = [];
   }, [here, filters.device]);
   const following = useCoreEvents(["request.finished"], (signal) => {
+    if (lookup) return;
     if (signal.kind === "resync") {
       if (arrived.current || !shown) return void next();
       return void sync();
@@ -669,6 +752,10 @@ export function RequestsPage() {
     );
   }, [stamp]);
 
+  const selection = (event?: UsageEvent) =>
+    lookup
+      ? new URLSearchParams({ trace: lookup, turn: event ? String(event.seq) : "all" })
+      : new URLSearchParams(withRequest(query.toString(), event));
   const pick = (seq: number, take: boolean) => {
     const event = shown?.rows.find((e) => e.seq === seq);
     if (!event || closing.current) return;
@@ -676,7 +763,7 @@ export function RequestsPage() {
     setLeaving(false);
     readScroll();
     grab.current = take;
-    const next = new URLSearchParams(withRequest(query.toString(), event));
+    const next = selection(event);
     if (opened) return go({ ...visit, query: next }, "replace");
     go({ ...visit, query: next, pushed: true }, "push");
   };
@@ -703,7 +790,7 @@ export function RequestsPage() {
         return;
       }
       setLeaving(false);
-      go({ ...visit, query: new URLSearchParams(withRequest(query.toString())) }, "replace");
+      go({ ...visit, query: selection() }, "replace");
     };
     const still = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? true;
     if (still || listHides()) return done();
@@ -713,6 +800,21 @@ export function RequestsPage() {
   };
   const setQuery = (next: string) =>
     go({ query: new URLSearchParams(next), view: newView(), pushed: false }, "replace");
+  const trace = TRACE_SHAPE.test(search.trim()) ? search.trim() : undefined;
+  const findTrace = () => {
+    if (!trace) return;
+    readScroll();
+    go(
+      { query: new URLSearchParams({ trace }), view: newView(), pushed: false, fromSearch: visit.view },
+      "push",
+    );
+  };
+  useLayoutEffect(() => {
+    if (lookup && !shown) backButton.current?.focus();
+    if (!focusSearch.current) return;
+    focusSearch.current = false;
+    root.current?.querySelector<HTMLInputElement>('[type="search"]')?.focus();
+  }, [visit.view]);
   const setFilters = (next: Filters) => setQuery(withSearch(queryOf(next), search));
   const setSearch = (next: string) =>
     go({ ...visit, query: new URLSearchParams(withSearch(query.toString(), next)) }, "replace");
@@ -738,9 +840,10 @@ export function RequestsPage() {
     if (!before) return;
     const mine = run.current;
     setOlder(true);
-    const r = await api.usageEventsBefore(coreFilter(), before, SHOW);
+    const r = await read(before, SHOW);
     if (mine !== run.current) return;
     setOlder(false);
+    if (lookup && r.body?.enabled === false) return setOff(true);
     if (r.status === 401) return unauthorized();
     const why = problem(r);
     if (why !== undefined || !r.body) {
@@ -911,7 +1014,7 @@ export function RequestsPage() {
   const priced = matching.some(isPriced);
 
   if (nearby) matching.sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp));
-  const days = dayRuns(matching, undefined, !!nearby);
+  const days = dayRuns(matching, undefined, !!nearby || !!lookup);
   const listed = days.flatMap((d) => d.runs.flatMap((r) => r.events));
   const isExpanded = (run: Run) => run.events.some((e) => e.seq === open || expanded.has(e.seq));
   const expand = (run: Run, now: boolean) => {
@@ -1006,7 +1109,21 @@ export function RequestsPage() {
         onRetry={{ refresh, catchUp: sync, showOlder }[failure.retry]}
       />
     );
-    if (shown.rows.length === 0) {
+    if (shown.rows.length === 0 && !trace) {
+      if (lookup) {
+        const unsupported = shown.limited && visit.fromSearch;
+        return (
+          <>
+            {stale}
+            <StatePane
+              kind="empty"
+              title={t(unsupported ? "unsupported" : shown.limited ? "gone" : "missing")}
+            >
+              {t(unsupported ? "searchOlder" : shown.limited ? "limited" : "checkComputer")}
+            </StatePane>
+          </>
+        );
+      }
       if (hasFilters(filters))
         return (
           <>
@@ -1052,12 +1169,17 @@ export function RequestsPage() {
             <Empty
               variant="filter"
               icon="search"
-              question={t("noFoundTitle")}
-              sentence={t("noFound", { search: search.trim() })}
+              question={t(trace ? "noLoaded" : "noFoundTitle")}
+              sentence={trace ? t("findFurther") : t("noFound", { search: search.trim() })}
               actions={
                 <>
                   {shown.more && (
-                    <Button size="small" variant="primary" onClick={showOlder} busy={older}>
+                    <Button
+                      size="small"
+                      variant={trace ? "secondary" : "primary"}
+                      onClick={showOlder}
+                      busy={older}
+                    >
                       {t("showOlder")}
                     </Button>
                   )}
@@ -1074,6 +1196,7 @@ export function RequestsPage() {
     return (
       <>
         {stale}
+        {shown.limited && <Notice tone="muted">{t("limited")}</Notice>}
         {gone && <Notice tone="muted">{t("gone")}</Notice>}
         <div class="req-split" data-part="requests-split">
           <div ref={setListTop} class="req-top" />
@@ -1099,6 +1222,7 @@ export function RequestsPage() {
                 ) : nearby && shown.rows.length === 1 && last?.seq === nearby.seq ? (
                   <p>{t("alone")}</p>
                 ) : (
+                  !lookup &&
                   last &&
                   !delayed.length && (
                     <p>
@@ -1155,17 +1279,19 @@ export function RequestsPage() {
       <PageHead
         title={pageTitle("requests")}
         actions={
-          <span title={recordOff ? recordOffReason() : undefined}>
-            <Button
-              size="small"
-              onClick={save}
-              disabled={recordOff || saving || (reading && !shown) || shown?.rows.length === 0}
-              busy={saving}
-              icon="download"
-            >
-              {t("save")}
-            </Button>
-          </span>
+          !lookup && (
+            <span title={recordOff ? recordOffReason() : undefined}>
+              <Button
+                size="small"
+                onClick={save}
+                disabled={recordOff || saving || (reading && !shown) || shown?.rows.length === 0}
+                busy={saving}
+                icon="download"
+              >
+                {t("save")}
+              </Button>
+            </span>
+          )
         }
       />
       {!recordOff && lost > 0 && (
@@ -1179,9 +1305,22 @@ export function RequestsPage() {
         <Notice tone="muted">{t("savedCapped", { count: SAVE_LIMIT.toLocaleString() })}</Notice>
       )}
       {saved.namesNotice}
-      {!nearby && <Running names={names} devices={currentDevices} />}
+      {lookup && (
+        <div class="request-actions">
+          <Button
+            size="small"
+            icon="arrowLeft"
+            buttonRef={backButton}
+            onClick={() => (visit.fromSearch ? backToOriginal() : setQuery(""))}
+          >
+            {t(visit.fromSearch ? "back" : "allRequests")}
+          </Button>
+          <span>{t("trace", { id: lookup })}</span>
+        </div>
+      )}
+      {!lookup && !nearby && <Running names={names} devices={currentDevices} />}
       {(recordOff || !shown?.rows.length) && nearbyHeader}
-      {!nearby && !recordOff && (
+      {!lookup && !nearby && !recordOff && (
         <Kept
           by={[
             visit,
@@ -1198,9 +1337,21 @@ export function RequestsPage() {
           {() => (
             <div class="activity-toolbar">
               <div class="activity-filters" data-part="activity-filters">
-                <span class="activity-find" data-part="requests-search">
-                  <Search label={t("find")} value={search} onInput={setSearch} />
+                <span class="activity-find" data-part="requests-search" data-lookup={trace ? "" : undefined}>
+                  <Search
+                    label={t("find")}
+                    value={search}
+                    onInput={setSearch}
+                    onKeyDown={(event) => {
+                      if (!event.isComposing && event.key === "Enter") findTrace();
+                    }}
+                  />
                 </span>
+                {trace && (
+                  <Button size="small" variant="primary" onClick={findTrace}>
+                    {t("findTrace")}
+                  </Button>
+                )}
                 <SegmentedControl
                   label={t("which")}
                   value={filters.failed ? "failed" : filters.slow ? "slow" : "all"}
@@ -1264,13 +1415,13 @@ export function RequestsPage() {
           )}
         </Kept>
       )}
-      {!recordOff && !nearby && (
+      {!lookup && !recordOff && !nearby && (
         <UsageDelay delayed={delayed} nameOf={(id) => deviceNames.get(id) ?? p.id(id)} />
       )}
       {!recordOff && filters.slow && (
         <p class="req-cost-note">{t("slowNote", { seconds: SLOW_MS / 1_000 })}</p>
       )}
-      {!nearby && !recordOff && !filters.slow && (
+      {!lookup && !nearby && !recordOff && !filters.slow && (
         <Kept key={end} by={[visit, accounts.data, here]}>
           {() => (
             <RequestsChart
