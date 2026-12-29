@@ -60,9 +60,9 @@ async function askToLink(core: { base: string }, name: string, coreId: string) {
   return (await r.json()) as { id: string; match: string };
 }
 
-async function linkStudio() {
+async function linkStudio(name = "studio", coreId = "a1".repeat(16)) {
   await core.mgmt("POST", "/devices/linking", {});
-  const asked = await askToLink(core, "studio", "a1".repeat(16));
+  const asked = await askToLink(core, name, coreId);
   const approved = await core.mgmt<{ device: { id: string } }>(
     "POST",
     `/devices/requests/${asked.id}/approve`,
@@ -71,6 +71,30 @@ async function linkStudio() {
   await core.mgmt("DELETE", "/devices/linking");
   return approved.body.device.id;
 }
+
+test("Overview shows the distinguishing ends of similar computer names", async ({ page }) => {
+  const linked = new Map<string, string>();
+  try {
+    for (const suffix of ["01", "02"]) {
+      const name = `melbourne-studio-render-node-${suffix}`;
+      linked.set(name, await linkStudio(name, suffix.repeat(16)));
+    }
+    await openPanel(page, core);
+    await signIn(page, core);
+    for (const width of [1280, 390]) {
+      await page.setViewportSize({ width, height: 800 });
+      for (const [name, id] of linked) {
+        const link = page.getByRole("link", { name: new RegExp(`^${name}`) });
+        await expect(link).toHaveAttribute("href", `#/devices/${id}`);
+        const title = link.getByText(name, { exact: true });
+        await expect(title).toBeVisible();
+        expect(await title.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+      }
+    }
+  } finally {
+    for (const id of linked.values()) await core.mgmt("DELETE", `/devices/${id}`);
+  }
+});
 
 test("the map is worked by keyboard, and the open computer is in the address", async ({ page }) => {
   const id = await linkStudio();

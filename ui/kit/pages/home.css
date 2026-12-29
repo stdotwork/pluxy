@@ -250,16 +250,10 @@
   }
 
   .hc-copy strong {
-    overflow: hidden;
     color: var(--px-color-text);
     font-size: 14px;
     font-weight: var(--px-font-weight-medium);
-    white-space: nowrap;
-    text-overflow: ellipsis;
-  }
-
-  :root[data-privacy="on"] .hc-machine strong {
-    white-space: normal;
+    text-wrap: balance;
   }
 
   .hc-machine {
