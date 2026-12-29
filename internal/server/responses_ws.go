@@ -78,10 +78,20 @@ func serveResponsesWebSocket(w http.ResponseWriter, r *http.Request, src Source,
 
 func (s *wsSocket) serve(msg wsMessage) bool {
 	s.unqueue(len(msg.data))
-	if msg.epoch < s.epoch.Load() {
+	g, release := s.src.Acquire()
+	defer release()
+	if current := linkGeneration(s.src); current != s.linkGen {
+		s.endSession()
+		s.transcript.Reset()
+		s.pinned, s.lastModel, s.lastMode = "", "", ""
+		clear(s.noSession)
+		s.tooBig = 0
+		s.linkGen = current
+	}
+	if msg.linkGen != s.linkGen || msg.epoch < s.epoch.Load() {
 		return s.sendError(openairesponses.PreviousResponseNotFound()) == nil
 	}
-	return s.handle(msg.data, msg.linkGen)
+	return s.handle(g, msg.data, msg.linkGen)
 }
 
 func (s *wsSocket) unqueue(n int) {
@@ -138,6 +148,7 @@ type wsSocket struct {
 	codexClient bool
 	id          string
 
+	linkGen    uint64
 	session    Session
 	sessionExt string
 	noSession  map[string]bool
@@ -352,9 +363,7 @@ func (s *wsSocket) interrupt(data []byte) {
 	}
 }
 
-func (s *wsSocket) handle(data []byte, origin uint64) bool {
-	g, release := s.src.Acquire()
-	defer release()
+func (s *wsSocket) handle(g *Generation, data []byte, origin uint64) bool {
 	if e := refused(g.Config, s.r, false); e != nil {
 		return s.sendError(e) == nil
 	}

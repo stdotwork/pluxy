@@ -543,6 +543,7 @@ func (o *outbox) rewrite() bool {
 func (o *outbox) leave() {
 	o.mu.Lock()
 	defer o.unlock()
+	o.generation.Add(1)
 	if o.unread || o.posUnread {
 		o.restore()
 	}
