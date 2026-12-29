@@ -1,4 +1,4 @@
-import { useRef, useState } from "preact/hooks";
+import { useId, useRef, useState } from "preact/hooks";
 import { problem } from "../api";
 import { Icon } from "../icons";
 import { providerName } from "../parts";
@@ -10,6 +10,8 @@ const t = strings("authImport", {
   title: "Import from CLIProxyAPI",
   ask: "Its sign-in files (.json), from its auth folder",
   choose: "Choose files…",
+  here: "Accounts you import now stay on this computer.",
+  home: "Accounts you import now may move to your home.",
   added: "Added {name} ({provider})",
   leftOut: "Left out, not supported yet: {settings}",
   notAdded: "Not added: {reason}",
@@ -32,14 +34,14 @@ interface Line {
   ids: string[];
 }
 
-export function AuthImport() {
+export function AuthImport({ onlyHere, onBusy }: { onlyHere?: boolean; onBusy?(busy: boolean): void }) {
   const { api, unauthorized } = useKit();
   const p = usePrivacy();
+  const description = useId();
   const input = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [lines, setLines] = useState<Line[]>([]);
   const run = async (files: File[]) => {
-    setBusy(true);
     const out: Line[] = [];
     for (const file of files) {
       const stem = file.name.replace(/\.json$/i, "");
@@ -49,7 +51,7 @@ export function AuthImport() {
         continue;
       }
       try {
-        const r = await api.importAuthFile(file.name, await file.text());
+        const r = await api.importAuthFile(file.name, await file.text(), onlyHere);
         if (r.status === 401) return unauthorized();
         const why = problem(r);
         if (why !== undefined || !r.body) {
@@ -72,7 +74,6 @@ export function AuthImport() {
       }
     }
     setLines((old) => [...old, ...out]);
-    setBusy(false);
   };
   return (
     <section class="auth-import" data-part="auth-import">
@@ -80,11 +81,12 @@ export function AuthImport() {
         <span class="way-icon" aria-hidden="true">
           <Icon name="upload" size={16} />
         </span>
-        <p>
+        <p id={description}>
           <strong>{t("title")}</strong>
           <span class="muted">{t("ask")}</span>
+          {onlyHere !== undefined && <span>{t(onlyHere ? "here" : "home")}</span>}
         </p>
-        <Button disabled={busy} busy={busy} onClick={() => input.current?.click()}>
+        <Button describedBy={description} disabled={busy} busy={busy} onClick={() => input.current?.click()}>
           {t("choose")}
         </Button>
       </div>
@@ -97,7 +99,13 @@ export function AuthImport() {
         onChange={(e) => {
           const files = [...(e.currentTarget.files ?? [])];
           e.currentTarget.value = "";
-          if (files.length) void run(files);
+          if (!files.length || busy) return;
+          setBusy(true);
+          onBusy?.(true);
+          void run(files).finally(() => {
+            setBusy(false);
+            onBusy?.(false);
+          });
         }}
       />
       {lines.length > 0 && (

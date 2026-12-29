@@ -198,6 +198,7 @@ function AccountChoice(props: {
   kind: "quota" | "placement";
   children: ComponentChildren;
   folded?: boolean;
+  disabled?: boolean;
   checked: boolean;
   onChange(on: boolean): void;
 }) {
@@ -216,6 +217,7 @@ function AccountChoice(props: {
             aria-checked={props.checked}
             aria-describedby={help}
             checked={props.checked}
+            disabled={props.disabled}
             onChange={(e) => props.onChange(e.currentTarget.checked)}
           />
           <span class="track" data-slot="switch" aria-hidden="true" />
@@ -791,6 +793,7 @@ export function AddAccountPage(
   const sharing = useDevices();
   const privacy = usePrivacy();
   const [onlyHere, setOnlyHere] = useState(false);
+  const [importing, setImporting] = useState(false);
   const [proceed, setProceed] = useState(false);
   const waiting = sharing.phase === "loading" && !proceed;
   const methods = useLoad("loginMethods", api.loginMethods);
@@ -843,7 +846,7 @@ export function AddAccountPage(
     setAttempt((n) => n + 1);
   };
   const another = () => {
-    setOnlyHere(false);
+    if (!importing) setOnlyHere(false);
     proxy.clear();
     reset();
   };
@@ -872,7 +875,7 @@ export function AddAccountPage(
   const linked = link?.state === "linked";
   const home = linked && !privacy.on && homeName(link.home);
   const placement = !waiting && (onlyHere || link?.state !== "none") && (
-    <AccountChoice kind="placement" checked={onlyHere} onChange={setOnlyHere}>
+    <AccountChoice kind="placement" checked={onlyHere} disabled={importing} onChange={setOnlyHere}>
       {linked && (
         <>
           <strong>
@@ -1186,7 +1189,7 @@ export function AddAccountPage(
         )}
         {!props.embedded && !waiting && (
           <div hidden={chosen !== undefined || added !== undefined}>
-            <AuthImport />
+            <AuthImport onlyHere={placement ? onlyHere : undefined} onBusy={setImporting} />
           </div>
         )}
       </div>

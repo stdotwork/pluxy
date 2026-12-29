@@ -303,6 +303,69 @@ async function keepHere(root: FakeNode) {
   });
 }
 
+async function pickFiles(section: FakeNode, ...names: string[]) {
+  const picker = must(all(section, "input")[0], "file picker");
+  Object.defineProperty(picker, "files", {
+    configurable: true,
+    value: names.map((name) => new File(["{}"], name)),
+  });
+  await act(async () => {
+    picker.dispatchEvent(new Event("change"));
+  });
+  await settle();
+}
+
+test("a CLIProxyAPI import keeps the selected placement for every file in the batch", async () => {
+  const first = deferred<Reply<unknown>>();
+  const done = ok({ imported: [], skipped: [] });
+  const w = world({
+    reply: (c) => {
+      if (c.path === "/link") return linkedDevice;
+      if (c.path === "/accounts/import") return first.promise;
+    },
+  });
+  const page = await w.mount(<AddAccountPage />);
+  const section = must(withAttr(page.root, "data-part", "auth-import")[0], "import");
+  const keep = field(page.root, keepLabel);
+  await keepHere(page.root);
+  await pickFiles(section);
+  expect(w.changes()).toEqual([]);
+  await pickFiles(section, "one.json", "skip.txt", "two.json");
+  expect(keep.disabled).toBe(true);
+  expect(section.textContent).toContain("Accounts you import now stay on this computer.");
+  first.resolve(done);
+  await settle();
+  expect(keep.disabled).toBe(false);
+  expect(keep.checked).toBe(true);
+  expect(w.calls.filter((c) => c.path === "/accounts/import").map((c) => c.body)).toEqual([
+    { name: "one.json", content: "{}", only_here: true },
+    { name: "two.json", content: "{}", only_here: true },
+  ]);
+  await page.unmount();
+});
+
+test("CLIProxyAPI imports keep the default at home and on a linked computer with the switch off", async () => {
+  for (const link of [local, linkedDevice]) {
+    const w = world({
+      reply: (c) => {
+        if (c.path === "/link") return link;
+        if (c.path === "/accounts/import") return ok({ imported: [], skipped: [] });
+      },
+    });
+    const page = await w.mount(<AddAccountPage />);
+    const section = must(withAttr(page.root, "data-part", "auth-import")[0], "import");
+    expect(section.textContent.includes("Accounts you import now may move to your home.")).toBe(
+      link === linkedDevice,
+    );
+    await pickFiles(section, "default.json");
+    expect(w.calls.find((c) => c.path === "/accounts/import")?.body).toEqual({
+      name: "default.json",
+      content: "{}",
+    });
+    await page.unmount();
+  }
+});
+
 test("a subscription can stay here before sign-in opens, and Add another restores the default", async () => {
   const w = world({ reply: (c) => (c.path === "/link" ? linkedDevice : loginDone(c)) });
   const page = await w.mount(<AddAccountPage />);
