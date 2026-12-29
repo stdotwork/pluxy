@@ -99,16 +99,21 @@ export const isComputerId = (id: string) => /^[0-9a-f]{32}$/.test(id);
 export function useComputerList(kind: "linked" | "used", ids: string[]) {
   const saved = history.state?.accountComputers;
   const [all, setAll] = useState(saved?.[kind] === true);
-  const ref = useRef<HTMLUListElement>(null);
+  const ref = useRef<HTMLElement>(null);
   const focus = useRef<string | undefined>(
     saved?.kind === kind && typeof saved.id === "string" ? saved.id : undefined,
   );
   useLayoutEffect(() => {
     if (focus.current === undefined || !ref.current) return;
-    const row = ref.current.querySelectorAll<HTMLAnchorElement>("li > a")[ids.indexOf(focus.current)];
-    if (!row) return;
+    const index = ids.indexOf(focus.current);
+    if (index >= PREVIEW && !all) {
+      setAll(true);
+      return;
+    }
     focus.current = undefined;
-    if (document.activeElement?.matches("body,h1,.dpane")) row.focus();
+    if (!document.activeElement?.matches("body,h1,.dpane")) return;
+    const row = ref.current.querySelectorAll<HTMLAnchorElement>("li > a")[index];
+    (row ?? ref.current).focus();
   });
   const remember = (expanded: boolean, id?: string) => {
     const state = history.state;
@@ -167,13 +172,18 @@ export function AccountComputers({
   const rows = devices.slice(0, list.limit);
   const Heading = compact ? "h3" : "h2";
   return (
-    <section class={compact ? "dpane-section" : "account-section"} aria-label={t("title")}>
+    <section
+      ref={list.ref}
+      tabIndex={-1}
+      class={compact ? "dpane-section" : "account-section"}
+      aria-label={t("title")}
+    >
       <header class="account-section-head">
         <Heading>{t("title")}</Heading>
         <span class="dpane-total">{recipientSummary(devices, a.id)}</span>
       </header>
       {note && <p class="dpane-quiet">{note}</p>}
-      <ul ref={list.ref} class={compact ? "account-computers" : "account-computers account-card"}>
+      <ul class={compact ? "account-computers" : "account-computers account-card"}>
         {rows.map((d) => {
           const { selected, choice, shared, held, report } = sharingFor(d, a, loan);
           return (

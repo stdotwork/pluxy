@@ -53,10 +53,10 @@ export function AccountComputerUsage({
     if (offline.has(id)) return t("offline");
   };
   return (
-    <section class="account-computer-usage" aria-label={t("title")}>
+    <section ref={list.ref} tabIndex={-1} class="account-computer-usage" aria-label={t("title")}>
       <strong>{t("title")}</strong>
       {rows.some((g) => offline.has(g.name)) && <p class="dpane-quiet">{t("delay")}</p>}
-      <ul ref={list.ref}>
+      <ul>
         {rows.slice(0, list.limit).map((g) => {
           const id = g.name && privacy.on && !isComputerId(g.name) ? undefined : g.name || here;
           const name = !g.name

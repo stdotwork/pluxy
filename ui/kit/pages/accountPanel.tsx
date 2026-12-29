@@ -63,7 +63,7 @@ const t = strings("accountPanel", {
   noRequests: "No requests in the last 7 days.",
   usedFailed: "Could not read what used it.",
   tryAgain: "Try again",
-  bars: "Requests over the last 7 days. The most in 6 hours was {most}.",
+  bars: "Requests over the last 7 days in 6-hour blocks. The first and last may be shorter. The busiest block had {most}.",
   otherKey: "Another key",
   tools: "Tools",
   usedModels: "Models",
@@ -147,8 +147,8 @@ function Used(props: { account: Account; requests?: number; now: number; devices
   const u = usage.data;
   const cost = u?.cost_usd;
   const total = u && u.total_requests > 0 ? t("requests", { count: u.total_requests }) : undefined;
-  const bars = weekBars(u?.series ?? [], now);
-  const top = Math.max(1, ...bars);
+  const bars = u?.bucket_seconds === 3600 ? weekBars(u.series ?? [], now) : [];
+  const top = Math.max(0, ...bars);
   const keyless = u ? u.total_requests - u.keys.reduce((n, k) => n + k.total_requests, 0) : 0;
   return (
     <Section
@@ -171,13 +171,15 @@ function Used(props: { account: Account; requests?: number; now: number; devices
         <p class="dpane-quiet">{t("noRequests")}</p>
       ) : (
         <>
-          <div class="dpane-hours" role="img" aria-label={t("bars", { most: top })}>
-            <Hours hourly={bars} top={top} />
-            <span class="dpane-axis" aria-hidden="true">
-              <span>{clockText(start, now)}</span>
-              <span>{t("now")}</span>
-            </span>
-          </div>
+          {top > 0 && (
+            <div class="dpane-hours" role="img" aria-label={t("bars", { most: top })}>
+              <Hours hourly={bars} top={top} />
+              <span class="dpane-axis" aria-hidden="true">
+                <span>{clockText(start, now)}</span>
+                <span>{t("now")}</span>
+              </span>
+            </div>
+          )}
           <AccountComputerUsage account={a.id} usage={u} devices={props.devices} />
           <ul class="dpane-list" aria-label={t("tools")}>
             {ranked(byTool(u.keys)).map((k) => {

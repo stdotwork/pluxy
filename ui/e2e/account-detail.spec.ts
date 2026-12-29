@@ -438,12 +438,21 @@ test.describe("Account usage in India", () => {
     await links.nth(1).click();
     await expect(total).toHaveText("2");
     await expect(page.getByRole("button", { name: /Computer is This computer/ })).toBeVisible();
+
+    const more = events.slice(5, 8).flatMap((event) => [
+      { ...event, id: `${event.id}-a` },
+      { ...event, id: `${event.id}-b` },
+    ]);
+    const imported = await core.mgmt("POST", "/usage/import", { events: more });
+    expect(imported.body).toMatchObject({ imported: more.length });
     await page.goBack();
-    await expect(links.nth(1)).toBeFocused();
+    await expect(links).toHaveCount(5);
+    await expect(links.last()).toHaveAccessibleName(/This computer.*2 requests/);
+    await expect(links.last()).toBeFocused();
+    await expect(links.last()).toBeInViewport();
     await goTo(page, "General");
     await page.getByRole("switch", { name: "Hide names" }).check();
     await closeSettings(page);
-    await usage.getByRole("button", { name: /Show all 5/ }).click();
     await expect(links.first()).toHaveAccessibleName(/\*\*\*.*3 requests/);
     await expect(usage).not.toContainText(/Studio|Retired|Old name/);
   });

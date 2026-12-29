@@ -47,13 +47,12 @@ export function limitHistory(
 }
 
 export function weekBars(series: readonly UsageBucket[], now: number): number[] {
-  const from = accountWeekStart(new Date(now)).getTime();
-  const bars = Math.ceil((now - from) / SIX_HOURS);
+  const from = Math.floor(accountWeekStart(new Date(now)).getTime() / HOUR) * HOUR;
+  const bars = Math.floor((now - from) / SIX_HOURS) + 1;
   const out = new Array<number>(bars).fill(0);
   for (const b of series) {
     const at = Math.floor((Date.parse(b.start) - from) / SIX_HOURS);
-    const i = Math.max(0, Math.min(bars - 1, at));
-    if (Number.isFinite(at)) out[i] = (out[i] ?? 0) + b.requests;
+    if (at >= 0 && at < bars) out[at] = (out[at] ?? 0) + b.requests;
   }
   return out;
 }
