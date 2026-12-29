@@ -221,7 +221,7 @@ func TestLateSequenceSurvivesAnImportAndStaleMark(t *testing.T) {
 	now := time.Date(2026, 12, 29, 4, 0, 0, 0, time.UTC)
 	dir := t.TempDir()
 	old := now.AddDate(0, 0, -7)
-	if err := os.WriteFile(filepath.Join(dir, seqFile), []byte(`{"v":1,"seq":2}`), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, seqFile), []byte(`{"v":1,"seq":2}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	appendEvents(t, filepath.Join(dir, now.Format(dayLayout)+daySuffix), Event{Seq: 2, Timestamp: now, Model: "earlier"})
@@ -240,5 +240,25 @@ func TestLateSequenceSurvivesAnImportAndStaleMark(t *testing.T) {
 	}
 	if got := seqs(s.EventsBefore(Filter{}, 0, 10)); !slices.Equal(got, []uint64{4, 3, 2}) {
 		t.Errorf("history %v", got)
+	}
+}
+
+func TestAheadAtMidnight(t *testing.T) {
+	now := time.Date(2026, 12, 29, 23, 58, 0, 0, time.UTC)
+	dir := t.TempDir()
+	ahead := now.Add(3 * time.Minute)
+	appendEvents(t, filepath.Join(dir, now.Format(dayLayout)+daySuffix), Event{Seq: 1, Timestamp: now, Model: "first"}, Event{Seq: 2, Timestamp: now, Model: "second"})
+	appendEvents(t, filepath.Join(dir, ahead.Format(dayLayout)+daySuffix), Event{Seq: 3, Timestamp: ahead, Model: "next-day", Device: "ahead"})
+	if err := os.WriteFile(filepath.Join(dir, seqFile), []byte(`{"v":1,"seq":3}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s, err := openStore(Options{Dir: dir}, func() time.Time { return now }, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	p := s.EventsBefore(Filter{}, 0, 1)
+	if len(p.Events) != 1 || p.Next != 3 {
+		t.Fatalf("newest request seqs %v", seqs(p))
 	}
 }

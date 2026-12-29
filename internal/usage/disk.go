@@ -294,7 +294,7 @@ func (s *Store) refill() error {
 			marked = info.ModTime()
 		}
 	}
-	if err := s.refillSeqFromOlderDays(days[0], mark, marked); err != nil {
+	if err := s.refillOtherDays(days[0], days[len(days)-1], mark, marked); err != nil {
 		return err
 	}
 	s.seq = max(s.seq, mark)
@@ -333,7 +333,7 @@ func (s *Store) writeSeqMark() {
 	}
 }
 
-func (s *Store) refillSeqFromOlderDays(beforeDay string, mark uint64, marked time.Time) error {
+func (s *Store) refillOtherDays(first, last string, mark uint64, marked time.Time) error {
 	entries, err := os.ReadDir(s.dir)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
@@ -344,7 +344,7 @@ func (s *Store) refillSeqFromOlderDays(beforeDay string, mark uint64, marked tim
 	var tail [4096]byte
 	for _, entry := range entries {
 		day, ok := strings.CutSuffix(entry.Name(), daySuffix)
-		if !ok || day >= beforeDay || !entry.Type().IsRegular() {
+		if !ok || (day >= first && day <= last) || !entry.Type().IsRegular() {
 			continue
 		}
 		if _, err := time.Parse(dayLayout, day); err != nil {
@@ -353,7 +353,11 @@ func (s *Store) refillSeqFromOlderDays(beforeDay string, mark uint64, marked tim
 		path := filepath.Join(s.dir, entry.Name())
 		seq, err := daySequenceBound(path, tail[:], mark, marked)
 		if err != nil {
-			return err
+			if mark == 0 && s.seq == 0 {
+				return err
+			}
+			log.Printf("usage: reading the last request on %s: %v", day, err)
+			continue
 		}
 		s.daySeq[day] = seq
 		s.seq = max(s.seq, seq)

@@ -66,7 +66,11 @@ func (s *Store) historyDays(f Filter) []historyDay {
 	ordered := make([]historyDay, 0, len(days))
 	s.mu.Lock()
 	for _, day := range days {
-		ordered = append(ordered, historyDay{day, s.daySeq[day]})
+		last, known := s.daySeq[day]
+		if !known {
+			last = s.seq
+		}
+		ordered = append(ordered, historyDay{day, last})
 	}
 	s.mu.Unlock()
 	slices.SortFunc(ordered, func(a, b historyDay) int { return cmp.Compare(b.last, a.last) })
