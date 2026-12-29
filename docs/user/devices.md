@@ -769,6 +769,12 @@ taken its place. If the same computer has a new address, enter that address in *
    old home. Replace any of those keys in your tools. Local accounts, local keys and request
    history stay on the computer. It won’t send the old home’s pending records to the new home.
 
+Let active requests finish before switching if you want the old home to count them. A reply
+already streaming can finish on this computer. The new home only counts requests started
+after the switch. If your tool can no longer continue a conversation, start a new one.
+An upload that would need to reserve spending on the new home can be refused. Check
+[spend limits](usage.md#what-stop-reserves) before retrying it.
+
 In a terminal, run `pluxy device add --accounts <ids>` on the replacement home. On a computer
 still linked to the old home, run `pluxy link switch -`. Paste the code or the printed
 `pluxy link` command and confirm. Use `--yes` to confirm in a script. If the computer is
