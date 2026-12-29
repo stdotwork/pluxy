@@ -4560,7 +4560,12 @@ test("Sharing distinguishes a ready report from a previous connection, a partial
       deviceN(4, { status: { ...status, accounts: [], more_accounts: 2 } }),
       deviceN(5, { status: { ...status, accounts: [{ ...fromHome, source: "login" }] } }),
       deviceN(6, { status, held_back: { accounts: 1 } }),
-      deviceN(7, { status, missing_providers: ["pluxy/codex"] }),
+      deviceN(7, {
+        status: { ...status, current: true, reported_at: LATER },
+        since: LATER,
+        missing_providers: ["pluxy/codex"],
+        missing_reported_at: EARLIER,
+      }),
       deviceN(8, { status, limited_to: ["other"] }),
       deviceN(9, { status, limited_to: [] }),
       deviceN(10, { status: { ...status, accounts: [{ ...fromHome, disabled: true }] } }),
@@ -4577,6 +4582,7 @@ test("Sharing distinguishes a ready report from a previous connection, a partial
   expect(row("box-05")).toContain("No report for this account");
   expect(row("box-06")).toContain("Update pluxy");
   expect(row("box-07")).toContain("Provider unavailable");
+  expect(row("box-07")).toContain("Before reconnect");
   expect(row("box-08")).toContain("Not selected");
   expect(row("box-09")).toContain("No accounts");
   expect(row("box-10")).toContain("Turned off");

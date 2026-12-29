@@ -44,7 +44,7 @@ function accountReport(d: Device, a: Account) {
     a.extension &&
     d.status?.accounts.find((r) => r.source === "home" && r.id === a.id && r.extension === a.extension);
   const at = missing ? d.missing_reported_at : d.status?.reported_at;
-  const timing = reportTiming(d, at ?? "");
+  const timing = reportTiming(d, missing ? "providers" : "status");
   const partial = !missing && !!d.status?.more_accounts;
   const when = {
     offline: t("disconnected"),

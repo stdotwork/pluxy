@@ -80,11 +80,12 @@ function lacking(details: MissingProvider[]): ComputerProblem {
 
 const PASSES: readonly string[] = ["ok", "ready", "exhausted", "cooling"];
 
-export function reportTiming(d: Device, at = d.status?.reported_at) {
+export function reportTiming(d: Device, source: "status" | "providers" = "status") {
   if (!d.online) return "offline";
-  if (d.status?.current !== undefined) return d.status.current ? "current" : "previous";
+  if (source === "status" && d.status?.current !== undefined)
+    return d.status.current ? "current" : "previous";
   const since = parseTime(d.since);
-  const reported = parseTime(at);
+  const reported = parseTime(source === "providers" ? d.missing_reported_at : d.status?.reported_at);
   if (!since || !reported) return "unknown";
   return reported < since ? "previous" : "current";
 }
