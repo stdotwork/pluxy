@@ -139,8 +139,22 @@ fn put_allowed(path: &str) -> bool {
             && s.bytes()
                 .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
     }
-    if matches!(path, "/config" | "/theme" | "/devices/group") {
+    if matches!(
+        path,
+        "/config"
+            | "/theme"
+            | "/devices/group"
+            | "/alerts"
+            | "/spending"
+            | "/start-with-computer"
+            | "/link/updates"
+    ) {
         return true;
+    }
+    if let Some(provider) = path.strip_prefix("/outages/") {
+        return provider
+            .strip_suffix("/stand-in")
+            .is_some_and(crate::device::valid_id);
     }
     if let Some(name) = path.strip_prefix("/chains/") {
         return !name.is_empty() && !name.contains(['/', '?', '#']);
@@ -809,7 +823,7 @@ impl Client {
                     return Reply::failed(
                         400,
                         "invalid_request",
-                        "PUT is only allowed for /config, /theme, /themes/{publisher}/{name}, /chains/{name} and /devices/group",
+                        "The desktop app does not support PUT for this path.",
                     );
                 }
                 let req = within(
@@ -1224,6 +1238,32 @@ mod tests {
     }
 
     #[test]
+    fn settings_and_stand_in_puts_reach_the_core() {
+        use serde_json::json;
+
+        for (path, body) in [
+            ("/alerts", json!({"revision": 0, "rules": {"low": 20}})),
+            ("/spending", json!({"revision": 1, "limits": []})),
+            ("/start-with-computer", json!({"on": true})),
+            ("/link/updates", json!({"home_id": "home", "allow": false})),
+            (
+                "/outages/example.org/model-1/stand-in",
+                json!({"model": "fake-model"}),
+            ),
+        ] {
+            let (base, server) = answer_once("200 OK", "{}");
+            let reply = Client::new(&base, None).call("k", "PUT", path, Some(&body));
+            assert_eq!(reply.status, 200, "{path}: {reply:?}");
+            let (head, bytes) = server.join().unwrap();
+            assert!(
+                head.starts_with(&format!("PUT /v0/management{path} HTTP/1.1\r\n")),
+                "{head}"
+            );
+            assert_eq!(serde_json::from_slice::<Value>(&bytes).unwrap(), body);
+        }
+    }
+
+    #[test]
     fn bad_methods_and_pem_are_refused() {
         let c = Client::new("http://127.0.0.1:1", None);
         assert_eq!(c.call("k", "PUT", "/status", None).status, 400);
@@ -1251,6 +1291,19 @@ mod tests {
             "/chains",
             "/chains/a/b",
             "/chains/a?x=1",
+            "/alerts/test",
+            "/spending?x=1",
+            "/start-with-computer/",
+            "/link/updates/now",
+            "/outages/test/alpha",
+            "/outages/test/stand-in",
+            "/outages/test/alpha/beta/stand-in",
+            "/outages//alpha/stand-in",
+            "/outages/test//stand-in",
+            "/outages/Test/alpha/stand-in",
+            "/outages/test/-alpha/stand-in",
+            "/outages/test/alpha%2Fbeta/stand-in",
+            "/outages/test/alpha/stand-in?x=1",
         ] {
             assert!(!put_allowed(path), "{path}");
             assert_eq!(c.call("k", "PUT", path, None).status, 400, "{path}");
