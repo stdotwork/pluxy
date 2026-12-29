@@ -282,6 +282,16 @@ func (n *Node) Replace(ctx context.Context) (bool, error) {
 		n.mu.Unlock()
 		return false, ErrNotLinked
 	}
+	if n.attempt != nil {
+		n.mu.Unlock()
+		return false, ErrAsking
+	}
+	n.takingOver = true
+	defer func() {
+		n.mu.Lock()
+		n.takingOver = false
+		n.mu.Unlock()
+	}()
 	notice := replacementNotice{homeLink: homeLink{
 		HomeID: l.HomeID, Address: l.Address, Addresses: slices.Clone(l.Addresses), OnHomeNetwork: l.OnHomeNetwork,
 		Token: noticeToken(hashOf(l.Token)),

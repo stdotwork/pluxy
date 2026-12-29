@@ -35,8 +35,7 @@ type accountViews struct {
 
 func (c *Core) startAccountEvents() {
 	m := c.newManagement()
-	c.accountViews.last, _ = accountsSeen(m)
-	c.reportAccountStatus(c.accountViews.last)
+	c.accountViews.last, _ = c.accountsSeen(m)
 	c.state.OnChange(c.pokeAccountEvents)
 	c.pokeAccountEvents()
 	c.bgWG.Add(1)
@@ -74,7 +73,11 @@ func (c *Core) pokeAccountEvents() {
 	}
 }
 
-func accountsSeen(m *server.Management) (map[string]accountSeen, time.Time) {
+func (c *Core) accountsSeen(m *server.Management) (map[string]accountSeen, time.Time) {
+	var report func([]management.DeviceAccount)
+	if c.node != nil {
+		report = c.node.AccountReporter()
+	}
 	seen := map[string]accountSeen{}
 	var earliest time.Time
 	now := time.Now()
@@ -87,6 +90,9 @@ func accountsSeen(m *server.Management) (map[string]accountSeen, time.Time) {
 			}
 		}
 		seen[v.ID] = a
+	}
+	if report != nil {
+		report(deviceAccounts(seen))
 	}
 	return seen, earliest
 }
@@ -133,7 +139,7 @@ func (c *Core) turnOnDue(m *server.Management, now time.Time) (back map[string]b
 }
 
 func (c *Core) publishAccountChanges(m *server.Management, back map[string]bool) time.Time {
-	now, earliest := accountsSeen(m)
+	now, earliest := c.accountsSeen(m)
 	last := c.accountViews.last
 	ids := slices.Sorted(maps.Keys(last))
 	for id := range now {
@@ -166,6 +172,5 @@ func (c *Core) publishAccountChanges(m *server.Management, back map[string]bool)
 		}
 	}
 	c.accountViews.last = now
-	c.reportAccountStatus(now)
 	return earliest
 }

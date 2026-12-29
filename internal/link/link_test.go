@@ -51,8 +51,13 @@ func newPair(t *testing.T) *pair {
 
 func newPairBehind(t *testing.T, front func(http.Handler) http.Handler) *pair {
 	t.Helper()
+	return newPairWithHome(t, homeID, front)
+}
+
+func newPairWithHome(t *testing.T, id string, front func(http.Handler) http.Handler) *pair {
+	t.Helper()
 	p := &pair{homeDir: t.TempDir(), nodeDir: t.TempDir()}
-	p.home = NewHome(filepath.Join(p.homeDir, "devices.json"), Self{CoreID: homeID, Name: "server-x", Version: "1.0.0", OS: "linux"})
+	p.home = NewHome(filepath.Join(p.homeDir, "devices.json"), Self{CoreID: id, Name: "server-x", Version: "1.0.0", OS: "linux"})
 	p.serveHome()
 	p.srv = httptest.NewServer(front(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p.serving.Load().ServeHTTP(w, r)

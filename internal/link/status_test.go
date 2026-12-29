@@ -24,7 +24,8 @@ func TestTheHomeShowsTheAccountsAndPackagesADeviceReports(t *testing.T) {
 		{ID: "codex", Name: "Codex", State: "configured", Config: "private", KeyID: "private"},
 		{ID: "claude-code", Name: "Claude Code", State: "not-configured"},
 	})
-	p.node.SetAccountStatus([]management.DeviceAccount{
+	report := p.node.AccountReporter()
+	report([]management.DeviceAccount{
 		{ID: "b", Name: "Work\x07", Extension: "pluxy/codex", Source: "login", State: "cooling", Reason: "rate limited"},
 		{ID: "a", Name: "Lent", Extension: "pluxy/claude", Source: "home", State: "ok"},
 		{ID: "", Name: "no id", State: "ok"},
@@ -44,7 +45,8 @@ func TestTheHomeShowsTheAccountsAndPackagesADeviceReports(t *testing.T) {
 		t.Errorf("status %+v, want a report time and nothing left out", s)
 	}
 
-	p.node.SetAccountStatus([]management.DeviceAccount{{ID: "a", Name: "Lent", Extension: "pluxy/claude", Source: "home", State: "broken"}})
+	report = p.node.AccountReporter()
+	report([]management.DeviceAccount{{ID: "a", Name: "Lent", Extension: "pluxy/claude", Source: "home", State: "broken"}})
 	eventually(t, "the home shows the change", func() bool {
 		s := status()
 		return len(s.Accounts) == 1 && s.Accounts[0].State == "broken"

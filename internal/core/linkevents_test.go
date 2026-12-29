@@ -318,7 +318,8 @@ func TestADeviceThatAsksToLinkIsAnnounced(t *testing.T) {
 	}
 }
 
-func TestSwitchUnlinksOnlyTheOfflineLinkShownToThePanel(t *testing.T) {
+func disconnectedPair(t *testing.T) (*Core, *Core) {
+	t.Helper()
 	setTestHome(t)
 	home, device := startLinkCore(t), startLinkCore(t)
 	mux := http.NewServeMux()
@@ -335,6 +336,12 @@ func TestSwitchUnlinksOnlyTheOfflineLinkShownToThePanel(t *testing.T) {
 		t.Fatalf("join = %d", rec.Code)
 	}
 	waitFor(t, "joined but offline", func() bool { return linkOf(t, device).Connection == management.ConnectionOffline })
+	return home, device
+}
+
+func TestSwitchUnlinksOnlyTheOfflineLinkShownToThePanel(t *testing.T) {
+	home, device := disconnectedPair(t)
+	h := device.Management()
 	revision := linkOf(t, device).SwitchRevision
 	if revision == "" {
 		t.Fatal("no revision for the offline link")

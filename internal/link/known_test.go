@@ -220,7 +220,7 @@ func TestAPersonGivesADeviceItsHomesNewAddress(t *testing.T) {
 	defer other.Close()
 	m.put("http://192.168.1.99:7589", other.Listener.Addr().String())
 	for address, want := range map[string]string{
-		"http://192.168.1.99:7589": "is another pluxy (someone-else): run pluxy unlink first",
+		"http://192.168.1.99:7589": "is another pluxy (someone-else). To switch from a disconnected home, run pluxy link switch -",
 		movedTo:                    "cannot be reached",
 		"http://8.8.8.8:7589":      "plain http",
 	} {

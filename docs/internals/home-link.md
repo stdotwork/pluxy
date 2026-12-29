@@ -94,6 +94,30 @@ Until the home has answered, nothing can be withdrawn: the home may already have
 or the code. `pluxy unlink`, another `pluxy link` and `pluxy device add` are refused meanwhile, and
 `GET /link` shows the try as `attempt`. Closing the command or page that started it stops the try.
 
+### Switching from a disconnected home
+
+When `GET /link` returns `switch_with_code: true` and a `switch_revision`, a client can ask the
+user to confirm the switch and send the new home's join code in `POST /link/switch/{revision}`.
+Older clients can still use the DELETE route. A client that deletes first loses the old link if
+another computer uses the last place on the code before this one joins.
+
+The device keeps trying to reach its old home while waiting for the new one. It checks the
+revision before sending the code and again under the lock to save the new link. A reconnect changes
+the revision even if the old home goes offline again. Only after the new link replaces the old one
+on disk does the device clear the old home's settings, keys and leases, set aside its unsent usage
+and try to tell the old home it left.
+
+The two homes cannot commit a switch together. If the new home accepts but its reply is lost, the
+old home reconnects or the device cannot save the link, the new home can list this computer as
+offline. The device keeps its old link. It can retry the same code before it expires because the
+new home has never seen it connect with that code. Removing the entry on the new home would lose
+that chance to retry.
+
+Saving the link can fail while syncing the folder, after the file has already been replaced.
+The device reads back the file in that case. If the new home ID and token are there, it uses
+that link and logs the sync failure. Otherwise it keeps the old link in memory and reports the
+save error.
+
 ### A part of a join code
 
 Where an address is typed (`pluxy link`, `pluxy device add --address`, Devices in the panel), pluxy

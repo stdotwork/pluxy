@@ -50,11 +50,19 @@ func (n *Node) SetToolStatus(clients []management.SetupClient) {
 	}
 }
 
-func (n *Node) SetAccountStatus(accounts []management.DeviceAccount) {
+func (n *Node) AccountReporter() func([]management.DeviceAccount) {
 	n.mu.Lock()
-	n.statusAccounts = slices.Clone(accounts)
+	l := n.link
 	n.mu.Unlock()
-	n.pokeStatus()
+	return func(accounts []management.DeviceAccount) {
+		n.mu.Lock()
+		defer n.mu.Unlock()
+		if n.link != l {
+			return
+		}
+		n.statusAccounts = slices.Clone(accounts)
+		n.pokeStatus()
+	}
 }
 
 func (n *Node) SetPackageStatus(packages []management.DevicePackage) {

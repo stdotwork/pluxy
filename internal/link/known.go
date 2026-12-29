@@ -206,7 +206,7 @@ func (n *Node) readdress(ctx context.Context, l *homeLink, address string) (mana
 	switch another := (*anotherPluxyError)(nil); {
 	case errors.As(err, &another):
 		return management.LinkStatus{}, &HomeError{Code: "conflict", Message: fmt.Sprintf(
-			"this pluxy is linked to %s, and %s is another pluxy (%s): run pluxy unlink first to link to that one", l.HomeName, placeOf(address), another.name)}
+			"this pluxy is linked to %s, and %s is another pluxy (%s). %s", l.HomeName, placeOf(address), another.name, switchAdvice)}
 	case errors.Is(err, errPlainRefused):
 		return management.LinkStatus{}, &HomeError{Code: "invalid_request", Message: errPlainRefused.Error(), Cause: errPlainRefused}
 	case err != nil:

@@ -332,6 +332,17 @@ func (c *Core) handleLink(m *server.Management) {
 		}
 		respond.JSON(w, http.StatusOK, s)
 	})
+	m.Handle("POST /link/switch/{revision}", func(w http.ResponseWriter, r *http.Request) {
+		var req management.LinkToHomeRequest
+		if !respond.ReadJSON(w, r, &req) {
+			return
+		}
+		s, err := c.node.Switch(r.Context(), r.PathValue("revision"), req.Address, req.Name)
+		if writeLinkError(w, err, "home") {
+			return
+		}
+		respond.JSON(w, http.StatusOK, c.linkStatus(s))
+	})
 	m.Handle("DELETE /link/switch/{revision}", func(w http.ResponseWriter, r *http.Request) {
 		s, err := c.node.UnlinkForSwitch(r.Context(), r.PathValue("revision"))
 		if writeLinkError(w, err, "home") {
@@ -352,6 +363,7 @@ func (c *Core) linkStatus(s management.LinkStatus) management.LinkStatus {
 	c.homeBound.addAccounts(&s)
 	if s.State == management.LinkLinked {
 		s.ReconnectRevision = s.SwitchRevision
+		s.SwitchWithCode = s.SwitchRevision != ""
 		s.Providers = c.lentProviders.lacking()
 	}
 	return s
