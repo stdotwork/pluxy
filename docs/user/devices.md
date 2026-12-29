@@ -551,10 +551,12 @@ never a prompt, reply, header, key or client address. While your home is offline
 up to 20,000 records to send when it reconnects. On your home, `pluxy usage --by device` and
 `pluxy usage events --device <name>` read them. Request logs stay on the device.
 
-To check for a log, open the request in **Requests** on your home. Copy the trace ID below the name
-of the computer that handled it. On that computer, open **Requests** → **Request logs**, paste the
-ID and choose **Open**, or run `pluxy log request <trace>`. [What pluxy logs](usage.md#find-a-request) depends on
-that computer’s settings.
+To find the same request on the device, open it in **Requests** on your home. Copy the trace ID
+below the computer’s name. On that computer, open **Requests** → **All requests** and paste the ID
+into **Search requests**. Choose **Show older** if the request hasn’t loaded yet.
+
+Open the matching request to see what happened. **Check for a log** looks for a separate file.
+By default, pluxy keeps [request logs](usage.md#find-a-request) for recent failures at an account.
 
 ## While your home is offline
 

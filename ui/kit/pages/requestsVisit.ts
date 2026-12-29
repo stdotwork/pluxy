@@ -97,6 +97,8 @@ export function keptView(host: Host, view: string): KeptView {
   return found;
 }
 
+export const lastMissingLog = new WeakMap<Host, string>();
+
 let logOpened: string | undefined;
 
 export const leaveForLog = (href: string) => {

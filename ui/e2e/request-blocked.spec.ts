@@ -53,7 +53,7 @@ test("a request whose accounts all need sign-in says so and leads to signing in"
   await signIn(page, core);
   const detail = await openNewest(page, "gpt-demo-large");
   await expect(detail.locator(".req-pane-status strong")).toHaveText("Needs sign-in");
-  await expect(detail.getByRole("link", { name: "Open its log" })).toHaveCount(0);
+  await expect(detail).toContainText("pluxy skips the log when it tries no accounts");
   const again = detail.getByRole("link", { name: /^Sign in again: / });
   await expect(again).toBeInViewport();
   await again.focus();
@@ -74,8 +74,6 @@ test("a request with every limit used up says which account is back first", asyn
   await expect(detail.locator(".request-left-out li").first()).toContainText(
     /Work: limit used up, back (at|tomorrow)/,
   );
-  await expect(detail.getByRole("link", { name: "Open its log" })).toHaveAttribute(
-    "data-variant",
-    "secondary",
-  );
+  await expect(detail).toContainText("pluxy skips the log when it tries no accounts");
+  await expect(detail.getByRole("link", { name: "Check for a log" })).toBeVisible();
 });

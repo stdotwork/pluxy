@@ -220,17 +220,20 @@ Its list can differ from your home’s. In **Requests** on your home, choose **V
 check which accounts you share with that computer now. If a group includes several computers, open
 an individual request first. The accounts available when it ran may have changed.
 
-Request logs stay on the computer that handled the request. For a [linked computer](devices.md#usage),
-copy the trace ID from **Requests** on your home. On the computer that handled the request, paste the
-ID in **Requests** → **Request logs** and choose **Open**, or run the following command.
+To find a request by trace ID, open **Requests** → **All requests** and paste the ID into
+**Search requests**. Search covers the requests already loaded. Choose **Show older** to look
+further back. For a [linked computer](devices.md#usage), copy the ID from your home and search on
+the computer that handled the request. Its logs stay there.
 
-```bash
-pluxy log request <trace>
-```
+Open the matching request to see what happened, even if there’s no log file. By default, pluxy
+keeps logs for the 10 most recent failures at an account. Successful requests and requests refused
+before pluxy tried an account, such as an unknown model, normally have no file.
 
-pluxy writes a log file for every request that failed at an account. A request it refused without
-trying one, such as while every account rests, has only a line in core's log. To log every request, turn
-on request logs:
+Choose **Check for a log** to look for a file. You can also paste the trace ID in **Request logs**
+and choose **Open**, or run `pluxy log request <trace>`. If you see **No log found**, choose
+**Find request** to open the request history.
+
+To save logs for future requests, turn on **Log every request** before sending them.
 
 ```bash
 pluxy settings set logs.request_log=true

@@ -58,7 +58,7 @@ export const t = strings("logs", {
   opening: "Opening this log…",
   logOf: "Log of {trace}",
   missing:
-    "No log found on this computer. Check where the request ran. By default, pluxy keeps only recent failures at an account. Log every request applies to future requests.",
+    "No log found on this computer. Choose Find request to check the history. By default, pluxy saves logs for recent failures at an account. Log every request applies to future requests.",
   tooBig:
     "This log is over 2 MiB, too big to show or download here. It is in pluxy's logs folder on the computer pluxy runs on.",
   badTrace: "That is not a trace ID. It looks like {example}.",

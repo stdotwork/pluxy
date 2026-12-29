@@ -11,12 +11,12 @@ import { Detail, List, MasterDetail, Notice, PageHead, Time, useKit, useLoad } f
 import { CopyButton } from "./copyButton";
 import { bodiesOf, failedRequest, fileSize, TRACE_EXAMPLE, TRACE_SHAPE } from "./logs.helpers";
 import { t } from "./logsStrings";
-import { cameFromRequest } from "./requestsVisit";
+import { cameFromRequest, lastMissingLog } from "./requestsVisit";
 import { pageTitle } from "./titles";
 
 const e = strings("logs.failedEmpty", {
   whenOne:
-    "The full text of a request that failed at an account is kept here, newest first. A request pluxy turned away itself has only a line in pluxy's log.",
+    "By default, pluxy saves logs for recent failures at an account. You can still find a request in All requests without a log.",
   byTrace: "Copy a trace ID from a request on this computer and paste it above.",
   openRequests: "See failed requests",
   openAll: "See all requests",
@@ -51,7 +51,7 @@ function LogText(props: { content: string; label: string }) {
 }
 
 export function FailedRequests(props: { save: (name: string, content: string) => void; open?: OpenTrace }) {
-  const { api, unauthorized } = useKit();
+  const { api, host, unauthorized } = useKit();
   const privacy = usePrivacy();
   const files = useLoad("failedFiles", api.errorLogs);
   const settings = useLoad("settings", api.coreSettings);
@@ -70,12 +70,19 @@ export function FailedRequests(props: { save: (name: string, content: string) =>
     };
   }, []);
 
-  const show = async (start: View, read: () => ReturnType<typeof api.requestLog>) => {
+  const show = async (target: string | ErrorLogFile) => {
     const ask = ++asked.current;
+    const title = typeof target === "string" ? target : target.name;
+    const trace = typeof target === "string" ? target : failedRequest(target.name).trace;
+    const start: View = { title: trace ?? title, trace, state: "loading" };
+    setRefused(false);
     setView(start);
-    const r = await read();
+    const r = typeof target === "string" ? await api.requestLog(target) : await api.errorLog(target.name);
     if (!mounted.current || ask !== asked.current) return;
     if (r.status === 401) return unauthorized();
+    if (typeof target === "string" && r.status === 404) lastMissingLog.set(host, target);
+    else if (trace && lastMissingLog.get(host) === trace && (r.status === 200 || r.status === 413))
+      lastMissingLog.delete(host);
     const failure = problem(r);
     if (failure === undefined && r.body) return setView({ ...start, state: "ready", content: r.body });
     setView({
@@ -91,13 +98,7 @@ export function FailedRequests(props: { save: (name: string, content: string) =>
       setView(undefined);
       return setRefused(true);
     }
-    setRefused(false);
-    return show({ title: trace, trace, state: "loading" }, () => api.requestLog(trace));
-  };
-  const openFile = (file: ErrorLogFile) => {
-    const { trace } = failedRequest(file.name);
-    setRefused(false);
-    return show({ title: trace ?? file.name, trace, state: "loading" }, () => api.errorLog(file.name));
+    return show(trace);
   };
   useEffect(() => {
     if (!props.open) return;
@@ -185,7 +186,7 @@ export function FailedRequests(props: { save: (name: string, content: string) =>
                 selected={selected}
                 onSelect={(name) => {
                   const file = d.files.find((f) => f.name === name);
-                  if (file) void openFile(file);
+                  if (file) void show(file);
                 }}
                 columns={[
                   { label: t("colRequest"), value: (f) => failedRequest(f.name).request, mono: true },
