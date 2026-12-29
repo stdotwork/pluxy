@@ -1130,6 +1130,9 @@ test("a computer that joined distinguishes shared accounts from providers it sti
   const offline = await report({ ...joined, online: false });
   expect(offline).toContain("when it is online again");
   expect(offline).not.toContain("Try again now");
+  const waiting = await report({ ...laptop, code: joined.code, online: false });
+  expect(waiting).not.toContain("pluxy setup");
+  expect(waiting).toContain("Check again in Setup");
   const ready = await report({ ...laptop, code: joined.code });
   expect(ready).toContain("This home shares one account");
   expect(ready).toContain("pluxy setup");
@@ -1371,6 +1374,9 @@ test("approval shows the request’s own limit and keeps a deliberate choice acr
   await w.click(button(m.root, "Approve"));
   expect(approvals(w)).toEqual([{ limited_to: [] }]);
   expect(m.text()).toContain("No accounts were chosen");
+  expect(m.text()).not.toContain("pluxy setup");
+  expect(m.text()).toContain("Accounts from home");
+  expect(m.text()).toContain("Check again in Setup");
   expect(m.text()).not.toContain("Add an account to share");
 });
 
@@ -3940,6 +3946,26 @@ test("a group of computers with unknown status does not report zero online", asy
   const group = nodeOf(m.root, "more").textContent;
   expect(group).toContain("5 unknown");
   expect(group).not.toContain("0 online");
+});
+
+test("a linked computer with no accounts directs sharing to home, even with traffic on the map", async () => {
+  const w = world({ devices: standalone(), link: linked, siblings: told(), accounts: [] });
+  const m = await w.mount();
+  expect(nodeOf(m.root, "provider:pluxy/codex").textContent).toContain("ChatGPT");
+  expect(m.text()).toContain("On your home, open Devices");
+  expect(all(m.root, "a").map((a) => attr(a, "href"))).toContain("#/setup?link");
+  w.state.link = { ...linked, connection: "offline" };
+  await w.emit("link.changed");
+  expect(m.text()).not.toContain("On your home, open Devices");
+  expect(m.text()).not.toContain("No provider yet");
+  expect(m.text()).toContain("Check again in Setup");
+});
+
+test("disabled accounts on a linked computer still count as accounts", async () => {
+  const w = world({ devices: standalone(), link: linked, accounts: [{ ...codexAccount, disabled: true }] });
+  const m = await w.mount();
+  expect(m.text()).not.toContain("No provider yet");
+  expect(m.text()).not.toContain("No accounts from home yet");
 });
 
 test("an older or limiting home says why no other computers are shown", async () => {

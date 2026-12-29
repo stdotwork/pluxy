@@ -55,6 +55,7 @@ import { HomeServices } from "./homeServices";
 import { HomeStartMap, type MapStart } from "./homeStartMap";
 import { homeQueries } from "./homeToday";
 import { BrokenToolLine, brokenTools } from "./homeTools";
+import { LinkedEmpty } from "./linkedEmpty";
 import { StaleToolsNotice } from "./listenNotices";
 import { notSignedIn } from "./notSignedIn";
 import { finishedEvent, withNewer } from "./requestsLive";
@@ -512,7 +513,11 @@ export function HomePage() {
   const hasAccounts = !!list && list.length > 0;
   const head = <PageHead title={pageTitle("home")} />;
 
-  if (accounts.phase === "loading" || (hasAccounts && status.phase === "loading")) {
+  if (
+    accounts.phase === "loading" ||
+    (hasAccounts && status.phase === "loading") ||
+    (list?.length === 0 && link.phase === "loading")
+  ) {
     return (
       <>
         {head}
@@ -596,9 +601,15 @@ export function HomePage() {
           {computers}
           {linkRequests}
           {staleTools}
-          <NoAccounts setup={setup}>
-            <LinkChoice link={link} devices={devices} />
-          </NoAccounts>
+          {linked?.state === "linked" ? (
+            <div class="home-empty">
+              <LinkedEmpty link={link.phase === "ready" ? linked : undefined} />
+            </div>
+          ) : (
+            <NoAccounts setup={setup}>
+              <LinkChoice link={link} devices={devices} />
+            </NoAccounts>
+          )}
         </div>
       </>
     );

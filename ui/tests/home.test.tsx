@@ -931,6 +931,21 @@ describe("the page", () => {
     expect(page.text()).toContain("On Laptop");
   });
 
+  test("empty Overview checks the link and missing providers before suggesting sharing", async () => {
+    const linked = { state: "linked", core_id: "lap", name: "Laptop", connection: "online" };
+    let reply = ok({ ...linked, providers: [{ id: codex, state: "needs_ok" }] });
+    const page = await mount([{ ...good, accounts: list() }], { link: () => reply });
+    expect(page.text()).toContain("Check providers in Devices");
+    expect(page.text()).not.toContain("No accounts from home yet");
+    reply = ok(linked);
+    await page.emit({ type: "link.changed" });
+    expect(page.text()).toContain("No accounts from home yet");
+    reply = hiccup;
+    await page.emit({ type: "link.changed" });
+    expect(page.text()).not.toContain("No accounts from home yet");
+    expect(page.text()).toContain("Check again in Setup");
+  });
+
   test("a linked Overview follows loss of home and never presents a cached link as online", async () => {
     const linked = {
       state: "linked",
@@ -1694,7 +1709,14 @@ describe("the page", () => {
           round.accounts = active ? one : list();
           for (let i = 0; i < 5; i++) await page.emit({ type: "account.changed" });
           await page.refresh();
-          expect(page.text().includes("Which AI account should pluxy use?")).toBe(!active);
+          expect(page.text().includes("Which AI account should pluxy use?")).toBe(!active && !linked);
+          expect(page.text().includes("No accounts from home yet")).toBe(!active && linked);
+          if (linked && !active) {
+            const links = all(page.root, "a").map((a) => attr(a, "href"));
+            expect(links).toContain("#/setup?link");
+            expect(links).toContain("#/add-account");
+            expect(page.text()).toContain("On your home, open Devices");
+          }
           expect(progress()).toContain(active ? "1 step left." : "2 steps left.");
           expect(progress()).toContain(active ? "Accounts (done)" : "Accounts (to do)");
           expect(progress()).toContain("Coding tools (to do)");

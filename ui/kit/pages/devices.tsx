@@ -39,6 +39,7 @@ import { GuestAccess } from "./guestAccess";
 import { groupAccounts } from "./home.helpers";
 import { BecomeHome, HomeCare, MoveHome, type NextCode, SignInAgain, StillHere } from "./homeFlow";
 import { count } from "./hourly";
+import { LinkedEmpty } from "./linkedEmpty";
 import { LinkRequests } from "./linkRequests";
 import { SettingGroup } from "./settingGroup";
 import { pageTitle } from "./titles";
@@ -423,7 +424,10 @@ export function DevicesPage() {
                       alone={alone}
                     />
                   )}
-                  {network.providers.length === 0 && accounts.data && (
+                  {linked && accounts.phase === "ready" && accounts.data?.accounts.length === 0 && (
+                    <LinkedEmpty link={view.link} caption />
+                  )}
+                  {!linked && network.providers.length === 0 && accounts.data && (
                     <p class="dnet-caption">
                       {rich(t("noAccounts"), { accounts: <a href="#/accounts">{t("accountsPlace")}</a> })}
                     </p>
