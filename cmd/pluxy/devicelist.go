@@ -159,7 +159,7 @@ func (o *overview) deviceLines(r management.DevicesReply, width int) []line {
 			nameWidth = 8
 		}
 		cols := []column{
-			{head: "Computer", min: nameWidth}, {head: "Now", min: 14}, {head: "Last report", min: 11, wraps: true}, {head: "Routing"},
+			{head: "Computer", min: nameWidth}, {head: "Now", min: 15, wraps: true}, {head: "Last report", min: 11, wraps: true}, {head: "Routing"},
 			{head: "Home access", min: 13, wraps: true, drop: 1}, {head: "Today", right: true, drop: 2},
 			{head: "System", drop: 3}, {head: "pluxy", drop: 4}, {head: "Address", drop: 5},
 		}

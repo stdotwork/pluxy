@@ -141,7 +141,7 @@ func (o *overview) deviceRows(width int) []line {
 		hour, today = "1h", "Today"
 	}
 	return fitGrid([]column{
-		{head: "Device", min: 8}, {head: connection, min: 14}, {head: "Last report", min: reportWidth, wraps: true}, {head: "Routing"},
+		{head: "Device", min: 8}, {head: connection, min: 15, wraps: true}, {head: "Last report", min: reportWidth, wraps: true}, {head: "Routing"},
 		{head: hour, right: true, drop: 2}, {head: today, right: true, drop: 1},
 	}, rows, width)
 }

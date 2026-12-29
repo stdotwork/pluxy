@@ -210,6 +210,10 @@ func TestRoutingSyncBelongsToOneLinkAcrossReconnects(t *testing.T) {
 	check("applied", n.Status().RoutingSync.LastAppliedAt)
 	n.Stop()
 	n = p.newNode(t)
+	fastStatus(n)
 	eventually(t, "the device reconnects with cached settings", func() bool { return online(n) && p.home.AnyOnline() })
 	check("unknown", nil)
+	if s := list(t, p.home).Devices[0].Status; s.RoutingCurrent == nil || !*s.RoutingCurrent {
+		t.Fatal("the new connection never confirmed receipt of the cached settings")
+	}
 }

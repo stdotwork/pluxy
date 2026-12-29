@@ -101,6 +101,7 @@ export function routingReport(d: Device) {
   const s = d.status;
   if (!s || reportTiming(d) !== "current") return;
   const state = s.routing_current === false ? "waiting" : s.routing_state;
+  if (state === "applying" && !s.routing_current) return { state: "wasApplying" } as const;
   if (state === "waiting" || state === "applying") return { state, pending: true } as const;
   if (state === "failed" || state === "rejected" || state === "incompatible")
     return { state, issue: routing(state) };

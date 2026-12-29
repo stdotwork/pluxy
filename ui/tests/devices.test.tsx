@@ -4733,6 +4733,10 @@ test("a previous success cannot confirm the latest home routing change", async (
   await w.emit("devices.changed");
   expect(report()).toContain("This report can’t confirm the latest settings");
   expect(report()).not.toContain("Home routing applied");
+  w.state.devices = home({ ...laptop, status: { ...status, routing_state: "applying" } });
+  await w.emit("devices.changed");
+  expect(m.text()).not.toContain("Routing pending");
+  expect(report()).toContain("This computer was applying home routing");
   w.state.devices = home({
     ...laptop,
     status: { ...status, routing_current: true, routing_state: "unknown" },

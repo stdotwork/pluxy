@@ -17,6 +17,7 @@ const t = strings("deviceHealth", {
   previous: "Before reconnect",
   waiting: "Waiting for a report on the latest home routing settings.",
   earlier: "A routing change was applied. This report can’t confirm the latest settings.",
+  wasApplying: "This computer was applying home routing when it last reported.",
   unreported: "No result reported for the latest home routing settings.",
   applying: "Applying home routing…",
   applied: "Home routing applied",

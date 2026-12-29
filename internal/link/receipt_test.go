@@ -118,6 +118,8 @@ func TestRoutingReceiptsBelongToOneDeliveryOnOneConnection(t *testing.T) {
 	report("", "applied")
 	check(false, "")
 	first := settings()
+	report(first, "failed: private detail")
+	check(false, "")
 	report(first, "applied")
 	check(true, "applied")
 	if b, err := json.Marshal(list(t, p.home)); err != nil || strings.Contains(string(b), first) {
