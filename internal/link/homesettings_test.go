@@ -107,14 +107,14 @@ func TestHomeSettingsThatDoNotCheckAreNeitherKeptNorSaved(t *testing.T) {
 	}
 	good := HomeSettings{Config: json.RawMessage(`{"routing":{"strategy":"fill-first"}}`), Packages: []HomePackage{{ID: "pluxy/codex", Enabled: true}}}
 	k := newKeptSettings(path, valid)
-	k.set("home-1", good)
+	k.set("home-1", "", good)
 	for _, bad := range []HomeSettings{
 		{Config: json.RawMessage(`{"extensions":{"pluxy/codex":{"model_alias":[{"name":"","alias":"fast"}]}}}`), Packages: []HomePackage{}},
 		{Packages: []HomePackage{}},
 		{Config: json.RawMessage(`{"routing":{"strategy":"` + strings.Repeat("a", maxHomeConfig) + `"}}`), Packages: []HomePackage{}},
 		{Config: json.RawMessage(`{"routing":{}}`), Packages: make([]HomePackage, maxHomePackages+1)},
 	} {
-		k.set("home-1", bad)
+		k.set("home-1", "", bad)
 		if !k.value.equal(good.checked()) {
 			t.Fatalf("a settings message that does not check replaced the kept settings: %+v", k.value)
 		}
@@ -124,7 +124,7 @@ func TestHomeSettingsThatDoNotCheckAreNeitherKeptNorSaved(t *testing.T) {
 	}
 
 	restarted := newKeptSettings(path, valid)
-	restarted.load("home-1")
+	restarted.load("home-1", "")
 	if !restarted.value.equal(good.checked()) {
 		t.Errorf("settings after a restart = %+v, want the last valid ones", restarted.value)
 	}
@@ -215,5 +215,30 @@ func TestRoutingSyncBelongsToOneLinkAcrossReconnects(t *testing.T) {
 	check("unknown", nil)
 	if s := list(t, p.home).Devices[0].Status; s.RoutingCurrent == nil || !*s.RoutingCurrent {
 		t.Fatal("the new connection never confirmed receipt of the cached settings")
+	}
+}
+
+func TestSavedHomeDataBelongsToOneLink(t *testing.T) {
+	p := newPair(t)
+	p.home.ShareKeys(HomeKeys{Client: []HomeKey{{ID: "work", SHA256: sumA}}})
+	p.home.ShareSettings(HomeSettings{Config: json.RawMessage(`{"routing":{}}`)})
+	p.approve(t, p.link(t).Match)
+	eventually(t, "the device keeps both settings and keys", func() bool {
+		return !p.node.HomeSettings().Empty() && len(p.node.HomeKeys().Client) == 1
+	})
+	p.node.Stop()
+	saved := newLinkFile(filepath.Join(p.nodeDir, "home-link.json"))
+	l, ok, err := saved.read()
+	if err != nil || !ok || l.LeaseLink == "" {
+		t.Fatalf("reading the saved link: %v", err)
+	}
+	l.LeaseLink = randomText(16)
+	if err := saved.SaveJSON(l); err != nil {
+		t.Fatal(err)
+	}
+	n := newNodeIn(p.nodeDir, Self{CoreID: nodeID, Name: "laptop"})
+	defer n.Stop()
+	if !n.HomeSettings().Empty() || len(n.HomeKeys().Client) != 0 {
+		t.Fatal("a fresh link to the same home restored data from an older link")
 	}
 }

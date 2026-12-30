@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/stdotwork/pluxy/internal/cred"
+	"github.com/stdotwork/pluxy/internal/link"
 	"github.com/stdotwork/pluxy/internal/packages"
 	"github.com/stdotwork/pluxy/internal/route"
 	"github.com/stdotwork/pluxy/management"
@@ -264,6 +265,98 @@ func TestADeviceStopsInstallingAProviderWhoseLeaseIsGone(t *testing.T) {
 	waitUntil(t, "the device to install the package once it is lent an account of it again", func() bool {
 		p, ok := h.c.cur.Load().pkgs[lentPackage]
 		return ok && p.Enabled
+	})
+}
+
+type delayedCancellation struct {
+	http.RoundTripper
+	release <-chan struct{}
+}
+
+func (d delayedCancellation) RoundTrip(req *http.Request) (*http.Response, error) {
+	resp, err := d.RoundTripper.RoundTrip(req)
+	if req.Context().Err() != nil {
+		<-d.release
+	}
+	return resp, err
+}
+
+func TestSwitchDropsProvidersEvenWhenAnOldInstallFinishesLate(t *testing.T) {
+	switchDuringProviderInstall(t, "https://example.invalid/private/index.json", false)
+}
+
+func TestSwitchRejectsAProviderConfirmationFromThePreviousHome(t *testing.T) {
+	reg := newVersionedRegistry(t)
+	reg.publish("1.0.0")
+	switchDuringProviderInstall(t, reg.path, true)
+}
+
+func switchDuringProviderInstall(t *testing.T, private string, review bool) {
+	t.Helper()
+	const busy = "acme/busy"
+	h, downloads, _ := startSlowLentDevice(t, busy)
+	transport := h.c.registryClient.Transport
+	from := packages.Source{Kind: packages.SourceURL, ID: lentPackage, URL: private}
+	h.c = restartLinked(t, h.c, link.HomePackage{ID: lentPackage, Source: from})
+	h.h = h.c.Management()
+	if !h.c.buildFollowed(t.Context()) {
+		t.Fatal("core did not finish reading the bundled packages")
+	}
+	release := make(chan struct{})
+	resume := sync.OnceFunc(func() { close(release) })
+	t.Cleanup(resume)
+	h.c.registryClient = &http.Client{Transport: delayedCancellation{transport, release}}
+
+	token := protocol.Credential{Kind: protocol.CredentialOAuth, AccessToken: newKey(), ExpiresAt: time.Now().Add(time.Hour).Unix()}
+	if _, err := h.c.creds.PutLeased(atticID, cred.Record{ID: "work", Extension: lentPackage, Credential: token}); err != nil {
+		t.Fatal(err)
+	}
+	waitUntil(t, "old report names its registry", func() bool { return strings.Contains(h.lacks(t).Why, private) })
+	var consent management.InstallProvidersRequest
+	if review {
+		h.expect(t, http.MethodPost, "/link/providers", nil, http.StatusAccepted)
+		waitUntil(t, "old provider ready to confirm", func() bool { return h.lacks(t).Gate != nil })
+		offer := h.lacks(t)
+		if offer.Gate.SHA256 == "" {
+			t.Fatal("old provider offered without a digest")
+		}
+		consent.Allow = []management.ProviderConsent{{ID: offer.ID, SHA256: offer.Gate.SHA256}}
+	}
+	if _, err := h.c.creds.PutLeased(atticID, cred.Record{ID: "busy", Extension: busy, Credential: token}); err != nil {
+		t.Fatal(err)
+	}
+	waitUntil(t, "second download started", func() bool { return downloads.seen(&downloads.started, busy) })
+	other := startLinkCore(t)
+	code, err := other.home.NewCode(1, 0, []string{serveLink(t, other)}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := "/link/switch/" + linkOf(t, h.c).SwitchRevision
+	var s management.LinkStatus
+	decodeReply(t, h.expect(t, http.MethodPost, path, management.LinkToHomeRequest{Address: code.Join}, http.StatusOK), &s)
+	if s.Home == nil || s.Home.CoreID != other.CoreID() || len(s.Providers) != 0 {
+		t.Errorf("switch returned home %+v, providers %+v", s.Home, s.Providers)
+	}
+	waitUntil(t, "old download cancelled", func() bool { return downloads.seen(&downloads.cancelled, busy) })
+	waitFor(t, "online at the new home", func() bool { return linkOf(t, h.c).Connection == management.ConnectionOnline })
+	if review {
+		h.expect(t, http.MethodPost, "/link/providers", consent, http.StatusConflict)
+	}
+	raw, err := json.Marshal(lentAccount{ID: "again", Extension: lentPackage, Credential: token})
+	if err != nil {
+		t.Fatal(err)
+	}
+	other.home.Lend([]json.RawMessage{raw}, nil, nil)
+	waitFor(t, "new loan for the same provider", func() bool { _, ok := h.c.creds.Record("again"); return ok })
+	var account management.AccountReply
+	decodeReply(t, h.expect(t, http.MethodGet, "/accounts/again", nil, http.StatusOK), &account)
+	if strings.Contains(account.Account.Health.Why, private) {
+		t.Errorf("new loan shows the old provider failure: %+v", account.Account.Health)
+	}
+	resume()
+	waitUntil(t, "both sides show only the new loan's provider", func() bool {
+		got := devicesOf(t, other).Devices[0].Providers
+		return len(got) == 1 && got[0].ID == lentPackage && got[0].State == management.ProviderUnavailable && h.lacks(t).State == management.ProviderUnavailable
 	})
 }
 

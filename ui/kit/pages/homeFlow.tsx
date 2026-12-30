@@ -375,7 +375,7 @@ export function MoveHome(props: {
           <span class="label">{t("code")}</span>
           <input
             ref={field}
-            type="text"
+            {...(p.on ? { type: "password" } : { type: "text" })}
             spellcheck={false}
             autocomplete="off"
             autocapitalize="none"

@@ -1664,7 +1664,8 @@ func runAccountSet(x *invocation) error {
 		body[name] = raw
 	}
 	if wantAPIKey {
-		key, err := x.readSecretValue("api_key")
+		defer x.lines().close()
+		key, err := x.readSecretValue("api_key", "api_key=- reads a line from standard input, which had none")
 		if err != nil {
 			return err
 		}
@@ -1695,12 +1696,11 @@ func namesOrNull(value string) json.RawMessage {
 	return raw
 }
 
-func (x *invocation) readSecretValue(name string) (string, error) {
+func (x *invocation) readSecretValue(name, missing string) (string, error) {
 	if x.json && x.tty {
 		return "", usageError{fmt.Sprintf("with --json nothing is asked on a terminal: write the value of %s on standard input", name)}
 	}
 	lines := x.lines()
-	defer lines.close()
 	if err := lines.hide(name, "write it on standard input from a pipe or a file instead of this terminal"); err != nil {
 		return "", err
 	}
@@ -1717,7 +1717,7 @@ func (x *invocation) readSecretValue(name string) (string, error) {
 	lines.show()
 	switch {
 	case !r.ok:
-		return "", usageError{fmt.Sprintf("%s=- reads a line from standard input, which had none", name)}
+		return "", usageError{missing}
 	case r.tooLong:
 		return "", usageError{fmt.Sprintf("the value of %s is longer than the %d bytes pluxy reads", name, maxInputValue)}
 	case strings.TrimSpace(r.text) == "":

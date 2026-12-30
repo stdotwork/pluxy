@@ -11,6 +11,10 @@ import (
 	"github.com/stdotwork/pluxy/management"
 )
 
+func (n *Node) SetMissing(providers []management.MissingProvider) {
+	n.MissingReporter().Report(providers)
+}
+
 func TestTheHomeShowsHowADeviceGetsOnWithEachProviderAndCanAskItToInstallThem(t *testing.T) {
 	t.Parallel()
 	p := newPair(t)

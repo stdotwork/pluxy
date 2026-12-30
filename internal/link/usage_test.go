@@ -615,6 +615,7 @@ func TestAHomeThatCannotSaveStoresAResentRecordOnce(t *testing.T) {
 	p := newPair(t)
 	p.approve(t, p.link(t).Match)
 	p.node.Stop()
+	eventually(t, "the home finished recording the disconnect", func() bool { return !p.home.AnyOnline() })
 	stored := 0
 	store := func(_, _ string, records []json.RawMessage) (int, error) {
 		stored += len(records)

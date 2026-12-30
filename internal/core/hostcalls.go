@@ -568,6 +568,7 @@ func (h *hostCalls) emit(pkg string, params json.RawMessage) (any, *llm.Error) {
 }
 
 func (h *hostCalls) generate(ctx context.Context, pkg string, params json.RawMessage) (any, *llm.Error) {
+	origin := h.c.LinkGeneration()
 	var p protocol.GenerateCall
 	if e := decodeParams(params, &p); e != nil {
 		return nil, e
@@ -599,12 +600,13 @@ func (h *hostCalls) generate(ctx context.Context, pkg string, params json.RawMes
 	}
 	req.Caller = ""
 	start := time.Now()
-	g := generation{rec: usage.Event{ServiceTier: req.Options.ServiceTier, Timestamp: start.UTC(), Endpoint: PackageEndpoint, Stream: req.Stream, Model: req.Model, Package: pkg}, start: start}
+	g := generation{rec: usage.Event{LinkGeneration: origin, ServiceTier: req.Options.ServiceTier, Timestamp: start.UTC(), Endpoint: PackageEndpoint, Stream: req.Stream, Model: req.Model, Package: pkg}, start: start}
 	var caller route.Caller
 	if p.Account != "" {
 		caller = route.Everyone
 	}
 	rr := route.Request{LLM: req, Caller: caller, Pin: p.Account, Attempting: g.attempt, AttemptFailed: g.failed}
+	ctx = server.WithRequestLink(ctx, origin)
 	stream := s.Router.Generate(hooks.MadeBy(ctx, pkg), rr)
 	defer stream.Close()
 	out, e := g.collect(stream)

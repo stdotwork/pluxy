@@ -114,6 +114,10 @@ func (m *Manager) askForLease(ctx context.Context, rec Record, version uint64) b
 		return fresh(rec)
 	}
 	m.mu.Lock()
+	if m.linkChanged != nil && m.linkChanged(ctx) {
+		m.mu.Unlock()
+		return false
+	}
 	m.refused[rec.ID] = refusal{version: version, until: m.now().Add(refusedFor)}
 	ask, arrived := m.askHome, m.leaseCh
 	m.mu.Unlock()

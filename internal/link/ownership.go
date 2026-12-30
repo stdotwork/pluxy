@@ -192,7 +192,8 @@ func (h *Home) olderDeviceLeft(d storedDevice) error {
 	defer h.owner.renewals.Unlock()
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if d.LimitedTo != nil || h.owner.replaced.By != "" {
+	i := h.devices.index(d.ID)
+	if i < 0 || h.devices.list[i].TokenSHA256 != d.TokenSHA256 || h.devices.list[i].LimitedTo != nil || h.owner.replaced.By != "" {
 		return nil
 	}
 	return h.pause(replacement{By: d.ID, Older: true})
@@ -282,6 +283,16 @@ func (n *Node) Replace(ctx context.Context) (bool, error) {
 		n.mu.Unlock()
 		return false, ErrNotLinked
 	}
+	if n.attempt != nil {
+		n.mu.Unlock()
+		return false, ErrAsking
+	}
+	n.takingOver = true
+	defer func() {
+		n.mu.Lock()
+		n.takingOver = false
+		n.mu.Unlock()
+	}()
 	notice := replacementNotice{homeLink: homeLink{
 		HomeID: l.HomeID, Address: l.Address, Addresses: slices.Clone(l.Addresses), OnHomeNetwork: l.OnHomeNetwork,
 		Token: noticeToken(hashOf(l.Token)),

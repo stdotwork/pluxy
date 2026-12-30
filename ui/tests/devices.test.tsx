@@ -194,6 +194,7 @@ function world(opts: {
   takeover?: Promise<void>;
   takeoverError?: Reply<never>;
   unlink?: Promise<void>;
+  switching?: Promise<void>;
 }) {
   Object.defineProperty(globalThis, "location", { configurable: true, value: { hash: opts.hash ?? "" } });
   const navigate = (_: unknown, __: string, url: string) => {
@@ -213,7 +214,7 @@ function world(opts: {
     providerError: false,
     shareError: opts.shareError,
     linkError: opts.linkError,
-    unlinkOffline: false,
+    lostSwitchReply: false,
   };
   const stream: { on?: (e: CoreEvent) => void } = {};
   const reply = <T,>(status: number, body?: unknown) => ({ status, body }) as Reply<T>;
@@ -346,13 +347,21 @@ function world(opts: {
       }
       if (method === "POST" && path.startsWith("/link/reconnect/"))
         return reply<T>((await opts.reconnect) ?? 202);
-      if (method === "POST" && path === "/link") {
-        if (opts.homeAnswers) await opts.homeAnswers;
+      if (method === "POST" && (path === "/link" || path.startsWith("/link/switch/"))) {
+        if (path !== "/link") {
+          await opts.switching;
+          if (path !== `/link/switch/${state.link.switch_revision}` || state.link.connection === "online")
+            return { status: 409, error: { code: "conflict", message: "link changed" } };
+        } else if (opts.homeAnswers) await opts.homeAnswers;
         if (opts.linkOffline) return reply<T>(0);
         if (answer.linkError) {
           const { status, code, message, reason } = answer.linkError;
           const error = { code, message };
           return { status, error, details: { error, reason } };
+        }
+        if (path !== "/link") {
+          state.link = { ...linked, home: { ...server, core_id: "f".repeat(32), name: "studio" } };
+          return answer.lostSwitchReply ? reply<T>(0) : reply<T>(200, state.link);
         }
         if (state.link.state === "linked" || (body as { address: string }).address.startsWith("pxj_")) {
           state.link = { ...linked, match: "", name: state.link.name };
@@ -383,7 +392,6 @@ function world(opts: {
       }
       if (method === "DELETE" && (path === "/link" || path.startsWith("/link/switch/"))) {
         if (opts.unlink) await opts.unlink;
-        if (answer.unlinkOffline) return reply<T>(0);
         if (path !== "/link" && path !== `/link/switch/${state.link.switch_revision}`)
           return { status: 409, error: { code: "conflict", message: "link changed" } };
         const was = state.link;
@@ -4426,17 +4434,31 @@ test("a pluxy that became the home no longer says it was unlinked from the old o
   expect(m.text()).not.toContain("was unlinked from");
 });
 
+const disconnected: LinkStatus = {
+  ...linked,
+  connection: "offline",
+  switch_revision: "first",
+  switch_with_code: true,
+  usage_pending: 2,
+};
+
 async function tryNewHome(
-  opts: { homeAnswers?: Promise<void>; older?: boolean; unlink?: Promise<void> } = {},
+  opts: { homeAnswers?: Promise<void>; switching?: Promise<void>; link?: LinkStatus; private?: boolean } = {},
 ) {
   const w = world({
     devices: standalone(),
-    link: { ...linked, connection: "offline", switch_revision: opts.older ? undefined : "first" },
-    unlink: opts.unlink,
+    link: opts.link ?? disconnected,
+    switching: opts.switching,
     linkError: { status: 409, code: "conflict", message: "already linked", reason: "already_linked" },
     homeAnswers: opts.homeAnswers,
   });
-  const m = await w.mount();
+  const m = opts.private
+    ? await w.mountTree(
+        <PrivacyContext.Provider value={privacyMasks(true)}>
+          <DevicesPage />
+        </PrivacyContext.Provider>,
+      )
+    : await w.mount();
   const form = all(m.root, "form").find((f) => f.textContent.includes("New home"));
   if (!form) throw new Error("missing new home form");
   const input = first(form, "input");
@@ -4460,18 +4482,37 @@ test("a stale reconnect or an older core's conflict leaves the link alone and al
   }
 });
 
-test("even an identified conflict needs a core that supports conditional unlink", async () => {
-  const { w, m } = await tryNewHome({ older: true });
-  expect(m.text()).not.toContain("Switch to your new home");
-  expect(m.text()).toContain("already linked");
-  expect(w.calls.some((c) => c.method === "DELETE")).toBe(false);
+test("a switch needs both a revision and support for checking the new code before leaving", async () => {
+  for (const link of [
+    { ...disconnected, switch_revision: undefined },
+    { ...disconnected, switch_with_code: undefined },
+    { ...disconnected, switch_with_code: false },
+  ]) {
+    const { w, m } = await tryNewHome({ link });
+    expect(m.text()).not.toContain("Switch to your new home");
+    expect(m.text()).toContain("Update pluxy on this computer");
+    expect(w.calls.filter((c) => c.method !== "GET").map((c) => c.path)).toEqual(["/link"]);
+  }
 });
 
-test("a relink to the same home in the same second can refuse a switch at DELETE", async () => {
+test("an address conflict guides the user to a join code without offering to unlink", async () => {
+  const { w, m, form, input } = await tryNewHome();
+  w.answer.linkError = { status: 409, code: "conflict", message: "run pluxy unlink first" };
+  await w.type(input, "http://192.168.1.99:7589");
+  await w.submit(form);
+  expect(m.text()).toContain("Add a computer");
+  expect(m.text()).not.toContain("Switch to your new home");
+  expect(m.text()).not.toContain("run pluxy unlink");
+  expect(posts(w, "/link/switch/first")).toHaveLength(0);
+});
+
+test("a relink to the same home in the same second can refuse the switch after confirmation", async () => {
   const { promise, resolve } = Promise.withResolvers<void>();
-  const { w, m } = await tryNewHome({ unlink: promise });
+  const { w, m } = await tryNewHome({ switching: promise });
+  w.answer.linkError = undefined;
   await w.click(button(m.root, "Switch to your new home"));
-  expect(w.calls.filter((c) => c.method === "DELETE").map((c) => c.path)).toEqual(["/link/switch/first"]);
+  await w.click(button(m.root, "Switch to your new home"));
+  expect(posts(w, "/link/switch/first")).toEqual([{ address: JOIN }]);
   w.state.link = { ...w.state.link, switch_revision: "second" };
   await w.settle(async () => resolve());
   await settle();
@@ -4482,13 +4523,13 @@ test("a relink to the same home in the same second can refuse a switch at DELETE
 
 test("confirming before the change event arrives cannot unlink a new or restored connection", async () => {
   for (const link of [
-    { ...linked, switch_revision: "first" },
-    { ...linked, connection: "offline", switch_revision: "second" },
-    { ...linked, connection: "offline", linked_at: LATER, switch_revision: "first" },
+    { ...disconnected, connection: "online" },
+    { ...disconnected, switch_revision: "second" },
+    { ...disconnected, switch_revision: undefined },
+    { ...disconnected, switch_with_code: undefined },
+    { ...disconnected, linked_at: LATER },
     {
-      ...linked,
-      connection: "offline",
-      switch_revision: "first",
+      ...disconnected,
       home: { ...server, core_id: "f".repeat(32), name: "studio" },
     },
   ] satisfies LinkStatus[]) {
@@ -4496,7 +4537,7 @@ test("confirming before the change event arrives cannot unlink a new or restored
     w.state.link = link;
     await w.click(button(m.root, "Switch to your new home"));
     await settle();
-    expect(w.calls.some((c) => c.method === "DELETE")).toBe(false);
+    expect(w.calls.some((c) => c.method === "DELETE" || c.path.startsWith("/link/switch/"))).toBe(false);
     expect(posts(w, "/link")).toHaveLength(1);
     expect(m.text()).not.toContain("Switch to your new home");
     if (link.home?.name === "studio") expect(m.text()).toContain("Cannot reach studio");
@@ -4513,7 +4554,7 @@ test("a late status check cannot act after the panel has changed homes", async (
   await w.emit("link.changed");
   expect(m.text()).toContain("Cannot reach studio");
   await w.settle(async () => resolve(old));
-  expect(w.calls.some((c) => c.method === "DELETE")).toBe(false);
+  expect(w.calls.some((c) => c.method === "DELETE" || c.path.startsWith("/link/switch/"))).toBe(false);
 });
 
 for (const replacement of ["http://192.168.1.99:7589", ""]) {
@@ -4524,7 +4565,7 @@ for (const replacement of ["http://192.168.1.99:7589", ""]) {
     expect(m.text()).not.toContain("Switch to your new home");
     w.answer.linkError = undefined;
     await w.submit(form);
-    expect(w.calls.some((c) => c.method === "DELETE")).toBe(false);
+    expect(w.calls.some((c) => c.method === "DELETE" || c.path.startsWith("/link/switch/"))).toBe(false);
     expect(posts(w, "/link")).toEqual(
       replacement ? [{ address: JOIN }, { address: replacement }] : [{ address: JOIN }],
     );
@@ -4542,7 +4583,7 @@ test("a late new home conflict cannot restore the question after an edit, even i
   expect(m.text()).not.toContain("Switch to your new home");
   await w.submit(form);
   expect(m.text()).toContain("Switch to your new home");
-  expect(w.calls.some((c) => c.method === "DELETE")).toBe(false);
+  expect(w.calls.some((c) => c.method === "DELETE" || c.path.startsWith("/link/switch/"))).toBe(false);
 });
 
 test("a switch question cannot unlink a different home connected elsewhere", async () => {
@@ -4558,34 +4599,126 @@ test("a switch question cannot unlink a different home connected elsewhere", asy
   expect(m.text()).not.toContain("Switch to your new home");
 });
 
-test("switching to a new home waits for a successful unlink before trying the code again", async () => {
-  const { w, m } = await tryNewHome();
+test("a used code leaves the old link intact and a fresh code needs a new confirmation", async () => {
+  const { w, m, input, form } = await tryNewHome();
+  w.answer.linkError = {
+    status: 409,
+    code: "code_ended",
+    message: "this join code linked every computer it was made for",
+  };
+  await w.click(button(m.root, "Switch to your new home"));
+  expect(w.state.link).toEqual(disconnected);
+  expect(m.text()).toContain("This join code is used up.");
+  expect(m.text()).toContain("On your new home, choose Add a computer");
+  expect(m.text()).toContain("still linked");
+  expect(m.text()).not.toContain("Switch to your new home");
+  expect(input.value).toBe("");
+  const fresh = "pxj_fresh";
+  await w.type(input, fresh);
+  w.answer.linkError = { status: 409, code: "conflict", message: "already linked", reason: "already_linked" };
+  await w.submit(form);
+  expect(m.text()).not.toContain("used up");
   w.answer.linkError = undefined;
-  w.answer.unlinkOffline = true;
   await w.click(button(m.root, "Switch to your new home"));
-  expect(w.calls.filter((c) => c.method === "DELETE" && c.path === "/link/switch/first")).toHaveLength(1);
-  expect(posts(w, "/link")).toHaveLength(1);
-  expect(w.state.link.state).toBe("linked");
-  expect(m.text()).toContain("cannot reach pluxy");
-  w.answer.unlinkOffline = false;
-  await w.click(button(m.root, "Switch to your new home"));
-  expect(posts(w, "/link")).toEqual([{ address: JOIN }, { address: JOIN }]);
-  expect(w.state.link.connection).toBe("online");
+  expect(posts(w, "/link/switch/first")).toEqual([{ address: JOIN }, { address: fresh }]);
+  expect(w.calls.some((c) => c.method === "DELETE")).toBe(false);
+  await settle();
+  expect(m.text()).toContain("studio");
 });
 
-test("a device of a lost home switches to the new one with its join code, after a question", async () => {
+test("an unreachable new home keeps the code for a retry and distinguishes the old link", async () => {
+  for (const code of ["home_unreachable", "home_not_running", "home_blocked", "home_off", "home_elsewhere"]) {
+    const { w, m, input } = await tryNewHome();
+    w.answer.linkError = { status: 502, code, message: "connection refused" };
+    await w.click(button(m.root, "Switch to your new home"));
+    expect(input.value).toBe(JOIN);
+    expect(m.text()).toContain("still linked to your old home");
+    expect(m.text()).toContain("try the code again");
+    expect(m.text()).not.toContain("Switch to your new home");
+  }
+});
+
+test("an uncertain switch result checks the link and offers no stale confirmation", async () => {
   const { w, m } = await tryNewHome();
-  expect(m.text()).toContain("unlink from server");
-  expect(m.text()).toContain("stays unlinked");
-  expect(m.text()).toContain("unsent usage reports");
+  w.answer.linkError = { status: 0, code: "offline", message: "cannot reach pluxy" };
+  await w.click(button(m.root, "Switch to your new home"));
+  await settle();
+  expect(m.text()).toContain("Check your current home before trying again");
+  expect(m.text()).not.toContain("Switch to your new home");
+  expect(m.text()).not.toContain("still linked");
+  expect(posts(w, "/link/switch/first")).toHaveLength(1);
+  expect(w.calls.filter((c) => c.path === "/link").at(-1)?.method).toBe("GET");
+});
+
+test("a lost switch reply reads back the current home without retrying the code", async () => {
+  const { w, m } = await tryNewHome();
+  w.answer.linkError = undefined;
+  w.answer.lostSwitchReply = true;
+  await w.click(button(m.root, "Switch to your new home"));
+  const linkCalls = w.calls.filter((c) => c.path === "/link" || c.path.startsWith("/link/switch/"));
+  expect(linkCalls.slice(-3).map((c) => [c.method, c.path])).toEqual([
+    ["GET", "/link"],
+    ["POST", "/link/switch/first"],
+    ["GET", "/link"],
+  ]);
+  await settle();
+  expect(m.text()).toContain("studio");
+  expect(m.text()).not.toContain("still linked");
+});
+
+test("a switch in privacy mode hides the old home and the code and can be cancelled", async () => {
+  const { w, m, form, input } = await tryNewHome({ private: true });
+  expect(form.textContent).not.toContain("server");
+  expect(form.textContent).not.toContain(JOIN);
+  expect(attr(input, "type")).toBe("password");
+  await w.click(button(form, "Cancel"));
+  expect(input.value).toBe("");
+  expect(m.text()).not.toContain("Switch to your new home");
+  expect(w.calls.filter((c) => c.method !== "GET").map((c) => c.path)).toEqual(["/link"]);
+});
+
+test("Hide names covers a pasted code even in an invalid command or a line of instructions", async () => {
+  const { w, input, form } = await tryNewHome({ private: true });
+  for (const text of [`on the device, run: pluxy link ${JOIN}`, `pluxy link switch ${JOIN}`]) {
+    await w.type(input, text);
+    expect(attr(input, "type")).toBe("password");
+    await w.submit(form);
+  }
+  expect(w.calls.filter((c) => c.method !== "GET").map((c) => c.path)).toEqual(["/link"]);
+  await w.type(input, "192.168.1.20");
+  expect(attr(input, "type")).toBe("text");
+});
+
+test("Hide names covers join codes on first link and when moving a home", async () => {
+  for (const moving of [false, true]) {
+    const w = world({ devices: moving ? home(laptop) : standalone(), accounts: [codexAccount] });
+    const m = await w.mountTree(
+      <PrivacyContext.Provider value={privacyMasks(true)}>
+        <DevicesPage />
+      </PrivacyContext.Provider>,
+    );
+    await w.click(button(m.root, moving ? "Move your home" : "Link to your home"));
+    const input = first(moving ? dialog(m.root) : first(m.root, "form"), "input");
+    await w.type(input, `pluxy link ${JOIN}`);
+    expect(attr(input, "type")).toBe("password");
+  }
+});
+
+test("a device reviews borrowed accounts, keys and retained usage before switching", async () => {
+  const { w, m, form } = await tryNewHome();
+  expect(form.textContent).toContain("server");
+  expect(form.textContent).toContain("accounts and tool keys");
+  expect(form.textContent).toContain("2 usage reports will stay on this computer");
+  expect(form.textContent).toContain("Your new home won’t receive them");
+  expect(form.textContent).toContain("Keys made here still work");
   expect(w.calls.some((c) => c.method === "DELETE")).toBe(false);
   w.answer.linkError = undefined;
   await w.click(button(m.root, "Switch to your new home"));
   expect(w.calls.filter((c) => c.method !== "GET").map((c) => [c.method, c.path])).toEqual([
     ["POST", "/link"],
-    ["DELETE", "/link/switch/first"],
-    ["POST", "/link"],
+    ["POST", "/link/switch/first"],
   ]);
+  expect(posts(w, "/link/switch/first")).toEqual([{ address: JOIN }]);
   expect(w.state.link.connection).toBe("online");
 });
 

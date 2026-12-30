@@ -3,6 +3,7 @@ package link
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -31,8 +32,10 @@ import (
 	"github.com/stdotwork/pluxy/sdk/wirecase"
 )
 
+const switchAdvice = "To switch from a disconnected home, run pluxy link switch - and paste the new home's join code"
+
 var (
-	ErrLinked      = errors.New("this pluxy is already linked to a home: pluxy link <address> tells it your home's new address; to link to another home, run pluxy unlink first")
+	ErrLinked      = errors.New("this pluxy is already linked to a home. Use pluxy link <address> if your home moved. " + switchAdvice)
 	ErrWaiting     = errors.New("this pluxy is already waiting for a home to approve it; pluxy unlink cancels that")
 	ErrAsking      = errors.New("this pluxy is asking a home to link right now, and that cannot be cancelled: wait until your home answers or pluxy stops waiting for it; pluxy link status shows the result")
 	ErrNotLinked   = errors.New("this pluxy is not linked to a home")
@@ -67,20 +70,23 @@ func (e *HomeError) Unwrap() error { return e.Cause }
 type homeLink struct {
 	AllowUpdates bool `json:"allow_updates,omitempty"`
 
-	HomeID   string    `json:"home_id"`
-	HomeName string    `json:"home_name"`
-	Name     string    `json:"name"`
-	Address  string    `json:"address"`
-	Token    string    `json:"token"`
-	CoreID   string    `json:"core_id"`
-	Match    string    `json:"match"`
-	LinkedAt time.Time `json:"linked_at"`
+	HomeID    string    `json:"home_id"`
+	LeaseLink string    `json:"lease_link,omitempty"`
+	HomeName  string    `json:"home_name"`
+	Name      string    `json:"name"`
+	Address   string    `json:"address"`
+	Token     string    `json:"token"`
+	CoreID    string    `json:"core_id"`
+	Match     string    `json:"match"`
+	LinkedAt  time.Time `json:"linked_at"`
 
 	Addresses     []knownAddress `json:"addresses,omitempty"`
 	OnHomeNetwork bool           `json:"on_home_network,omitempty"`
 }
 
 type attempt struct {
+	switchRevision string
+
 	asked   management.LinkAttempt
 	name    string
 	home    management.LinkHome
@@ -124,6 +130,7 @@ type Node struct {
 	mu             sync.Mutex
 	link           *homeLink
 	switchRevision string
+	takingOver     bool
 	attempt        *attempt
 	failed         *management.LinkAttempt
 	connection     string
@@ -138,7 +145,7 @@ type Node struct {
 	cancelConn     context.CancelFunc
 	cancelSearch   context.CancelCauseFunc
 	tryFirst       string
-	onHome         func(home string)
+	onHome         func(home, leaseLink string)
 	onLeases       func(home string, accounts []json.RawMessage, keep []string)
 	online         *peer
 	missing        []management.MissingProvider
@@ -190,8 +197,8 @@ func NewNode(path, endedPath string, self Self, validConfig func(json.RawMessage
 		home = n.link.HomeID
 	}
 	if err == nil {
-		n.keys.load(home)
-		n.settings.load(home)
+		n.keys.load(home, l.LeaseLink)
+		n.settings.load(home, l.LeaseLink)
 		n.usage.load(home)
 	}
 	return n
@@ -224,12 +231,27 @@ func (f linkFile) read() (l homeLink, found bool, err error) {
 	return l, err == nil, err
 }
 
-func LinkedHome(path string) string {
+func (f linkFile) switchTo(l *homeLink) error {
+	err := f.SaveJSON(*l)
+	if err == nil {
+		return nil
+	}
+	var saved homeLink
+	b, readErr := f.Peek()
+	if readErr != nil || json.Unmarshal(b, &saved) != nil || saved.HomeID != l.HomeID || saved.Token != l.Token {
+		return fmt.Errorf("the new home accepted this computer but pluxy could not save its link. Try the same code again before it expires: %w", err)
+	}
+	log.Printf("error: link: the new link was written but its folder could not be synced: %v", err)
+	_, _ = f.Load()
+	return nil
+}
+
+func LinkedHome(path string) (home, leaseLink string) {
 	var l homeLink
 	if b, err := newLinkFile(path).Peek(); err == nil {
 		_ = json.Unmarshal(b, &l)
 	}
-	return l.HomeID
+	return l.HomeID, l.LeaseLink
 }
 
 func (n *Node) loadEnded() *management.LinkEnded {
@@ -255,7 +277,7 @@ var endings = []string{management.EndedUnlinkedByHome, management.EndedUnlinked,
 
 func (n *Node) SetIsHome(f func() error) { n.isHome = f }
 
-func (n *Node) OnHomeChange(f func(home string)) {
+func (n *Node) OnHomeChange(f func(home, leaseLink string)) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	n.onHome = f
@@ -373,7 +395,9 @@ func (n *Node) Start() {
 }
 
 func (n *Node) Stop() {
+	n.mu.Lock()
 	n.stop()
+	n.mu.Unlock()
 	n.wg.Wait()
 }
 
@@ -415,7 +439,7 @@ func (n *Node) CanLink() error {
 }
 
 func (n *Node) switchRevisionLocked() string {
-	if n.link == nil || n.cancelConn == nil || n.online != nil || n.connection == management.ConnectionOnline {
+	if n.link == nil || n.cancelConn == nil || n.online != nil || n.connection == management.ConnectionOnline || n.ctx.Err() != nil {
 		return ""
 	}
 	return n.switchRevision
@@ -424,6 +448,10 @@ func (n *Node) switchRevisionLocked() string {
 func (n *Node) Status() management.LinkStatus {
 	n.mu.Lock()
 	defer n.mu.Unlock()
+	return n.statusLocked()
+}
+
+func (n *Node) statusLocked() management.LinkStatus {
 	s := management.LinkStatus{State: management.LinkNone, CoreID: n.self.CoreID, Name: n.self.Name, OS: n.self.OS, Ended: n.ended}
 	switch {
 	case n.link != nil:
@@ -435,6 +463,7 @@ func (n *Node) Status() management.LinkStatus {
 		s.Connection, s.Since, s.LastError = n.connection, &since, n.lastErr
 		s.Addresses = n.addressViews(n.link)
 		s.UsagePending = n.usage.pending()
+		s.Providers = slices.Clone(n.missing)
 		s.SwitchRevision = n.switchRevisionLocked()
 		if n.onUpdate != nil {
 			u := n.updateView()
@@ -453,6 +482,20 @@ func (n *Node) Status() management.LinkStatus {
 }
 
 func (n *Node) Link(ctx context.Context, address, name string) (management.LinkStatus, error) {
+	return n.linkTo(ctx, address, name, "")
+}
+
+func (n *Node) Switch(ctx context.Context, revision, address, name string) (management.LinkStatus, error) {
+	if revision == "" {
+		return management.LinkStatus{}, ErrLinkChanged
+	}
+	if !IsJoinCode(address) {
+		return management.LinkStatus{}, errBadCode
+	}
+	return n.linkTo(ctx, address, name, revision)
+}
+
+func (n *Node) linkTo(ctx context.Context, address, name, revision string) (management.LinkStatus, error) {
 	joining := IsJoinCode(address)
 	addr, err := GivenAddress(address)
 	if err != nil && !joining {
@@ -467,7 +510,7 @@ func (n *Node) Link(ctx context.Context, address, name string) (management.LinkS
 		name = n.self.Name
 	}
 	if joining {
-		return n.join(ctx, address, name)
+		return n.join(ctx, address, name, revision)
 	}
 	n.mu.Lock()
 	switch {
@@ -540,6 +583,11 @@ func (n *Node) failAttempt(ctx context.Context, a *attempt, err error) {
 	if n.attempt != a {
 		return
 	}
+	if a.switchRevision != "" {
+		n.attempt = nil
+		n.changed()
+		return
+	}
 	if ctx.Err() != nil {
 		err = errAskerLeft
 	}
@@ -604,7 +652,7 @@ func (n *Node) await(ctx context.Context, a *attempt) {
 			n.endAttempt(a, management.EndedDeclined, "your home declined the link request")
 			return
 		case answerApproved:
-			if err := n.approved(a, ans, nil); err != nil {
+			if _, err := n.approved(a, ans, nil); err != nil {
 				n.endAttempt(a, management.EndedFailed, err.Error())
 			}
 			return
@@ -628,33 +676,59 @@ func (n *Node) endAttempt(a *attempt, why, msg string) {
 	log.Printf("link: linking to %s ended: %s", home.Name, msg)
 }
 
-func (n *Node) approved(a *attempt, ans answer, others []string) error {
-	if ans.CoreID != a.home.CoreID || !strings.HasPrefix(ans.Token, "pxd_") || !wordy(strings.TrimPrefix(ans.Token, "pxd_"), 64) {
-		return errors.New("your home's approval names another pluxy than the one asked")
+func (a *attempt) accepts(ans answer) bool {
+	token, ok := strings.CutPrefix(ans.Token, "pxd_")
+	if ans.CoreID != a.home.CoreID || !ok || !wordy(token, 64) {
+		return false
+	}
+	if a.switchRevision != "" {
+		b, err := base64.RawURLEncoding.Strict().DecodeString(token)
+		return ans.State == answerApproved && err == nil && len(b) == 32
+	}
+	return true
+}
+
+func (n *Node) approved(a *attempt, ans answer, others []string) (management.LinkStatus, error) {
+	if !a.accepts(ans) {
+		return management.LinkStatus{}, &HomeError{Code: "unexpected", Message: "your home did not send a valid approval for this link"}
 	}
 	l := &homeLink{HomeID: a.home.CoreID, HomeName: cmpOr(clean(ans.Name), a.home.Name), Address: a.home.Address, Token: ans.Token,
-		Name: a.name, CoreID: n.self.CoreID, Match: a.match, LinkedAt: second(n.now())}
+		Name: a.name, CoreID: n.self.CoreID, Match: a.match, LinkedAt: second(n.now()), LeaseLink: randomText(16)}
 	l.knowsItsAddress()
 	l.alsoAt(others)
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	if n.attempt != a {
-		return errors.New("the link request was withdrawn")
+		return management.LinkStatus{}, errors.New("the link request was withdrawn")
 	}
-	if err := n.file.SaveJSON(*l); err != nil {
-		return fmt.Errorf("link: %w", err)
+	if a.switchRevision != "" {
+		if a.switchRevision != n.switchRevisionLocked() {
+			return management.LinkStatus{}, ErrLinkChanged
+		}
+		if err := n.file.switchTo(l); err != nil {
+			return management.LinkStatus{}, err
+		}
+		old := n.link
+		n.clearHomeLocked()
+		n.wg.Go(func() {
+			tell, cancel := context.WithTimeout(n.ctx, unlinkTellWait)
+			defer cancel()
+			_ = n.leave(tell, old)
+		})
+	} else if err := n.file.SaveJSON(*l); err != nil {
+		return management.LinkStatus{}, fmt.Errorf("link: %w", err)
 	}
 	n.attempt = nil
 	n.setEnded(nil)
 	n.link = l
-	n.usage.load(l.HomeID)
 	if n.onHome != nil {
-		n.onHome(l.HomeID)
+		n.onHome(l.HomeID, l.LeaseLink)
 	}
+	n.usage.load(l.HomeID)
 	log.Printf("link: linked to %s (%s)", l.HomeName, l.Address)
 	n.connect()
 	n.changed()
-	return nil
+	return n.statusLocked(), nil
 }
 
 func (n *Node) Withdraw(ctx context.Context, match string) (management.UnlinkReply, error) {
@@ -707,17 +781,18 @@ func (n *Node) unlink(ctx context.Context, revision *string) (management.UnlinkR
 		return management.UnlinkReply{}, ErrLinkChanged
 	}
 	a, l := n.attempt, n.link
+	if a != nil && a.id == "" {
+		n.mu.Unlock()
+		return management.UnlinkReply{}, ErrAsking
+	}
 	if l != nil && n.cancelConn != nil {
 		n.cancelConn()
 		n.cancelConn = nil
 	}
-	asking := a != nil && a.id == ""
 	n.mu.Unlock()
 	tell, cancel := context.WithTimeout(ctx, unlinkTellWait)
 	defer cancel()
 	switch {
-	case asking:
-		return management.UnlinkReply{}, ErrAsking
 	case a != nil:
 		r, ok := n.withdraw(tell, a)
 		if !ok {
@@ -769,11 +844,27 @@ func (n *Node) dropLocked(l *homeLink, ended management.LinkEnded) error {
 	if err := n.file.Remove(); err != nil {
 		return err
 	}
+	n.clearHomeLocked()
+	home := management.LinkHome{CoreID: l.HomeID, Name: l.HomeName, Address: l.Address}
+	ended.At, ended.Home = second(n.now()), &home
+	n.setEnded(&ended)
+	if n.onHome != nil {
+		n.onHome("", "")
+	}
+	n.changed()
+	log.Printf("link: unlinked from %s: %s", l.HomeName, ended.Message)
+	return nil
+}
+
+func (n *Node) clearHomeLocked() {
 	if n.cancelConn != nil {
 		n.cancelConn()
 		n.cancelConn = nil
 	}
 	n.link, n.connection, n.lastErr, n.homeVer, n.trouble = nil, "", "", "", nil
+	n.homeLimits = false
+	n.missing = nil
+	n.statusAccounts = slices.DeleteFunc(n.statusAccounts, func(a management.DeviceAccount) bool { return a.Source == "home" })
 	n.cancelSearch = nil
 	n.tryFirst = ""
 	n.clockAhead = 0
@@ -781,19 +872,11 @@ func (n *Node) dropLocked(l *homeLink, ended management.LinkEnded) error {
 	n.online = nil
 	n.finishComputers()
 	n.computers = computersAnswer{}
+	n.running = nil
 	n.keys.drop()
 	n.settings.drop()
 	n.routing = routingSync{latest: n.routing.latest, settled: n.routing.latest}
 	n.usage.leave()
-	home := management.LinkHome{CoreID: l.HomeID, Name: l.HomeName, Address: l.Address}
-	ended.At, ended.Home = second(n.now()), &home
-	n.setEnded(&ended)
-	if n.onHome != nil {
-		n.onHome("")
-	}
-	n.changed()
-	log.Printf("link: unlinked from %s: %s", l.HomeName, ended.Message)
-	return nil
 }
 
 func (n *Node) setEnded(e *management.LinkEnded) {
@@ -1012,19 +1095,21 @@ func (n *Node) stay(ctx context.Context, l *homeLink, r *route, ws *websocket.Co
 	sctx, scancel := context.WithCancelCause(ctx)
 	defer scancel(nil)
 	n.mu.Lock()
-	var online func()
-	if n.link == l {
-		n.homeVer, n.homeLimits = clean(hello.Version), slices.Contains(hello.Tells, tellsLimits)
-		n.routing.receipt = ""
-		n.online, online = p, n.onOnline
+	if n.link != l {
+		n.mu.Unlock()
+		return ErrLinkChanged
 	}
+	n.homeVer, n.homeLimits = clean(hello.Version), slices.Contains(hello.Tells, tellsLimits)
+	n.routing.receipt = ""
+	n.online = p
+	online := n.onOnline
 	n.mu.Unlock()
 	n.setConnection(l, management.ConnectionOnline, "")
 	log.Printf("link: connected to %s (%s)", l.HomeName, r.address)
-	go n.sendMissing(sctx, p)
+	sending.Go(func() { n.sendMissing(sctx, p) })
 	sending.Go(func() { n.sendStatus(sctx, p) })
 	go n.sendUpdates(sctx, p, l)
-	go n.sendRunning(sctx, p)
+	sending.Go(func() { n.sendRunning(sctx, p) })
 	if online != nil {
 		online()
 	}
@@ -1116,7 +1201,7 @@ func (n *Node) fromHome(p *peer, l *homeLink) handlers {
 			return nil
 		}),
 		msgKeys: on(func(_ context.Context, m keysMessage) error {
-			n.keep(l, func() { n.keys.set(l.HomeID, m.HomeKeys) })
+			n.keep(l, func() { n.keys.set(l.HomeID, l.LeaseLink, m.HomeKeys) })
 			return nil
 		}),
 		msgSettings: func(_ context.Context, raw json.RawMessage) error {

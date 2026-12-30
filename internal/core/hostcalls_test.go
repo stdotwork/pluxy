@@ -318,7 +318,7 @@ func TestHostUsageQueryPagesTheUsageRecord(t *testing.T) {
 func TestUsageRecordCarriesEveryFieldOfTheUsageEvent(t *testing.T) {
 	n, cost := int64(3), 0.5
 	retry := time.Date(2026, 12, 1, 11, 0, 0, 0, time.UTC)
-	e := usage.Event{SpendID: "internal", ServiceTier: "priority", CostReason: "tool", PaidExtra: true, Seq: 1, ID: "t", Timestamp: time.Date(2026, 12, 1, 9, 30, 0, 0, time.UTC), Endpoint: "/v1/messages", Stream: true, Model: "m",
+	e := usage.Event{LinkGeneration: 7, SpendID: "internal", ServiceTier: "priority", CostReason: "tool", PaidExtra: true, Seq: 1, ID: "t", Timestamp: time.Date(2026, 12, 1, 9, 30, 0, 0, time.UTC), Endpoint: "/v1/messages", Stream: true, Model: "m",
 		UpstreamModel: "u", ServedModel: "s", Provider: "p/x", Account: "a", AccountName: "Jane", ChainStep: 2, Why: "first", Attempts: 2,
 		Tried: []llm.Tried{{Account: "a", Result: "ok"}}, LeftOut: []llm.LeftOut{{Account: "b"}}, KeyID: "k", Label: "l", Package: "acme/x", Device: "d", DeviceName: "laptop",
 		ClientIP: "127.0.0.1", Failed: true, Status: 429, ErrorCode: "rate_limit", Error: "slow down", RetryAt: &retry, LatencyMS: 9, TTFTMS: &n, AccountKind: "oauth",
@@ -490,6 +490,9 @@ func TestHostGenerateRoutesLikeAClientAndRecordsThePackage(t *testing.T) {
 	if finished.Package != statePackage || finished.Endpoint != PackageEndpoint || finished.Account != "a" || finished.Provider != echoFakeID ||
 		finished.Model != "m" || finished.Failed || finished.Status != http.StatusOK || finished.Seq == 0 || finished.Attempts != 1 {
 		t.Fatalf("request.finished = %+v", finished)
+	}
+	if local := c.usage.Events(usage.Filter{}, 0, 1).Events; len(local) != 1 || local[0].LinkGeneration != c.LinkGeneration() {
+		t.Error("the generated request did not record its link")
 	}
 	page := mustHost[protocol.UsagePage](t, c, echoFakeID, protocol.HostUsageQuery, nil)
 	if len(page.Events) != 1 || page.Events[0].Package != statePackage || page.Events[0].Seq != finished.Seq {

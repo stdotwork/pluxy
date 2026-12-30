@@ -266,8 +266,11 @@ func appendObjects(objects []map[string]any, v any) []map[string]any {
 }
 
 func showJSONCommand(cmd *command, pos []string) string {
-	if cmd.words == "" {
+	switch cmd.words {
+	case "":
 		return ""
+	case "link switch":
+		return "pluxy link status --json"
 	}
 	line := "pluxy " + cmd.words + " --json"
 	for _, a := range commandLine(cmd, pos).args {

@@ -421,22 +421,29 @@ func (h *Home) serveJoin(w http.ResponseWriter, r *http.Request, gate Gate) {
 	}
 }
 
-func (n *Node) join(ctx context.Context, text, name string) (_ management.LinkStatus, err error) {
+func (n *Node) join(ctx context.Context, text, name, revision string) (_ management.LinkStatus, err error) {
 	code, err := parseJoinCode(text)
 	if err != nil {
 		return management.LinkStatus{}, err
 	}
 	n.mu.Lock()
-	l, a := n.link, &attempt{name: name}
+	l, a := n.link, &attempt{name: name, switchRevision: revision}
+	sameHome := l != nil && l.HomeID == code.home
 	switch {
-	case l != nil && l.HomeID != code.home:
+	case revision != "" && (revision != n.switchRevisionLocked() || n.takingOver):
+		n.mu.Unlock()
+		return management.LinkStatus{}, ErrLinkChanged
+	case revision != "" && (sameHome || code.home == n.self.CoreID):
+		n.mu.Unlock()
+		return management.LinkStatus{}, &HomeError{Code: "conflict", Message: "to switch homes, use a join code made on a different home"}
+	case revision == "" && l != nil && !sameHome:
 		n.mu.Unlock()
 		return management.LinkStatus{}, ErrLinked
-	case l == nil && n.attempt != nil:
+	case !sameHome && n.attempt != nil:
 		err := n.attempt.refusal()
 		n.mu.Unlock()
 		return management.LinkStatus{}, err
-	case l == nil:
+	case !sameHome:
 		n.startAttempt(a, management.LinkAttempt{JoinCode: true})
 	}
 	online := n.connection == management.ConnectionOnline
@@ -446,16 +453,24 @@ func (n *Node) join(ctx context.Context, text, name string) (_ management.LinkSt
 			n.failAttempt(ctx, a, err)
 		}
 	}()
-	if l != nil && online {
+	if sameHome && online {
 		return n.Status(), nil
 	}
 	s := n.search(ctx, code.home, n.waysOf(code))
 	defer s.stop()
 	for r := s.next(); r != nil; r = s.next() {
 		defer r.close()
-		if l != nil {
+		if sameHome {
 			err := n.give(l, r)
 			return n.Status(), err
+		}
+		if revision != "" {
+			n.mu.Lock()
+			current := n.switchRevisionLocked()
+			n.mu.Unlock()
+			if revision != current {
+				return management.LinkStatus{}, ErrLinkChanged
+			}
 		}
 		var ans answer
 		err := callWith(ctx, r.client, http.MethodPost, r.address+joinPath, code.secret, askBody{CoreID: n.self.CoreID, Name: name, OS: n.self.OS, Version: n.self.Version}, &ans)
@@ -468,8 +483,7 @@ func (n *Node) join(ctx context.Context, text, name string) (_ management.LinkSt
 			return management.LinkStatus{}, joinError(he)
 		}
 		a.home = management.LinkHome{CoreID: code.home, Name: clean(ans.Name), Address: r.address}
-		err = n.approved(a, ans, code.addresses)
-		return n.Status(), err
+		return n.approved(a, ans, code.addresses)
 	}
 	return management.LinkStatus{}, n.diagnosed(code.addresses, s.errs, s.noneReached())
 }

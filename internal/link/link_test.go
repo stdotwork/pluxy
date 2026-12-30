@@ -51,8 +51,13 @@ func newPair(t *testing.T) *pair {
 
 func newPairBehind(t *testing.T, front func(http.Handler) http.Handler) *pair {
 	t.Helper()
+	return newPairWithHome(t, homeID, front)
+}
+
+func newPairWithHome(t *testing.T, id string, front func(http.Handler) http.Handler) *pair {
+	t.Helper()
 	p := &pair{homeDir: t.TempDir(), nodeDir: t.TempDir()}
-	p.home = NewHome(filepath.Join(p.homeDir, "devices.json"), Self{CoreID: homeID, Name: "server-x", Version: "1.0.0", OS: "linux"})
+	p.home = NewHome(filepath.Join(p.homeDir, "devices.json"), Self{CoreID: id, Name: "server-x", Version: "1.0.0", OS: "linux"})
 	p.serveHome()
 	p.srv = httptest.NewServer(front(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p.serving.Load().ServeHTTP(w, r)
@@ -1141,7 +1146,7 @@ func TestTheDeviceSaysWhichHomeItIsLinkedTo(t *testing.T) {
 			p := newPair(t)
 			var mu sync.Mutex
 			var homes []string
-			p.node.OnHomeChange(func(home string) {
+			p.node.OnHomeChange(func(home, _ string) {
 				mu.Lock()
 				defer mu.Unlock()
 				homes = append(homes, home)
@@ -1281,5 +1286,43 @@ func TestASwitchCannotContinueIfTheLinkChangesWhileTellingTheHome(t *testing.T) 
 	resume()
 	if err := <-done; !errors.Is(err, ErrLinkChanged) || p.node.Status().SwitchRevision != current || len(list(t, p.home).Devices) != 1 {
 		t.Fatalf("the stale switch returned %v, want a conflict and the new link kept", err)
+	}
+}
+
+type renewDuringLeave struct {
+	Gate
+	rejoin func()
+}
+
+func (g renewDuringLeave) CheckToken(w http.ResponseWriter, r *http.Request, what string, valid func(string) bool) (string, bool) {
+	token, ok := g.Gate.CheckToken(w, r, what, valid)
+	if ok {
+		g.rejoin()
+	}
+	return token, ok
+}
+
+func TestDelayedLeaveKeepsAFreshLinkFromTheSameComputer(t *testing.T) {
+	p := newPair(t)
+	old := approvedToken(t, p)
+	gate := server.NewManagement(func() *server.Config { return &server.Config{} }, nil, nil)
+	leave := func(g Gate, token string) {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodDelete, devicePath+"?reason=unlink", nil)
+		req.Header.Set("Authorization", "Bearer "+token)
+		w := httptest.NewRecorder()
+		p.home.serveLeave(w, req, g)
+		if w.Code != http.StatusNoContent {
+			t.Fatalf("leave returned %d", w.Code)
+		}
+	}
+	var fresh string
+	leave(renewDuringLeave{gate, func() { fresh = approvedToken(t, p) }}, old)
+	if fresh == "" || len(list(t, p.home).Devices) != 1 {
+		t.Fatal("the delayed leave removed the fresh link")
+	}
+	leave(gate, fresh)
+	if len(list(t, p.home).Devices) != 0 {
+		t.Fatal("the current link did not end")
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log"
+	"reflect"
 	"slices"
 	"strings"
 	"time"
@@ -17,14 +18,33 @@ var (
 	ErrDeviceOld  = errors.New("that computer runs a pluxy too old to be asked: update pluxy on it")
 )
 
-func (n *Node) SetMissing(providers []management.MissingProvider) {
+type MissingReporter struct {
+	node *Node
+	home *homeLink
+}
+
+func (n *Node) MissingReporter() MissingReporter {
 	n.mu.Lock()
-	n.missing = boundMissing(providers)
-	n.mu.Unlock()
-	select {
-	case n.missingOut <- struct{}{}:
-	default:
+	defer n.mu.Unlock()
+	return MissingReporter{node: n, home: n.link}
+}
+
+func (r MissingReporter) Report(providers []management.MissingProvider) {
+	n := r.node
+	if n == nil {
+		return
 	}
+	n.keep(r.home, func() {
+		if sameMissing(n.missing, providers) {
+			return
+		}
+		n.missing = slices.Clone(providers)
+		n.changed()
+		select {
+		case n.missingOut <- struct{}{}:
+		default:
+		}
+	})
 }
 
 func (n *Node) OnInstall(f func()) {
@@ -49,7 +69,7 @@ func boundMissing(providers []management.MissingProvider) []management.MissingPr
 
 func sameMissing(a, b []management.MissingProvider) bool {
 	return slices.EqualFunc(a, b, func(a, b management.MissingProvider) bool {
-		return a.ID == b.ID && a.Title == b.Title && a.State == b.State && a.Why == b.Why &&
+		return a.ID == b.ID && a.Title == b.Title && a.State == b.State && a.Why == b.Why && reflect.DeepEqual(a.Gate, b.Gate) &&
 			(a.RetryAt == b.RetryAt || a.RetryAt != nil && b.RetryAt != nil && a.RetryAt.Equal(*b.RetryAt))
 	})
 }
@@ -66,12 +86,14 @@ func (n *Node) sendMissing(ctx context.Context, p *peer) {
 	var sent []management.MissingProvider
 	for first := true; ; first = false {
 		n.mu.Lock()
-		cur := n.missing
+		if n.online != p {
+			n.mu.Unlock()
+			return
+		}
+		providers := n.missing
 		n.mu.Unlock()
+		cur := boundMissing(providers)
 		if first || !sameMissing(cur, sent) {
-			if cur == nil {
-				cur = []management.MissingProvider{}
-			}
 			if err := p.send(ctx, missingMessage{Type: msgMissing, Extensions: missingIDs(cur), Providers: cur}); err != nil {
 				log.Printf("link: telling your home which providers this device lacks: %v", err)
 				return

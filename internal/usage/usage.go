@@ -118,8 +118,9 @@ type Event struct {
 	CostSource    string        `json:"cost_source,omitempty"`
 	Price         *AppliedPrice `json:"price,omitempty"`
 
-	Reported *float64 `json:"-"`
-	PublicID string   `json:"-"`
+	Reported       *float64 `json:"-"`
+	PublicID       string   `json:"-"`
+	LinkGeneration uint64   `json:"-"`
 
 	recorded time.Time
 }

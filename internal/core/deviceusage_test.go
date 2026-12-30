@@ -80,7 +80,7 @@ func TestALentAccountKeepsItsHomesPublicIDOnTheDevice(t *testing.T) {
 	if pending := linkOf(t, c).UsagePending; pending == nil || *pending != 0 {
 		t.Fatal("GET /link did not report an empty usage queue")
 	}
-	c.usage.Add(usage.Event{Timestamp: time.Now().UTC(), Model: "m", Account: "work", PublicID: ids["work"], AccountName: "Work", KeyID: "k1", Label: "laptop tools",
+	c.usage.Add(usage.Event{LinkGeneration: c.node.LinkGeneration(), Timestamp: time.Now().UTC(), Model: "m", Account: "work", PublicID: ids["work"], AccountName: "Work", KeyID: "k1", Label: "laptop tools",
 		ClientIP: "192.168.1.7", Tried: nil})
 	if pending := linkOf(t, c).UsagePending; pending == nil || *pending != 1 {
 		t.Fatal("GET /link did not count the record waiting for the offline home")

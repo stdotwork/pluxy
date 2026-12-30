@@ -187,6 +187,9 @@ func runCLIWithInput(args []string, stdin io.Reader, stdout, stderr io.Writer, g
 				fs.Usage()
 				return exitOK
 			}
+			if (cmd.words == "link" || cmd.words == "link switch") && slices.ContainsFunc(origRest, func(arg string) bool { return strings.Contains(arg, management.JoinCodePrefix) }) {
+				err = usageError{"pass the join code as a separate argument or use - to read it from standard input"}
+			}
 			if *jsonOut || wantsJSON(origRest) {
 				printError(stderr, true, usageError{err.Error()})
 				return exitUsage
@@ -219,7 +222,7 @@ func runCLIWithInput(args []string, stdin io.Reader, stdout, stderr io.Writer, g
 	}
 	if len(pos) != len(cmd.args) && missing == "" && !(cmd.more && len(pos) > len(cmd.args)) && !(cmd.optional && len(pos) == len(cmd.args)-1) {
 		usage := fmt.Sprintf("usage: pluxy %s%s [flags]", cmd.words, argsNamed(cmd, !*jsonOut && drawnTo(stderr).drawn()))
-		if !cmd.more && len(pos) > len(cmd.args) {
+		if !cmd.more && len(pos) > len(cmd.args) && cmd.words != "link switch" && !strings.Contains(pos[len(cmd.args)], management.JoinCodePrefix) {
 			usage = fmt.Sprintf("unexpected argument %q; %s", pos[len(cmd.args)], usage)
 		}
 		if ex := commandExamples[cmd.words]; len(ex) > 0 && !*jsonOut && drawError(stderr, cmd, pos, target{}, withNextStep{usageError{usage}, "such as: " + ex[0].line}) {

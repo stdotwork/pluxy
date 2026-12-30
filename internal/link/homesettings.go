@@ -192,7 +192,7 @@ func (n *Node) receiveSettings(p *peer, l *homeLink, raw json.RawMessage) {
 		if err != nil || m.Format == 0 {
 			n.routing.refusal = management.RoutingRejected
 		}
-	case !n.settings.set(l.HomeID, m.HomeSettings):
+	case !n.settings.set(l.HomeID, l.LeaseLink, m.HomeSettings):
 		n.routing.refusal = management.RoutingRejected
 	default:
 		n.routing.refusal = ""

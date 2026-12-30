@@ -105,7 +105,7 @@ func TestADeviceKeepsItsLinkWhenItsFileIsDamaged(t *testing.T) {
 	path := filepath.Join(p.nodeDir, "home-link.json")
 	p.node.Stop()
 	damage(t, path)
-	if got := LinkedHome(path); got != homeID {
+	if got, _ := LinkedHome(path); got != homeID {
 		t.Errorf("LinkedHome = %q", got)
 	}
 	p.node = p.newNode(t)

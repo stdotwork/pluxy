@@ -33,7 +33,7 @@ func (n *Node) LookAtCode(ctx context.Context, text string) (home management.Lin
 }
 
 func (n *Node) JoinAsOldHome(ctx context.Context, text string) (management.LinkStatus, error) {
-	return n.join(ctx, text, n.self.Name)
+	return n.join(ctx, text, n.self.Name, "")
 }
 
 func (h *Home) MovedTo(name string) ([]string, error) {

@@ -70,7 +70,7 @@ func TestTheHomeShowsWhatADeviceIsServingWhileItIsOnline(t *testing.T) {
 	t.Parallel()
 	p := newPair(t)
 	p.approve(t, p.link(t).Match)
-	p.node.SetRunning([]management.ComputerRequest{{ID: "r1", Model: "m", Label: "Claude\u202e Code"}})
+	p.node.SetRunning(p.node.LinkGeneration(), []management.ComputerRequest{{ID: "r1", Model: "m", Label: "Claude\u202e Code"}})
 	eventually(t, "the home sees the running request", func() bool {
 		r := p.home.Running()[nodeID]
 		return len(r) == 1 && r[0].ID == "r1" && r[0].Label == "Claude Code"

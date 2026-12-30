@@ -78,10 +78,20 @@ func serveResponsesWebSocket(w http.ResponseWriter, r *http.Request, src Source,
 
 func (s *wsSocket) serve(msg wsMessage) bool {
 	s.unqueue(len(msg.data))
-	if msg.epoch < s.epoch.Load() {
+	g, release := s.src.Acquire()
+	defer release()
+	if current := linkGeneration(s.src); current != s.linkGen {
+		s.endSession()
+		s.transcript.Reset()
+		s.pinned, s.lastModel, s.lastMode = "", "", ""
+		clear(s.noSession)
+		s.tooBig = 0
+		s.linkGen = current
+	}
+	if msg.linkGen != s.linkGen || msg.epoch < s.epoch.Load() {
 		return s.sendError(openairesponses.PreviousResponseNotFound()) == nil
 	}
-	return s.handle(msg.data)
+	return s.handle(g, msg.data, msg.linkGen)
 }
 
 func (s *wsSocket) unqueue(n int) {
@@ -138,6 +148,7 @@ type wsSocket struct {
 	codexClient bool
 	id          string
 
+	linkGen    uint64
 	session    Session
 	sessionExt string
 	noSession  map[string]bool
@@ -161,8 +172,9 @@ type wsSocket struct {
 }
 
 type wsMessage struct {
-	data  []byte
-	epoch uint64
+	data    []byte
+	epoch   uint64
+	linkGen uint64
 }
 
 const (
@@ -185,6 +197,7 @@ func (s *wsSocket) read(queue chan<- wsMessage, cancel context.CancelFunc) {
 		if err != nil {
 			return
 		}
+		origin := linkGeneration(s.src)
 		var m struct {
 			Type string `json:"type"`
 		}
@@ -196,7 +209,7 @@ func (s *wsSocket) read(queue chan<- wsMessage, cancel context.CancelFunc) {
 			return
 		}
 		select {
-		case queue <- wsMessage{data: data, epoch: s.epoch.Load()}:
+		case queue <- wsMessage{data: data, epoch: s.epoch.Load(), linkGen: origin}:
 		case <-s.ctx.Done():
 			return
 		}
@@ -350,9 +363,7 @@ func (s *wsSocket) interrupt(data []byte) {
 	}
 }
 
-func (s *wsSocket) handle(data []byte) bool {
-	g, release := s.src.Acquire()
-	defer release()
+func (s *wsSocket) handle(g *Generation, data []byte, origin uint64) bool {
 	if e := refused(g.Config, s.r, false); e != nil {
 		return s.sendError(e) == nil
 	}
@@ -389,16 +400,16 @@ func (s *wsSocket) handle(data []byte) bool {
 
 	if continues && s.lastMode == wsModeSession {
 		if s.session != nil && !s.session.Ended() {
-			return s.runTurn(g, msg, model, wsModeSession)
+			return s.runTurn(g, msg, model, wsModeSession, origin)
 		}
 		if !s.transcript.Started() {
 			return refuse(openairesponses.PreviousResponseNotFound())
 		}
 	}
 	if continues {
-		return s.runTurn(g, msg, model, wsModeHTTP)
+		return s.runTurn(g, msg, model, wsModeHTTP, origin)
 	}
-	return s.runTurn(g, msg, model, "")
+	return s.runTurn(g, msg, model, "", origin)
 }
 
 var wsTranscriptLimit = MaxRequestBody

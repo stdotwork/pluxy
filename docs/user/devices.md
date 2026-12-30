@@ -754,8 +754,37 @@ can use your accounts.
 | It was off while your home moved | That your old home unlinked it, once it is back on | Paste your new home's join code |
 | Your home is gone and another took its place | **Cannot reach** your old home | Paste your new home's join code there, then **Switch to your new home** |
 
-If `pluxy link status` names a new home and you need a fresh code, run `pluxy device add` on
-that home. Run the `pluxy link` command it prints on the computer you want to reconnect.
+### Switch a computer to the replacement home
+
+If your home is temporarily offline, let it reconnect. Switch only when another computer has
+taken its place. If the same computer has a new address, enter that address in **Devices**.
+
+1. On the replacement home, check **Accounts**. In **Devices**, choose **Add a computer**.
+   Choose **Only some accounts** to limit what this computer can use. Make a fresh join code
+   for each computer.
+2. On the computer that still shows **Cannot reach**, paste the new code in **Devices** and
+   choose **Connect**. Check the old home’s name and the number of usage records waiting for
+   it. Choose **Switch to your new home** to confirm, or **Cancel** to keep the existing link.
+3. Check **Accounts** and **Tools**. The computer stops using accounts and tool keys from the
+   old home. Replace any of those keys in your tools. Local accounts, local keys and request
+   history stay on the computer. It won’t send the old home’s pending records to the new home.
+
+Let active requests finish before switching if you want the old home to count them. A reply
+already streaming can finish on this computer. The new home only counts requests started
+after the switch. If your tool can no longer continue a conversation, start a new one.
+An upload that would need to reserve spending on the new home can be refused. Check
+[spend limits](usage.md#what-stop-reserves) before retrying it.
+
+In a terminal, run `pluxy device add --accounts <ids>` on the replacement home. On a computer
+still linked to the old home, run `pluxy link switch -`. Paste the code or the printed
+`pluxy link` command and confirm. Use `--yes` to confirm in a script. If the computer is
+already unlinked, run `pluxy link -` and paste just the code.
+
+If the new home is unreachable or refuses the code, the old link stays in place. If the switch
+was interrupted, check **Devices** or run `pluxy link status` before trying again. The new
+home may already list this computer as offline. If it never connected, try the same code
+again before it expires. If the code has ended, make a fresh one. If pluxy asks for an update,
+update it on the computer you’re switching and keep the existing link until then.
 
 ## When the old home comes back
 

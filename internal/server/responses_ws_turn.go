@@ -46,7 +46,7 @@ type socketTurn struct {
 	completed json.RawMessage
 }
 
-func (s *wsSocket) runTurn(g *Generation, msg map[string]json.RawMessage, model, mode string) bool {
+func (s *wsSocket) runTurn(g *Generation, msg map[string]json.RawMessage, model, mode string, origin uint64) bool {
 	arrived := time.Now()
 	t := &socketTurn{s: s, g: g, ctx: s.ctx, trace: &trace{id: s.id}, model: model, mode: mode, native: msg}
 	t.r = withTrace(s.r, t.trace)
@@ -64,7 +64,7 @@ func (s *wsSocket) runTurn(g *Generation, msg map[string]json.RawMessage, model,
 	if e := t.read(); e != nil {
 		return s.refuseTurn(t.trace, e)
 	}
-	return t.run(arrived)
+	return t.run(arrived, origin)
 }
 
 func (t *socketTurn) read() *llm.Error {
@@ -142,14 +142,14 @@ func (t *socketTurn) requestPhase(req *llm.Request) *llm.Error {
 	return t.g.requestPhase(t.ctx, t.r, contrib.EntryWebSocket, llm.FormatOpenAIResponses, req)
 }
 
-func (t *socketTurn) run(arrived time.Time) bool {
+func (t *socketTurn) run(arrived time.Time, origin uint64) bool {
 	s, g, r := t.s, t.g, t.r
-	ctx, cancel := context.WithCancel(t.ctx)
+	ctx, cancel := context.WithCancel(WithRequestLink(t.ctx, origin))
 	defer cancel()
 	if g.RequestLog != nil && g.RequestLog.All {
 		ctx = t.trace.captureUpstream(ctx, g.RequestLog.Redact)
 	}
-	entry := g.Requests.beginTurn(r, g, t.trace, arrived, t.asSent.Model, cancel)
+	entry := g.Requests.beginTurn(r, g, t.trace, arrived, t.asSent.Model, cancel, origin)
 	defer g.Requests.end(entry)
 	ctx = host.WithProgress(ctx, entry.progress)
 	t.live = &wsTurn{cancel: cancel}

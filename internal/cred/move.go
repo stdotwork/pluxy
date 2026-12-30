@@ -289,7 +289,7 @@ func (m *Manager) HandOver(id, move, as string, lease *protocol.Credential) (str
 			lease = ranOutLease(cur.Credential.Kind)
 		}
 		_, err := m.store.Update(id, cur.Registration, cur.Version, func(r *Record) {
-			r.Home, r.Credential = cur.Moving.Home, *lease
+			r.Home, r.LeaseLink, r.Credential = cur.Moving.Home, m.leaseLink, *lease
 			r.ToHome, r.ToHomeChosen, r.Moving, r.Renewing, r.MovedFrom, r.EarlierMoves = "", false, nil, nil, nil, nil
 			if as != id {
 				r.HomeID = as

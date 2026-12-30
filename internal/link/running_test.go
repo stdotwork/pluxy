@@ -2,6 +2,7 @@ package link
 
 import (
 	"context"
+	"net/http"
 	"testing"
 	"time"
 
@@ -67,5 +68,32 @@ func TestRunningRequestsBelongToTheCurrentConnection(t *testing.T) {
 	p.home.disconnected(nodeID, old)
 	if got := p.home.Running()[nodeID]; len(got) != 1 || got[0].ID != "new" {
 		t.Errorf("after the old connection closed running = %+v, want new", got)
+	}
+}
+
+func TestSwitchDiscardsCachedAndLateRunningReports(t *testing.T) {
+	p, network, _ := linkedThrough(t, atHome)
+	n := p.node
+	network.lose(atHome)
+	eventually(t, "offline", func() bool { return n.Status().Connection == management.ConnectionOffline })
+	old := n.LinkGeneration()
+	n.SetRunning(old, []management.ComputerRequest{{ID: "cached"}})
+	other := newPairWithHome(t, otherID, func(next http.Handler) http.Handler { return next })
+	network.put(movedTo, other.srv.Listener.Addr().String())
+	code := madeCode(t, other, 1, movedTo)
+	if _, err := n.Switch(t.Context(), n.Status().SwitchRevision, code.Join, ""); err != nil {
+		t.Fatal(err)
+	}
+	n.mu.Lock()
+	if len(n.running) != 0 {
+		t.Error("the new link inherited the previous running report")
+	}
+	n.mu.Unlock()
+	n.SetRunning(n.LinkGeneration(), []management.ComputerRequest{{ID: "current"}})
+	n.SetRunning(old, []management.ComputerRequest{{ID: "late"}})
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if len(n.running) != 1 || n.running[0].ID != "current" {
+		t.Errorf("late report changed current requests to %+v", n.running)
 	}
 }

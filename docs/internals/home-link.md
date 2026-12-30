@@ -94,6 +94,30 @@ Until the home has answered, nothing can be withdrawn: the home may already have
 or the code. `pluxy unlink`, another `pluxy link` and `pluxy device add` are refused meanwhile, and
 `GET /link` shows the try as `attempt`. Closing the command or page that started it stops the try.
 
+### Switching from a disconnected home
+
+When `GET /link` returns `switch_with_code: true` and a `switch_revision`, a client can ask the
+user to confirm the switch and send the new home's join code in `POST /link/switch/{revision}`.
+Older clients can still use the DELETE route. A client that deletes first loses the old link if
+another computer uses the last place on the code before this one joins.
+
+The device keeps trying to reach its old home while waiting for the new one. It checks the
+revision before sending the code and again under the lock to save the new link. A reconnect changes
+the revision even if the old home goes offline again. Only after the new link replaces the old one
+on disk does the device clear the old home's settings, keys and leases, set aside its unsent usage
+and try to tell the old home it left.
+
+The two homes cannot commit a switch together. If the new home accepts but its reply is lost, the
+old home reconnects or the device cannot save the link, the new home can list this computer as
+offline. The device keeps its old link. It can retry the same code before it expires because the
+new home has never seen it connect with that code. Removing the entry on the new home would lose
+that chance to retry.
+
+Saving the link can fail while syncing the folder, after the file has already been replaced.
+The device reads back the file in that case. If the new home ID and token are there, it uses
+that link and logs the sync failure. Otherwise it keeps the old link in memory and reports the
+save error.
+
 ### A part of a join code
 
 Where an address is typed (`pluxy link`, `pluxy device add --address`, Devices in the panel), pluxy
@@ -187,11 +211,19 @@ When the home cannot make a lease for a while (the extension cannot start, the p
 reached), it tells devices to keep what they have through `keep`. An account whose provider is
 turned off or removed on the home is taken off its devices.
 
-The device checks each lease (ID, extension, labels, identity, no refresh token) and keeps those
-that pass, marked with the home's core id. It never renews a lent account and never sends its token
-in the last 2 minutes before expiry. A lent account whose ID is one of the device's own is ignored,
-unless the device moved that account to the home. When the link ends, the device removes every lent
-account; a request already running on one finishes.
+The device checks each lease (ID, extension, labels, identity, no refresh token). It never renews
+a lent account and never sends its token in the last 2 minutes before expiry. A lent account whose
+ID is one of the device's own is ignored, unless the device moved that account to the home.
+
+Each new link gets a local `lease_link` ID in `state/home-link.json`. The device saves it with
+the home's core ID on each borrowed account. Both IDs must match at startup. Older links and
+their accounts have no `lease_link` and still match each other. Reconnecting keeps the ID.
+Linking again creates a new one, even if the device returns to the same home.
+
+When a link ends, the device stops offering its borrowed accounts. Requests already running
+can finish. If the device cannot remove an account file, it retries cleanup on lease updates
+and at shutdown. Before retrying it checks that the file still belongs to the same registration
+and link. This keeps a later sign-in under the same account ID intact.
 
 If a device has turned off an account that the home stops lending, it drops the account and keeps
 the pause until its deadline or the end of the link. The device matches the returning account by
@@ -401,6 +433,11 @@ make a spent token win a move against its successor. Independent sign-ins still 
 move rules.
 
 ## Usage records
+
+A device reports a running request and its final usage only to the home it was linked to when
+the request started. Each WebSocket turn counts separately. Reconnecting to the same home
+keeps the link. If the device switches homes or first links while a request is running, that
+request finishes and stays in local history. The new home sees only requests started on its link.
 
 The device numbers each record, appends it to `state/home-usage.jsonl`, and sends them in `usage`
 messages, one batch at a time: the next goes after a `usage.ack`, or after a minute without one. It

@@ -512,6 +512,7 @@ type RoutingSync struct {
 type LinkStatus struct {
 	RoutingSync       *RoutingSync  `json:"routing_sync,omitempty"`
 	SwitchRevision    string        `json:"switch_revision,omitempty"`
+	SwitchWithCode    bool          `json:"switch_with_code,omitempty"`
 	ReconnectRevision string        `json:"reconnect_revision,omitempty"`
 	Update            *DeviceUpdate `json:"update,omitempty"`
 

@@ -797,3 +797,222 @@ func checkPauseRecovery(t *testing.T, restart bool) {
 	c.isOff(t, "after the pause file returned", "work", true)
 	c.isOff(t, "after the pause file returned", "play", false)
 }
+
+func TestLeavingAHomeRetiresItsLeasesEvenWhenDeletionFails(t *testing.T) {
+	for _, next := range []string{"home-b", ""} {
+		t.Run("to-"+next, func(t *testing.T) {
+			b := FileBackend{Dir: filepath.Join(t.TempDir(), "credentials")}
+			m := managerIn(t, stopsBeforeDelete{b})
+			if err := m.SetLeaseHome("home-a"); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := m.Create(ownSignIn("local", "refresh-local")); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := m.PutLeased("home-a", leaseRecord("work")); err != nil {
+				t.Fatal(err)
+			}
+			if err := m.SetLeaseHome(next); err == nil {
+				t.Fatal("the failed delete was not reported")
+			}
+			check := func(m *Manager) {
+				t.Helper()
+				if got := m.Records(); len(got) != 1 || got[0].ID != "local" {
+					t.Error("the device should list only its local account")
+				}
+				if _, _, err := m.Credential(t.Context(), provID, "work"); err == nil {
+					t.Error("the device still serves the old home's account")
+				}
+			}
+			check(m)
+			m.Close()
+			m = managerIn(t, stopsBeforeDelete{b})
+			if err := m.SetLeaseHome(next); err == nil {
+				t.Fatal("the delete still fails at startup")
+			}
+			check(m)
+			m.Close()
+			m = managerIn(t, b)
+			if err := m.SetLeaseHome(next); err != nil {
+				t.Fatal(err)
+			}
+			check(m)
+			if _, err := os.Stat(filepath.Join(b.Dir, "work.json")); !os.IsNotExist(err) {
+				t.Fatalf("after recovery: %v, want the old lease gone", err)
+			}
+		})
+	}
+}
+
+func TestADeviceRetriesRemovingOldLeasesWithoutDeletingReplacements(t *testing.T) {
+	for _, retry := range []string{"lease update", "shutdown", "local", "other home", "replaced file"} {
+		t.Run(retry, func(t *testing.T) {
+			b := FileBackend{Dir: filepath.Join(t.TempDir(), "credentials")}
+			m := managerIn(t, deleteFailsOnce{FileBackend: b, failed: new(bool)})
+			if err := m.SetLeaseHome("home-a"); err != nil {
+				t.Fatal(err)
+			}
+			old, err := m.PutLeased("home-a", leaseRecord("work"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := m.SetLeaseHome("home-b"); err == nil {
+				t.Fatal("the failed delete was not reported")
+			}
+			var replacement Record
+			switch retry {
+			case "lease update":
+				if errs := m.SetLeased("home-b", nil, nil); len(errs) != 0 {
+					t.Fatal(errs)
+				}
+				if _, err := os.Stat(filepath.Join(b.Dir, "work.json")); !os.IsNotExist(err) {
+					t.Fatalf("after receiving leases: %v, want the old lease gone", err)
+				}
+			case "local":
+				replacement, err = m.Create(ownSignIn("Work", "refresh-new"))
+			case "other home":
+				replacement, err = m.PutLeased("home-b", leaseRecord("work"))
+			case "replaced file":
+				replacement = ownSignIn("work", "refresh-new")
+				replacement.Registration = newRegistration()
+				err = b.Save(replacement)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			m.Close()
+			m = managerIn(t, b)
+			if replacement.ID == "" {
+				if len(m.Records()) != 0 {
+					t.Fatal("old lease remained on disk")
+				}
+			} else if r, ok := m.Record(replacement.ID); !ok || r.Registration == old.Registration || r.Registration != replacement.Registration {
+				t.Fatal("the new account did not survive the retry")
+			}
+		})
+	}
+}
+
+func TestADeviceKeepsLeasesAndPausesOnlyForTheSameLink(t *testing.T) {
+	for _, link := range []string{"", "first-link"} {
+		t.Run("from-"+link, func(t *testing.T) {
+			b := FileBackend{Dir: filepath.Join(t.TempDir(), "credentials")}
+			open := func(link string) *Manager {
+				m := managerIn(t, b)
+				if err := m.SetLeaseLink("home", link); err != nil {
+					t.Fatal(err)
+				}
+				return m
+			}
+			m := open(link)
+			work, play := leaseRecord("work"), leaseRecord("play")
+			if errs := m.SetLeased("home", []Record{work, play}, nil); len(errs) != 0 {
+				t.Fatal(errs)
+			}
+			if _, err := m.SetDisabled("play", true); err != nil {
+				t.Fatal(err)
+			}
+			if errs := m.SetLeased("home", []Record{work}, nil); len(errs) != 0 {
+				t.Fatal(errs)
+			}
+			if _, err := m.Create(ownSignIn("moved", "refresh-moved")); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := m.StartMove("moved", "home", "move"); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := m.HandOver("moved", "move", "moved", &work.Credential); err != nil {
+				t.Fatal(err)
+			}
+			m.Close()
+			m = open(link)
+			for _, id := range []string{"work", "moved"} {
+				if r, ok := m.Record(id); !ok || r.Home != "home" || !m.Serves(r) {
+					t.Errorf("%q was lost across a restart", id)
+				}
+			}
+			if r, err := m.PutLeased("home", play); err != nil || !r.Disabled {
+				t.Fatalf("restored account off=%t, err=%v", r.Disabled, err)
+			}
+			if errs := m.SetLeased("home", []Record{work}, []string{"moved"}); len(errs) != 0 {
+				t.Fatal(errs)
+			}
+			m.Close()
+			m = open("new-link")
+			if len(m.Records()) != 0 {
+				t.Error("an old lease returned on the new link")
+			}
+			if r, err := m.PutLeased("home", play); err != nil || r.Disabled {
+				t.Fatalf("account on the new link off=%t, err=%v", r.Disabled, err)
+			}
+		})
+	}
+}
+
+type blockedPauseCleanup struct {
+	FileBackend
+	err error
+}
+
+func (b *blockedPauseCleanup) KeepLeasePauses(scope string) error {
+	if b.err != nil {
+		return b.err
+	}
+	return b.FileBackend.KeepLeasePauses(scope)
+}
+
+func TestADeviceKeepsItsPauseWhileRetryingOldLinkCleanup(t *testing.T) {
+	for _, tc := range []struct {
+		name, link string
+		restart    bool
+	}{
+		{"next lease update", "second", false},
+		{"restart on a legacy link", "", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			b := &blockedPauseCleanup{FileBackend: FileBackend{Dir: filepath.Join(t.TempDir(), "credentials")}}
+			c := clashRig{m: managerIn(t, b), now: time.Now()}
+			if err := c.m.SetLeaseLink("home-1", "first"); err != nil {
+				t.Fatal(err)
+			}
+			work := leaseRecord("work")
+			c.homeLends(t, 0, nil, work)
+			c.turn(t, "work", true)
+			c.homeLends(t, 0, nil)
+
+			b.err = errors.New("cannot remove old pauses")
+			if err := c.m.SetLeaseLink("home-1", tc.link); !errors.Is(err, b.err) {
+				t.Fatalf("switching links: %v, want cleanup error", err)
+			}
+			if r, err := c.m.PutLeased("home-1", work); err != nil || r.Disabled {
+				t.Fatalf("fresh link: off=%v, err=%v", r.Disabled, err)
+			}
+			c.turn(t, "work", true)
+			if err := errors.Join(c.m.SetLeased("home-1", nil, nil)...); !errors.Is(err, b.err) {
+				t.Fatalf("withdrawing account: %v, want cleanup error", err)
+			}
+			c.has(t, "after withdrawal", nil)
+			if tc.restart {
+				c.m.Close()
+				c.m = managerIn(t, b)
+				if err := c.m.SetLeaseLink("home-1", tc.link); !errors.Is(err, b.err) {
+					t.Fatalf("reopening: %v, want cleanup error", err)
+				}
+			} else if saved, err := b.LoadLeasePauses(tc.link); err != nil || len(saved) != 1 {
+				t.Errorf("before cleanup: saved %d pauses, err=%v, want one", len(saved), err)
+			}
+			b.err = nil
+			c.homeLends(t, 0, nil)
+			if _, err := os.Stat(filepath.Join(b.Dir, pauseFile("first"))); !os.IsNotExist(err) {
+				t.Errorf("old file after recovery: %v, want absent", err)
+			}
+			c.m.Close()
+			c.m = managerIn(t, b)
+			if err := c.m.SetLeaseLink("home-1", tc.link); err != nil {
+				t.Fatal(err)
+			}
+			c.homeLends(t, 0, nil, work)
+			c.isOff(t, "after cleanup and restart", "work", true)
+		})
+	}
+}

@@ -434,6 +434,10 @@ func (s *search) pick(cands []target, now time.Time, narrowed bool, then next) (
 
 func (s *search) attempt(t target, why string) next {
 	c, r, a := s.c, s.c.r, t.a
+	if e := c.checkBorrowedLink(a); e != nil {
+		ev := errorEvent(e)
+		return next{end: &ev}
+	}
 	if r.beforeReserve != nil {
 		r.beforeReserve(a.ID)
 	}

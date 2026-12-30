@@ -259,8 +259,27 @@ func (e linkKept) Unwrap() error { return e.err }
 func (x *invocation) olderCoreLinked(err error) error {
 	want := x.opts.moveAccounts
 	var refused *management.APIError
-	if want == "" || want == "none" || !errors.As(err, &refused) || refused.Status != http.StatusConflict {
+	if !errors.As(err, &refused) || refused.Status != http.StatusConflict {
 		return err
+	}
+	if want == "" || want == "none" {
+		if refused.Code != "conflict" || x.json {
+			return err
+		}
+		var current management.LinkStatus
+		if _, readErr := x.client.Call(x.ctx, http.MethodGet, "/link", nil, nil, &current); readErr != nil {
+			return linkKept{err, "could not confirm the current link. Run pluxy link status before trying again"}
+		}
+		switch {
+		case current.State != management.LinkLinked:
+			return err
+		case current.Connection == management.ConnectionOnline:
+			return linkKept{err, "your current home is online. Only a disconnected home can be replaced"}
+		case !current.SwitchWithCode:
+			return linkKept{err, "keep the current link and " + updateCore + ". To replace a disconnected home, run pluxy link switch -"}
+		default:
+			return linkKept{err, "this computer is already linked. To switch to a new home, run pluxy link switch - and paste its join code"}
+		}
 	}
 	seen, failed := x.lookAtAccounts(false)
 	if failed != nil || seen.link.State != management.LinkLinked || seen.link.Home == nil || len(seen.link.Addresses) > 0 {

@@ -180,6 +180,13 @@ type Source interface {
 	Acquire() (g *Generation, release func())
 }
 
+func linkGeneration(src Source) uint64 {
+	if l, ok := src.(interface{ LinkGeneration() uint64 }); ok {
+		return l.LinkGeneration()
+	}
+	return 0
+}
+
 func NewHandler(src Source, bindings *resources.Store) http.Handler {
 	if bindings == nil {
 		bindings = NewBindings()
@@ -197,6 +204,7 @@ func newHandler(src Source, bindings *resources.Store, uploads *openUploads) htt
 	once := newCreateOnce()
 	client := func(f clientFormat, h func(w http.ResponseWriter, r *http.Request, g *Generation)) http.HandlerFunc {
 		return accessLog(func(w http.ResponseWriter, r *http.Request) {
+			origin := linkGeneration(src)
 			g, release := src.Acquire()
 			defer release()
 			if f.uploadChunks {
@@ -206,7 +214,7 @@ func newHandler(src Source, bindings *resources.Store, uploads *openUploads) htt
 				f.writeError(w, e)
 				return
 			}
-			r, t, e := g.Requests.begin(r, g, f)
+			r, t, e := g.Requests.begin(r, g, f, origin)
 			defer g.Requests.end(e)
 			w.Header().Set(TraceHeader, t.id)
 			logged(w, r, g, func(w http.ResponseWriter, r *http.Request) { h(w, r, g) })

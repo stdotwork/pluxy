@@ -4,16 +4,13 @@ import (
 	"github.com/stdotwork/pluxy/management"
 )
 
-func (c *Core) reportAccountStatus(seen map[string]accountSeen) {
-	if c.node == nil {
-		return
-	}
+func deviceAccounts(seen map[string]accountSeen) []management.DeviceAccount {
 	accounts := make([]management.DeviceAccount, 0, len(seen))
 	for id, a := range seen {
 		accounts = append(accounts, management.DeviceAccount{ID: id, HomeAccountID: a.homeID, Name: a.name, Label: a.label, Extension: a.provider,
 			Source: a.source, State: a.state, Reason: a.reason, Disabled: a.disabled})
 	}
-	c.node.SetAccountStatus(accounts)
+	return accounts
 }
 
 func (c *Core) reportPackageStatus(seen map[string]packageSeen) {

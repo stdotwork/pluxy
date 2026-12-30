@@ -214,6 +214,7 @@ type Credentials interface {
 }
 
 type Router struct {
+	LinkChanged  func(context.Context) bool
 	SpendBlocked func(*Account, []string, time.Time) bool
 	ReserveSpend func(context.Context, *Account, []string, llm.Request) (string, func(), string)
 
@@ -566,7 +567,7 @@ func (c *call) Next() llm.Event {
 		c.virtualEnded(ev.Error)
 		if ev.Type == llm.EventFinish {
 			c.r.state.success(c.at.a, c.at.model, c.seq, c.r.now())
-		} else {
+		} else if c.checkBorrowedLink(c.at.a) == nil {
 			c.upstreamOutcome(c.at.a, c.seq, ev.Error)
 			if !c.at.a.Lent || !credentialRefused(ev.Error) {
 				c.r.failure(c.at.a, c.at.model, c.seq, ev.Error, c.r.cfg.TransientErrorCooldown())
@@ -1039,6 +1040,14 @@ type outcome struct {
 	ev llm.Event
 }
 
+func (c *call) checkBorrowedLink(a *Account) *llm.Error {
+	if !a.Lent || c.r.LinkChanged == nil || !c.r.LinkChanged(c.ctx) {
+		return nil
+	}
+	return &llm.Error{Code: llm.CodeUnavailable, Status: http.StatusServiceUnavailable, Scope: llm.ScopeRequest,
+		Message: "The link to your home changed during this request. Try again."}
+}
+
 func (c *call) try(t target, seq uint64, spendID string, cancelSpend func(), why string, lastChance bool) outcome {
 	r, a := c.r, t.a
 	if c.req.Attempting != nil {
@@ -1083,6 +1092,9 @@ func (c *call) try(t target, seq uint64, spendID string, cancelSpend func(), why
 		}
 		call.Headers = at.Headers
 	}
+	if e := c.checkBorrowedLink(a); e != nil {
+		return outcome{noSignIn, errorEvent(e)}
+	}
 	began := r.now()
 	s := attempt(c.ctx, a.Extension, call, req)
 	ev := s.Next()
@@ -1091,6 +1103,12 @@ func (c *call) try(t target, seq uint64, spendID string, cancelSpend func(), why
 		result := failed
 		if ev.Error.ProviderCode == llm.ProviderConnectionLost && c.unpaid(t) {
 			result, ev.Error = lostUnpaid, unpaidLoss(ev.Error)
+		}
+		if e := c.checkBorrowedLink(a); e != nil {
+			if credentialRefused(ev.Error) {
+				ev = errorEvent(e)
+			}
+			return outcome{result, ev}
 		}
 		transient := r.cfg.TransientErrorCooldown()
 		if neverConnected(ev.Error) && r.now().Sub(began) <= quickDialFailure {

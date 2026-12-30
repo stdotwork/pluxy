@@ -32,8 +32,12 @@ func boundRunning(in []management.ComputerRequest) []management.ComputerRequest 
 	return out
 }
 
-func (n *Node) SetRunning(requests []management.ComputerRequest) {
+func (n *Node) SetRunning(generation uint64, requests []management.ComputerRequest) {
 	n.mu.Lock()
+	if n.link == nil || generation != n.LinkGeneration() {
+		n.mu.Unlock()
+		return
+	}
 	n.running = boundRunning(requests)
 	n.mu.Unlock()
 	select {
@@ -46,6 +50,10 @@ func (n *Node) sendRunning(ctx context.Context, p *peer) {
 	var sent []management.ComputerRequest
 	for {
 		n.mu.Lock()
+		if n.online != p {
+			n.mu.Unlock()
+			return
+		}
 		cur := n.running
 		n.mu.Unlock()
 		if !slices.Equal(cur, sent) {

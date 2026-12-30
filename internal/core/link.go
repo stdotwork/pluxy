@@ -62,8 +62,8 @@ func (c *Core) startLink() {
 		c.creds.SetSharing(linked)
 		c.lender.poke()
 	})
-	c.node.OnHomeChange(func(home string) {
-		c.setLeaseHome(home)
+	c.node.OnHomeChange(func(home, leaseLink string) {
+		c.setLeaseHome(home, leaseLink)
 		if home != "" {
 			c.linkEndsFirstRun()
 		}
@@ -154,8 +154,8 @@ func (c *Core) linkEndsFirstRun() {
 	}
 }
 
-func (c *Core) setLeaseHome(home string) {
-	if err := c.creds.SetLeaseHome(home); err != nil {
+func (c *Core) setLeaseHome(home, leaseLink string) {
+	if err := c.creds.SetLeaseLink(home, leaseLink); err != nil {
 		log.Printf("error: link: removing the accounts lent by a home this pluxy is no longer linked to: %v", err)
 	}
 }
@@ -332,6 +332,17 @@ func (c *Core) handleLink(m *server.Management) {
 		}
 		respond.JSON(w, http.StatusOK, s)
 	})
+	m.Handle("POST /link/switch/{revision}", func(w http.ResponseWriter, r *http.Request) {
+		var req management.LinkToHomeRequest
+		if !respond.ReadJSON(w, r, &req) {
+			return
+		}
+		s, err := c.node.Switch(r.Context(), r.PathValue("revision"), req.Address, req.Name)
+		if writeLinkError(w, err, "home") {
+			return
+		}
+		respond.JSON(w, http.StatusOK, c.linkStatus(s))
+	})
 	m.Handle("DELETE /link/switch/{revision}", func(w http.ResponseWriter, r *http.Request) {
 		s, err := c.node.UnlinkForSwitch(r.Context(), r.PathValue("revision"))
 		if writeLinkError(w, err, "home") {
@@ -352,7 +363,7 @@ func (c *Core) linkStatus(s management.LinkStatus) management.LinkStatus {
 	c.homeBound.addAccounts(&s)
 	if s.State == management.LinkLinked {
 		s.ReconnectRevision = s.SwitchRevision
-		s.Providers = c.lentProviders.lacking()
+		s.SwitchWithCode = s.SwitchRevision != ""
 	}
 	return s
 }

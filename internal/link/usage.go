@@ -92,6 +92,7 @@ type outbox struct {
 	now     func() time.Time
 	wake    chan struct{}
 
+	generation atomic.Uint64
 	count      atomic.Int64
 	mu         sync.Mutex
 	home       string
@@ -138,6 +139,7 @@ func (o *outbox) load(home string) {
 	o.mu.Lock()
 	defer o.unlock()
 	o.unread, o.pendingAck = false, 0
+	o.generation.Add(1)
 	o.home, o.acked, o.sent, o.last, o.queue, o.lines, o.inFlight, o.torn = home, 0, 0, 0, nil, 0, 0, false
 	o.posDirty, o.posUnread, o.uncertain = false, false, false
 	if home != "" {
@@ -541,6 +543,7 @@ func (o *outbox) rewrite() bool {
 func (o *outbox) leave() {
 	o.mu.Lock()
 	defer o.unlock()
+	o.generation.Add(1)
 	if o.unread || o.posUnread {
 		o.restore()
 	}
@@ -631,6 +634,8 @@ func appendLine(path string, line []byte) error {
 	}
 	return werr
 }
+
+func (n *Node) LinkGeneration() uint64 { return n.usage.generation.Load() }
 
 func (n *Node) SendUsage(record func() json.RawMessage) {
 	n.usage.add(record)

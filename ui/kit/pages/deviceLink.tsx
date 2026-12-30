@@ -89,10 +89,11 @@ const t = strings("deviceLink", {
   codeUnreachable:
     "Your home did not answer at any address in this join code. Check that it runs and that this computer can reach it.",
   details: "Details",
-  codeUsed: "This join code is used up. On your home, choose Add a computer for a new one.",
-  codeExpired: "This join code ran out. On your home, choose Add a computer for a new one.",
-  codeRevoked: "This join code was revoked. On your home, choose Add a computer for a new one.",
-  codeEnded: "This join code no longer works. On your home, choose Add a computer for a new one.",
+  codeUsed: "This join code is used up.",
+  codeExpired: "This join code ran out.",
+  codeRevoked: "This join code was revoked.",
+  codeEnded: "This join code no longer works.",
+  codeRetry: "{reason} On your home, choose Add a computer for a new one.",
   joining:
     "Linking… This cannot be cancelled until your home answers or pluxy stops waiting for it. Once linked, you can unlink it.",
   asking:
@@ -128,8 +129,23 @@ const t = strings("deviceLink", {
   version: "pluxy",
   linked: "Linked",
   moved: "New home or new address? Paste its join code or address",
-  switchHome:
-    "That code is for another home. This computer will unlink from {home} and stop using its accounts before trying the code. If the code fails, this computer stays unlinked. Joining another home discards unsent usage reports for {home}.",
+  switchHome: "This computer stays linked to {home} until the new home accepts the code.",
+  switchAccess:
+    "If you switch, this computer stops using accounts and tool keys from your old home. Keys made here still work.",
+  switchPending: {
+    one: "1 usage report will stay on this computer. Your new home won’t receive it.",
+    other: "{count} usage reports will stay on this computer. Your new home won’t receive them.",
+  },
+  switchUsage: "Any usage reports waiting for your old home will stay on this computer.",
+  switchCode:
+    "An address only works for your current home. To switch, choose Add a computer on your new home and paste its join code here.",
+  switchUpdate:
+    "This version can’t check a new code before unlinking. Update pluxy on this computer, then paste the new home’s join code here.",
+  switchEnded:
+    "{reason} You’re still linked to your old home. On your new home, choose Add a computer for a fresh code.",
+  switchUnreachable:
+    "You’re still linked to your old home. Check that pluxy is running on your new home and this computer can reach it, then try the code again.",
+  switchUnknown: "Couldn’t confirm the switch. Check your current home before trying again.",
   switchNow: "Switch to your new home",
   useAddress: "Connect",
   needsNewAddress: "Paste the join code or the address first.",
@@ -218,17 +234,30 @@ export const rawError = (r: Reply<unknown>): string => problem(r) ?? `HTTP ${r.s
 
 const fromTheHome = (message: string) => /^(your|the) home says: /.test(message);
 
-function explained(error: { code?: string; message: string }, joins: boolean): LinkFailure {
+function explained(
+  error: { code?: string; message: string },
+  method: "address" | "code" | "switch",
+): LinkFailure {
   const { code, message } = error;
+  if (
+    method === "switch" &&
+    code &&
+    ["home_unreachable", "home_not_running", "home_blocked", "home_off", "home_elsewhere"].includes(code)
+  )
+    return { text: t("switchUnreachable"), details: message };
   switch (code) {
     case "code_ended":
-      return { text: t(CODE_ENDED[codeEnd(message)]) };
+      return {
+        text: t(method === "switch" ? "switchEnded" : "codeRetry", {
+          reason: t(CODE_ENDED[codeEnd(message)]),
+        }),
+      };
     case "link_closed":
       return { text: t("closed") };
     case "asker_left":
       return { text: t("askerLeft") };
     case "home_unreachable":
-      return { text: t(joins ? "codeUnreachable" : "unreachable"), details: message };
+      return { text: t(method === "address" ? "unreachable" : "codeUnreachable"), details: message };
     case "home_not_running":
       return { text: t("homeNotRunning"), details: message };
     case "home_blocked":
@@ -253,7 +282,7 @@ function explained(error: { code?: string; message: string }, joins: boolean): L
 const linkFailure =
   (joins: boolean) =>
   (r: Reply<unknown>): LinkFailure =>
-    r.error ? explained(r.error, joins) : { text: rawError(r) };
+    r.error ? explained(r.error, joins ? "code" : "address") : { text: rawError(r) };
 
 function FailureDetails(props: { children: string; home?: string }) {
   const p = usePrivacy();
@@ -335,7 +364,7 @@ function AttemptNotice(props: { attempt: LinkAttempt }) {
   const { started_at, ended_at, join_code = false, code, error } = props.attempt;
   const address = p.text(props.attempt.address);
   if (ended_at) {
-    const { text, details } = explained({ code, message: error ?? "" }, join_code);
+    const { text, details } = explained({ code, message: error ?? "" }, join_code ? "code" : "address");
     const message = p.text(text);
     const says = address ? t("tryFailedAt", { address, message }) : t("tryFailed", { message });
     return (
@@ -479,6 +508,9 @@ function NearbyHomeList(props: {
 }
 
 type AddressIssue = { kind: "invalid" } | { kind: "panel"; url: URL };
+
+const linkInputType = (value: string, hidden: boolean) =>
+  hidden && /pxj_/i.test(value) ? ({ type: "password" } as const) : ({ type: "text" } as const);
 
 function addressIssue({ address, joins }: LinkInput): AddressIssue | undefined {
   if (!address || (joins && /^[\w\s-]+$/.test(address))) return;
@@ -626,7 +658,7 @@ export function LinkToHome(
           <span class="label">{t("codeOrAddress")}</span>
           <input
             ref={field}
-            type="text"
+            {...linkInputType(address, p.on)}
             spellcheck={false}
             autocomplete="off"
             autocapitalize="none"
@@ -744,7 +776,8 @@ export function Waiting(props: { link: LinkStatus; reload: () => void }) {
   );
 }
 
-const linkKey = (l: LinkStatus) => `${l.home?.core_id}:${l.linked_at}:${l.switch_revision}`;
+const linkKey = (l: LinkStatus) =>
+  `${l.home?.core_id}:${l.linked_at}:${l.switch_revision}:${l.switch_with_code}`;
 
 function ReconnectHome(props: { revision: string; connecting: boolean; reload: () => void }) {
   const { api } = useKit();
@@ -917,8 +950,10 @@ export function HomePanel(props: {
 }
 
 function HomeMoved(props: { link: LinkStatus; reload: () => void }) {
-  const home = usePrivacy().id(homeName(props.link.home));
-  const revisionToLeave = props.link.switch_revision;
+  const p = usePrivacy();
+  const home = p.id(homeName(props.link.home));
+  const revisionToLeave = props.link.switch_with_code === true && props.link.switch_revision;
+  const pending = props.link.usage_pending;
   const { api } = useKit();
   const [address, setAddress] = useState("");
   const [missing, setMissing] = useState(false);
@@ -928,7 +963,16 @@ function HomeMoved(props: { link: LinkStatus; reload: () => void }) {
   const field = useRef<HTMLInputElement>(null);
   const input = readLinkInput(address);
   const issue = addressIssue(input);
-  const act = useLinkRun(props.reload, linkFailure(input.joins));
+  const act = useLinkRun(props.reload, (r) => {
+    if (r.status === 409 && r.error?.code === "conflict") {
+      if (!revisionToLeave) return { text: t("switchUpdate") };
+      if (!input.joins) return { text: t("switchCode") };
+      if (conflictingCode) return { text: t("changed") };
+    }
+    if (!conflictingCode) return linkFailure(input.joins)(r);
+    if (!r.status || !r.error) return { text: t("switchUnknown") };
+    return explained(r.error, "switch");
+  });
   const edit = (value: string) => {
     revision.current++;
     setConflictingCode(undefined);
@@ -938,10 +982,9 @@ function HomeMoved(props: { link: LinkStatus; reload: () => void }) {
   };
   const submit = async (e: Event) => {
     e.preventDefault();
-    if (act.busy || issue) return;
+    if (act.busy || issue || conflictingCode) return;
     setMissing(!input.address);
-    setConflictingCode(undefined);
-    if (!input.address) return;
+    if (!input.address) return act.clear();
     const submitted = revision.current;
     const r = await act.run(() => api.linkToHome(input.address));
     const d = r?.details;
@@ -964,21 +1007,26 @@ function HomeMoved(props: { link: LinkStatus; reload: () => void }) {
     const submitted = revision.current;
     return act.run(async () => {
       const r = await api.linkStatus();
-      if (r.status !== 200) return r;
       if (
         !form.current ||
         submitted !== revision.current ||
+        r.status !== 200 ||
         r.body?.state !== "linked" ||
-        r.body.connection === "online" ||
+        (r.body.connection !== "offline" && r.body.connection !== "connecting") ||
+        !r.body.switch_revision ||
+        r.body.switch_with_code !== true ||
         linkKey(r.body) !== linkKey(props.link)
       ) {
         setConflictingCode(undefined);
         return r;
       }
-      const left = await api.unlinkForSwitch(revisionToLeave);
-      if (left.status < 200 || left.status >= 300) return left;
+      const result = await api.switchHome(revisionToLeave, conflictingCode);
+      if (result.error?.code === "code_ended") {
+        setAddress("");
+        field.current?.focus();
+      }
       setConflictingCode(undefined);
-      return api.linkToHome(conflictingCode);
+      return result;
     });
   };
   return (
@@ -986,7 +1034,9 @@ function HomeMoved(props: { link: LinkStatus; reload: () => void }) {
       <label class="field" data-part="field">
         <span class="label">{t("moved")}</span>
         <input
-          type="text"
+          {...linkInputType(address, p.on)}
+          readOnly={act.busy}
+          autocapitalize="none"
           spellcheck={false}
           autocomplete="off"
           value={address}
@@ -996,16 +1046,33 @@ function HomeMoved(props: { link: LinkStatus; reload: () => void }) {
           onInput={(e) => edit(e.currentTarget.value)}
         />
       </label>
-      <Button type="submit" busy={act.busy} disabled={!!issue}>
+      <Button type="submit" busy={act.busy && !conflictingCode} disabled={!!issue || !!conflictingCode}>
         {t("useAddress")}
       </Button>
       {issue && <AddressHelp issue={issue} field={field} edit={edit} />}
       {missing && <Notice tone="danger">{t("needsNewAddress")}</Notice>}
       {conflictingCode && (
-        <div class="notice" data-tone="warn" role="alert">
-          <p>{t("switchHome", { home })}</p>
+        <div class="notice devices-actions" data-tone="warn" role="alert">
+          <span>{t("switchHome", { home })}</span>
+          <span>{t("switchAccess")}</span>
+          {pending !== 0 && (
+            <span>
+              {pending && pending > 0 && Number.isSafeInteger(pending)
+                ? t("switchPending", { count: pending })
+                : t("switchUsage")}
+            </span>
+          )}
           <Button variant="primary" busy={act.busy} onClick={switchHome}>
             {t("switchNow")}
+          </Button>
+          <Button
+            disabled={act.busy}
+            onClick={() => {
+              edit("");
+              field.current?.focus();
+            }}
+          >
+            {t("cancel")}
           </Button>
         </div>
       )}

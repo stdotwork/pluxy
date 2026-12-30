@@ -378,6 +378,89 @@ func TestHTTPContinuationRejectsAnotherResponseID(t *testing.T) {
 	}
 }
 
+func TestWebSocketTurnsAfterChangingHomes(t *testing.T) {
+	for _, tc := range []string{"fresh", "continuation", "HTTP fallback"} {
+		t.Run(tc, func(t *testing.T) {
+			old := &testSession{reply: func(context.Context) Stream { return answered() }}
+			current := &testSession{reply: func(context.Context) Stream { return answered() }}
+			if tc == "HTTP fallback" {
+				old.reply = func(context.Context) Stream { return refusedUpgrade() }
+			}
+			var opened atomic.Int64
+			f := newFallbackCore(t, nil, func(g *Generation) {
+				g.OpenSession = func(context.Context, string, protocol.Account, protocol.SessionInfo) (Session, *llm.Error) {
+					if opened.Add(1) == 1 {
+						return old, nil
+					}
+					return current, nil
+				}
+			})
+			f.link.Store(1)
+			if text, err := f.send(t, `{"type":"response.create","model":"m1","input":[{"role":"user","content":"one"}]}`); err != nil || !strings.Contains(text, `"response.completed"`) {
+				t.Fatalf("first turn got %s (%v)", text, err)
+			}
+			calls := f.attempts.Load()
+			if tc == "HTTP fallback" && calls != 1 {
+				t.Fatalf("first turn made %d HTTP attempts, want 1", calls)
+			}
+			f.link.Add(1)
+			if tc != "fresh" {
+				text, err := f.send(t, `{"type":"response.create","previous_response_id":"r1","input":[{"role":"user","content":"two"}]}`)
+				if err != nil || !strings.Contains(text, openairesponses.CodePreviousResponseNotFound) {
+					t.Errorf("old conversation got %s (%v), want a request for fresh input", text, err)
+				}
+			}
+			f.wantAnswered(t, 2)
+			f.wantAnswered(t, 3)
+			if !old.closed.Load() || old.turns.Load() != 1 || opened.Load() != 2 || current.turns.Load() != 2 || f.attempts.Load() != calls {
+				t.Errorf("old session closed %v, old turns %d, new turns %d, opens %d, extra HTTP attempts %d", old.closed.Load(), old.turns.Load(), current.turns.Load(), opened.Load(), f.attempts.Load()-calls)
+			}
+		})
+	}
+}
+
+func TestChangingHomesFinishesAnActiveWebSocketTurnButRejectsItsQueuedContinuation(t *testing.T) {
+	h := newHold()
+	release := sync.OnceFunc(func() { close(h.release) })
+	defer release()
+	f := newFallbackCore(t, func(turn int64) Stream {
+		if turn == 1 {
+			return &held{ctx: t.Context(), h: h, pre: replyStart, post: replyEnd}
+		}
+		return answered()
+	})
+	f.link.Store(1)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	write := func(message string) {
+		t.Helper()
+		if err := f.conn.Write(ctx, websocket.MessageText, []byte(message)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(`{"type":"response.create","model":"m1","input":[]}`)
+	waitEntered(t, h, 1)
+	write(`{"type":"response.create","previous_response_id":"r1","input":[]}`)
+	if got, err := f.send(t, `{"type":"response.interrupt"}`); err != nil || !strings.Contains(got, "requires response_id") {
+		t.Fatalf("the socket did not read past the queued turn: %s (%v)", got, err)
+	}
+	f.link.Add(1)
+	release()
+	for {
+		_, data, err := f.conn.Read(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(data), `"response.completed"`) {
+			break
+		}
+	}
+	_, data, err := f.conn.Read(ctx)
+	if err != nil || !strings.Contains(string(data), openairesponses.CodePreviousResponseNotFound) || f.sess.turns.Load() != 1 || !f.sess.closed.Load() {
+		t.Fatalf("queued turn got %s (%v), old session closed %v after %d turns", data, err, f.sess.closed.Load(), f.sess.turns.Load())
+	}
+}
+
 func TestEndedSessionReplaysOnlyMatchingHistory(t *testing.T) {
 	f := newFallbackCore(t, func(turn int64) Stream {
 		if turn == 1 {
