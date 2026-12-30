@@ -646,6 +646,61 @@
     font-size: var(--px-font-size-small);
     white-space: nowrap;
   }
+
+  .b-raw {
+    overflow: hidden;
+    border: var(--px-shape-border) solid color-mix(in srgb, var(--px-color-border) 70%, transparent);
+    border-radius: var(--px-shape-radius-card);
+  }
+
+  .b-raw-text {
+    margin: 0;
+    max-height: 320px;
+    padding: calc(var(--b-s) * 3) calc(var(--b-s) * 4);
+    overflow: auto;
+    font-size: var(--px-font-size-small);
+    line-height: 1.55;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+  }
+
+  pre.b-raw-text {
+    font-family: var(--px-font-mono);
+    font-size: var(--px-font-size-small);
+  }
+
+  .b-raw[data-kind="code"] {
+    background: var(--px-color-code-bg);
+    color: var(--px-color-code-text);
+  }
+
+  .b-raw[data-kind="log"] {
+    background: var(--px-color-terminal-background);
+    color: var(--px-color-terminal-foreground);
+    scrollbar-color: var(--px-color-terminal-scrollbar) transparent;
+  }
+
+  .b-raw[data-kind="log"] .b-raw-text:hover {
+    scrollbar-color: var(--px-color-terminal-scrollbar-hover) transparent;
+  }
+
+  .b-raw[data-kind="log"] ::selection {
+    background: var(--px-color-terminal-selection);
+    color: var(--px-color-terminal-foreground);
+  }
+
+  .b-raw[data-kind="log"] .b-raw-text {
+    caret-color: var(--px-color-terminal-cursor);
+  }
+
+  .b-raw[data-kind="message"] {
+    background: var(--px-color-message-surface);
+    color: var(--px-color-message-foreground);
+  }
+
+  .b-raw[data-kind="message"] .b-raw-text {
+    font-size: var(--px-font-size);
+  }
 }
 
 @layer kit {
