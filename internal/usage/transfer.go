@@ -259,6 +259,7 @@ func (s *Store) writeImport(w *dayWriter, job importJob) {
 
 func recordKey(e Event) [sha256.Size]byte {
 	e.Seq, e.AccountName = 0, ""
+	e.ChainModel, e.ReplyNote = "", ""
 	b, _ := json.Marshal(e)
 	return sha256.Sum256(b)
 }

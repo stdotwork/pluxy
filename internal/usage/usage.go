@@ -87,7 +87,6 @@ const (
 )
 
 type Event struct {
-	ReplyNote     string `json:"reply_note,omitempty"`
 	SpendID       string `json:"-"`
 	bill          billable
 	ServiceTier   string        `json:"service_tier,omitempty"`
@@ -106,6 +105,7 @@ type Event struct {
 	AccountName   string        `json:"account_name,omitempty"`
 	ChainStep     int           `json:"chain_step,omitempty"`
 	ChainModel    string        `json:"chain_model,omitempty"`
+	ReplyNote     string        `json:"reply_note,omitempty"`
 	Why           string        `json:"why,omitempty"`
 	Attempts      int           `json:"attempts,omitempty"`
 	Tried         []llm.Tried   `json:"tried,omitempty"`

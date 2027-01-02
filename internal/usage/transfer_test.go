@@ -188,6 +188,19 @@ func TestImportingTheSameLinesAgainImportsNothingAndCountsDuplicates(t *testing.
 	}
 }
 
+func TestReimportAfterUpgradeIgnoresNewRequestAnnotations(t *testing.T) {
+	e := transferEvent(transferDay(-1, 9), "daily", "api", i64(5), 10, 10)
+	e.ChainStep = 2
+	dst := openTransferStore(t, t.TempDir(), nil)
+	if res, err := dst.Import([]Event{e}); err != nil || res.Imported != 1 {
+		t.Fatalf("initial import: %+v, %v", res, err)
+	}
+	e.ChainModel, e.ReplyNote = "reserve", ReplyEmpty
+	if res, err := dst.Import([]Event{e}); err != nil || res != (ImportResult{Duplicates: 1}) {
+		t.Fatalf("reimport: %+v, %v", res, err)
+	}
+}
+
 func TestImportSkipsARecordRepeatedInTheSameImportAndIgnoresAccountNameAndSeq(t *testing.T) {
 	e := transferEvent(transferDay(-1, 9), "m1", "api", i64(5), 10, 10)
 	same := e
