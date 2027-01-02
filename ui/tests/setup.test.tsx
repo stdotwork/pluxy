@@ -1358,6 +1358,54 @@ test("when the same key and model identify two tools, a message proves neither",
   expect(states(m.root)).toEqual(["waiting", "waiting"]);
 });
 
+for (const replacement of [
+  { ...KEYED, key_id: "key-2" },
+  { ...KEYED, model: "model-b" },
+]) {
+  test(`a rescan discards the proof and request link after changing to ${replacement.key_id}/${replacement.model}`, async () => {
+    const { w, m } = await mount({ ...READY, clients: [KEYED] });
+    await checkTools(m.root);
+    expect(states(m.root)).toEqual(["passed"]);
+    expect(text(m.root)).toContain("See the request");
+    w.state.setup.found.clients = [replacement];
+    fakeWindow().dispatch("focus");
+    await flush();
+    expect(states(m.root)).toEqual(["waiting"]);
+    expect(text(m.root)).not.toContain("See the request");
+    expect(heading(m.root).textContent).toBe("Try it now or finish setup");
+    expect(w.sent("POST", "/setup/clients/claude-code/test")).toHaveLength(1);
+    await w.emit(
+      "request.finished",
+      finished({ id: "new-request", key_id: replacement.key_id, model: replacement.model }),
+    );
+    expect(attribute(linkIn(must(proofs(m.root)[0]), "See the request"), "href")).toContain("new-request");
+  });
+}
+
+test("a rescan does not give a pending test's answer to a replacement configuration", async () => {
+  const first = Promise.withResolvers<{ status: number; body: object }>();
+  const { w, m } = await mount({
+    ...READY,
+    clients: [KEYED],
+    reply: (c) => (c.path.endsWith("/test") ? first.promise : undefined),
+  });
+  await checkTools(m.root);
+  expect(states(m.root)).toEqual(["sending"]);
+  w.state.setup.found.clients = [{ ...KEYED, model: "model-b" }];
+  fakeWindow().dispatch("focus");
+  await flush();
+  await act(async () =>
+    first.resolve({
+      status: 200,
+      body: { result: { ok: true, model: "model-a", latency_ms: 5, request_id: "old" } },
+    }),
+  );
+  await flush();
+  expect(states(m.root)).toEqual(["waiting"]);
+  expect(text(m.root)).not.toContain("See the request");
+  expect(text(m.root)).toContain("using model-b");
+});
+
 test("an old response cannot replace a newer check after a tool is reconnected", async () => {
   const first = Promise.withResolvers<{ status: number; body: object }>();
   let attempts = 0;
@@ -1382,6 +1430,35 @@ test("an old response cannot replace a newer check after a tool is reconnected",
   );
   await flush();
   expect(states(m.root)).toEqual(["passed"]);
+});
+
+test("a rescan keeps the unchanged queued tool and skips new and reconfigured tools", async () => {
+  const first = Promise.withResolvers<{ status: number; body: object }>();
+  const third = client("hermes", "Hermes", { state: "configured", model: "model-a" });
+  const { w, m } = await mount({
+    ...READY,
+    clients: [KEYED, OTHER, third],
+    reply: (c) => (c.path === "/setup/clients/claude-code/test" ? first.promise : undefined),
+  });
+  await checkTools(m.root);
+  w.state.setup.found.clients = [
+    KEYED,
+    OTHER,
+    { ...third, model: "model-b" },
+    client("gemini", "Gemini", { state: "configured" }),
+  ];
+  fakeWindow().dispatch("focus");
+  await flush();
+  expect(states(m.root)).toEqual(["sending", "waiting", "waiting", "waiting"]);
+  await act(async () =>
+    first.resolve({ status: 200, body: { result: { ok: true, model: "model-a", latency_ms: 5 } } }),
+  );
+  await flush();
+  expect(w.calls.filter((c) => c.path.endsWith("/test")).map((c) => c.path)).toEqual([
+    "/setup/clients/claude-code/test",
+    "/setup/clients/codex/test",
+  ]);
+  expect(states(m.root)).toEqual(["passed", "passed", "waiting", "waiting"]);
 });
 
 test("a rescan during a check never tests disconnected or newly found tools", async () => {

@@ -5,7 +5,7 @@ import { ProviderMark, useNaming } from "../parts";
 import { stateText } from "../states";
 import { strings } from "../strings";
 import { defaultTestAccount, type StepId, workingAccounts } from "./setup.helpers";
-import { type ProofSum, sumOf } from "./setupProof";
+import { type ProofSum, proofKey, sumOf } from "./setupProof";
 import { type SetupState, useSetupState } from "./setupStep";
 import { ToolMark } from "./toolMark";
 
@@ -38,7 +38,7 @@ export function proofState(s: SetupState): ProofState {
   const sum: ProofSum = !working
     ? "none"
     : tools.length > 0
-      ? sumOf(tools.map((c) => s.proofs[c.id]))
+      ? sumOf(tools.map((c) => s.proofs[proofKey(c)]))
       : phase === "failed" || phase === "no-models"
         ? "failed"
         : phase === "passed" || phase === "limits"
@@ -47,7 +47,7 @@ export function proofState(s: SetupState): ProofState {
   const answered =
     tools.length > 0
       ? tools.flatMap((c) => {
-          const proof = s.proofs[c.id];
+          const proof = s.proofs[proofKey(c)];
           return proof?.phase === "passed" && proof.account ? [proof.account] : [];
         })
       : sum === "passed" && single
@@ -90,7 +90,7 @@ export function SetupPicture(props: { at: StepId; go: (step: StepId) => void }) 
             key={c.id}
             class="proof-node"
             data-quiet={connected.has(c.id) ? undefined : ""}
-            data-state={props.at === "done" ? s.proofs[c.id]?.phase : undefined}
+            data-state={props.at === "done" ? s.proofs[proofKey(c)]?.phase : undefined}
           >
             <ToolMark id={c.id} name={c.name} />
             <span class="setup-tool-name">

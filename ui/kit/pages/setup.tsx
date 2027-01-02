@@ -25,7 +25,7 @@ import { SETUP_LINK } from "./setupChoice";
 import { type AccountProof, DoneStep } from "./setupDone";
 import { forgetLater, rememberLater } from "./setupLater";
 import { SetupPicture } from "./setupPicture";
-import type { Proofs } from "./setupProof";
+import { type Proofs, proofKey } from "./setupProof";
 import { type SetupNav, type SetupState, SetupStateContext } from "./setupStep";
 import { SwitchStep } from "./setupSwitch";
 import { ToolsStep } from "./setupTools";
@@ -309,7 +309,7 @@ export function SetupPage(props: { options?: SetupOptions }) {
     moved,
     next: () => {
       checkTools.current = current === "tools";
-      if (checkTools.current && !connected.some((c) => proofs[c.id]?.phase === "sending")) {
+      if (checkTools.current && !connected.some((c) => proofs[proofKey(c)]?.phase === "sending")) {
         requestedTools.current = connected;
         setProofs({});
       }

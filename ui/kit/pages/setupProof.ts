@@ -16,6 +16,8 @@ export type Proof =
     }
   | { phase: "failed"; own?: boolean; status?: number; model?: string; message: string };
 
+export const proofKey = (c: SetupClient) => JSON.stringify([c.id, c.key_id, c.model]);
+
 export type Proofs = Readonly<Record<string, Proof>>;
 
 export function needsOwnRequest(
