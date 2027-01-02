@@ -678,3 +678,39 @@ test("Requests can be searched by what a row shows, and the address carries the 
   await expect(rows(page)).toHaveCount(1);
   await expect(search).toHaveValue("usage-second");
 });
+
+test("Guest access opens only that visit and Usage distinguishes guests with the same name", async ({
+  page,
+}) => {
+  const visits = [];
+  for (const count of [1, 2]) {
+    const made = await core.mgmt<{ key: { id: string }; value: string }>("POST", "/client-keys", {
+      label: "Priya",
+      accounts: ["usage-second"],
+      ends_at: new Date(Date.now() + 3600000).toISOString(),
+    });
+    expect(made.status).toBe(201);
+    for (let i = 0; i < count; i++) expect((await ask("fake-model", made.body.value)).status).toBe(200);
+    visits.push({ id: made.body.key.id, count });
+  }
+  await openPanel(page, core);
+  await signIn(page, core);
+  await goTo(page, "Usage");
+  const table = page.locator('[data-part="usage-breakdown"]');
+  const names = table.getByRole("button", { name: /Priya/ });
+  await expect(names).toHaveCount(2);
+  await expect.poll(async () => new Set(await names.allTextContents()).size).toBe(2);
+
+  await goTo(page, "Devices");
+  await page.getByRole("button", { name: "Guest access" }).click();
+  const dialog = page.getByRole("dialog", { name: "Guest access" });
+  for (const { id, count } of visits) {
+    const link = dialog.locator(`a[href="#/usage?key=${id}"]`);
+    await expect(link).toHaveAccessibleName(new RegExp(`See usage for Priya .*${id.slice(0, 6)}`));
+    await link.press("Enter");
+    await expect(page.locator('[data-part="usage-chip"]')).toContainText(id.slice(0, 6));
+    await expect(usageTotal(page)).toHaveText(String(count));
+    await page.goBack();
+    await expect(link).toBeFocused();
+  }
+});

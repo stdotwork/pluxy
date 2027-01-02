@@ -341,12 +341,17 @@ export function DevicesPage() {
           ) : undefined
         }
       />
-      {guests && view && !linked && (
+      {(guests || address.guest) && view && !linked && (
         <GuestAccess
           title={t("guests")}
           devices={view.devices}
           accounts={accounts.data?.accounts ?? []}
-          close={() => setGuests(false)}
+          returnTo={address.guest}
+          onUsage={(guest) => go({ guest }, "replace")}
+          close={() => {
+            setGuests(false);
+            if (address.guest) go({ guest: undefined }, "replace");
+          }}
         />
       )}
       <div class="devices">
