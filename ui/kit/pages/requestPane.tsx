@@ -8,7 +8,7 @@ import { Slot } from "../extensions/slot";
 import { Icon } from "../icons";
 import { traceLogAddress } from "../nav";
 import { accountHref, ProviderMark, providerName, ResultMark, requestSource, timeTaken } from "../parts";
-import { exactMoney, priceLine, requestCost } from "../parts/cost";
+import { estimatedCost, exactMoney, priceLine, requestCost } from "../parts/cost";
 import { usePrivacy } from "../privacy";
 import { failureWord } from "../states";
 import { strings } from "../strings";
@@ -97,7 +97,7 @@ export function costTile(e: UsageEvent) {
   switch (cost.kind) {
     case "charged":
       return {
-        label: t(e.cost_source === "upstream" ? "reported" : e.price ? "estimated" : "cost"),
+        label: t(e.cost_source === "upstream" ? "reported" : estimatedCost(e) ? "estimated" : "cost"),
         value: exactMoney(cost.usd),
         sub: t(e.paid_extra ? "extra" : "costChargedShort"),
         short: t(e.paid_extra ? "extraShort" : "costChargedShort"),

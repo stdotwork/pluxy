@@ -58,6 +58,9 @@ export function requestCost(
   return e.cost_missing === "no_price" ? { kind: "unpriced" } : { kind: "none" };
 }
 
+export const estimatedCost = (e: UsageEvent) =>
+  e.cost_usd !== undefined && (e.cost_source === "estimated" || (!e.cost_source && !!e.price));
+
 export function priceLine(e: Pick<UsageEvent, "price" | "cost_source">): string | undefined {
   if (e.price) return priceText(e.price);
   return e.cost_source === "upstream" ? t("reported") : undefined;
