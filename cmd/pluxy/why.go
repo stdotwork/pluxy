@@ -180,6 +180,14 @@ func (o *overview) whyLines(e usage.Event, models []string, width int) []line {
 		}
 	}
 	section("What happened")
+	if !e.Failed {
+		switch e.ReplyNote {
+		case usage.ReplyEmpty:
+			indented(text("The assistant reply was empty."))
+		case usage.ReplyReasoningOnly:
+			indented(text("The reply contained reasoning only, with no final answer."))
+		}
+	}
 	account := cmpOr(e.AccountName, e.Account)
 	if e.ChainStep > 1 || e.ChainStep == 1 && e.ChainModel != "" {
 		step := fmt.Sprintf("Fallback step %d", e.ChainStep)

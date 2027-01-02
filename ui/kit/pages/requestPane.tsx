@@ -25,6 +25,8 @@ const t = strings("requests.pane", {
   details: "Details: {title}",
   closeDetails: "Close details",
   succeeded: "Succeeded",
+  replyEmpty: "The assistant reply was empty.",
+  replyReasoning: "The reply contained reasoning only, with no final answer.",
   tiles: "The request in figures",
   time: "Took",
   firstTokenAfter: "first words after {time}",
@@ -284,6 +286,8 @@ export function RequestPane(props: {
       )}
       <div class="request-story" data-part="request-story">
         {decision && <p class="request-decision">{decision}</p>}
+        {!e.failed && e.reply_note === "empty" && <p>{t("replyEmpty")}</p>}
+        {!e.failed && e.reply_note === "reasoning_only" && <p>{t("replyReasoning")}</p>}
         {lines.map((line) => (
           <p key={line}>{p.text(line)}</p>
         ))}

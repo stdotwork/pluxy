@@ -81,7 +81,13 @@ type Key struct {
 	Label string
 }
 
+const (
+	ReplyEmpty         = "empty"
+	ReplyReasoningOnly = "reasoning_only"
+)
+
 type Event struct {
+	ReplyNote     string `json:"reply_note,omitempty"`
 	SpendID       string `json:"-"`
 	bill          billable
 	ServiceTier   string        `json:"service_tier,omitempty"`

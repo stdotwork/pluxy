@@ -30,6 +30,7 @@ type meter struct {
 	settings    json.RawMessage
 	untimed     bool
 	socket      bool
+	chatNote    string
 
 	attempts int
 	open     bool
@@ -153,11 +154,45 @@ func (m *meter) addTried(t llm.Tried) {
 	m.tried[maxTried-1] = t
 }
 
+func (m *meter) chatOutput(ev *llm.Event) {
+	if m == nil || m.chatNote == "" {
+		return
+	}
+	if len(ev.Raw) != 0 || ev.Opaque != nil || len(ev.Citations) != 0 {
+		m.chatNote = ""
+		return
+	}
+	switch ev.Type {
+	case llm.EventResponseStart, llm.EventItemEnd:
+		return
+	case llm.EventItemStart:
+		if ev.Item != nil && (ev.Item.Kind == llm.ItemMessage || ev.Item.Kind == llm.ItemReasoning) {
+			return
+		}
+	case llm.EventReasoningDelta:
+		if ev.Delta != "" {
+			m.chatNote = usage.ReplyReasoningOnly
+		}
+		return
+	case llm.EventTextDelta:
+		if ev.Delta == "" {
+			return
+		}
+	case llm.EventFinish:
+		if ev.Finish != nil && ev.Finish.Reason == llm.FinishStop && ev.Finish.RawReason == "stop" &&
+			len(ev.Sources) == 0 && len(ev.SearchQueries) == 0 && len(ev.CodeExecutions) == 0 {
+			return
+		}
+	}
+	m.chatNote = ""
+}
+
 func (m *meter) finish(ev llm.Event) {
 	if m == nil || m.done {
 		return
 	}
 	e := m.event(cmp.Or(m.sent, http.StatusOK), "ok")
+	e.ReplyNote = m.chatNote
 	e.Tokens, e.Reported = usage.TokensOf(ev.Usage), usage.ReportedCost(ev.Usage)
 	e.NoteCharges(ev.Usage, ev.Raw)
 	m.record(e)
