@@ -166,7 +166,7 @@ export function RequestPane(props: {
   const ref = useRef<HTMLElement>(null);
   const e = props.event;
   const computer = e.device && props.linked?.get(e.device);
-  const ranOn = props.trace === "remote" ? p.id(e.device_name) || computer : p.id(props.localName);
+  const ranOn = props.trace === "remote" ? computer || p.id(e.device_name) : p.id(props.localName);
   const { host } = useKit();
   const localTrace = props.trace !== "remote" && e.id;
   const logMissing = localTrace && lastMissingLog.get(host) === localTrace;

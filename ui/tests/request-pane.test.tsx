@@ -3,6 +3,7 @@ import type { ComponentChildren } from "preact";
 import { renderToString } from "preact-render-to-string";
 import type { ActiveRequest, UsageEvent } from "../kit/api";
 import { traceMode } from "../kit/pages/activity";
+import { shownNames } from "../kit/pages/computers";
 import { causesOf, RequestCauses } from "../kit/pages/requestCauses";
 import { RequestLines } from "../kit/pages/requestLines";
 import { RequestPane, type SignIn } from "../kit/pages/requestPane";
@@ -302,8 +303,13 @@ test("answered and failed requests link back to the computer only while it is st
     tokens: {},
   });
   const answered = event({ device: "computer-id", device_name: "Study laptop" });
+  const masked = shownNames(
+    [...linked].map(([id, name]) => ({ id, name })),
+    privacyMasks(true),
+  );
   for (const e of [answered, failed]) {
-    const pane = hidden(<Pane e={e} linked={linked} />);
+    const pane = hidden(<Pane e={e} linked={masked} />);
+    expect(shown(pane)).toContain("Ran on St***op");
     expect(pane).toContain('href="#/devices/computer-id"');
     expect(shown(pane)).toContain("View in Devices");
     expect(shown(pane)).not.toContain("Study laptop");
