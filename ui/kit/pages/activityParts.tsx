@@ -11,8 +11,10 @@ import { addressOf, type UsageView, usualBy } from "./usageView";
 const t = strings("activity.record", {
   local: "History saved here.",
   check: "See what home received",
-  filters: "Other filters stay here.",
+  usageFilters: "Same period and measure. Other filters stay here.",
+  requestFilters: "Search and filters stay here.",
   delayed: "Reports can arrive later.",
+  unavailable: "Home history can’t be opened from here.",
   devices: "Check link in Devices",
   title: "pluxy is not keeping a record of requests.",
   text: "Turn it on, and requests show here from then on.",
@@ -53,7 +55,7 @@ export function ActivityScope({ usage, filtered }: { usage?: UsageView; filtered
     return (
       <p class="activity-scope">
         <span>
-          {t("local")} {t("delayed")}
+          {t("local")} {t(computer.homeAway ? "delayed" : "unavailable")}
         </span>{" "}
         <a href={DEVICES_ADDRESS}>{t("devices")}</a>
       </p>
@@ -69,7 +71,9 @@ export function ActivityScope({ usage, filtered }: { usage?: UsageView; filtered
           {t("check")} <Icon name="arrowUpRight" size={13} />
         </a>
       )}{" "}
-      {(filtered || (usage && Object.values(usage.picks).some(Boolean))) && <span>{t("filters")}</span>}
+      {(filtered || (usage && Object.values(usage.picks).some(Boolean))) && (
+        <span>{t(usage ? "usageFilters" : "requestFilters")}</span>
+      )}
     </p>
   );
 }

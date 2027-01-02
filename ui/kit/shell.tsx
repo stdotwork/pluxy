@@ -754,6 +754,7 @@ export function Shell(props: {
   const computer = linked ? device || t("tabDevice") : hasDevices ? t("tabHome") : "";
   const coreId = link?.core_id;
   const onlineHome = link?.connection === "online" ? homeLink : undefined;
+  const homeAway = link?.connection === "offline" || link?.connection === "connecting";
   const { homeReport } = props;
   const identity = useMemo(() => {
     if (linked) {
@@ -765,12 +766,13 @@ export function Shell(props: {
       return {
         linked,
         reports,
+        homeAway,
         label: device ? `${label} · ${device}` : label,
         where: device || t("onLinked"),
       };
     }
     return hasDevices ? { linked, label: t("yourHome"), where: t("onHome") } : undefined;
-  }, [linked, device, hasDevices, coreId, onlineHome, homeReport]);
+  }, [linked, device, hasDevices, coreId, onlineHome, homeAway, homeReport]);
   const tabPage = route?.kind === "extension" ? pageTitle("extensions") : shownTitle;
   const tabTitle =
     !signedIn || !route || props.surface === "app"

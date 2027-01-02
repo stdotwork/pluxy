@@ -43,6 +43,7 @@ interface Computer {
   label: string;
   where: string;
   linked: boolean;
+  homeAway?: boolean;
   reports?: { device: string; panel: string; action?: (route: string, label: string) => ComponentChildren };
 }
 

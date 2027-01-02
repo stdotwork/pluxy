@@ -160,6 +160,7 @@ test("empty Usage opens only this computer at home, keeping the period and measu
   );
   expect(page.reads.filter((r) => r === "/link")).toHaveLength(1);
   expect(page.root.textContent).toContain("History saved here");
+  expect(page.root.textContent).toContain("Same period and measure.");
   expect(page.root.textContent).toContain("Other filters stay here");
 });
 
@@ -168,6 +169,8 @@ test("a remote panel never sends the viewer to their own localhost for a report"
   page.link.home.address = "http://127.0.0.1:7589";
   await page.hear("link.changed");
   expect(page.attr("href")).toBeUndefined();
+  expect(page.root.textContent).toContain("Home history can’t be opened from here.");
+  expect(page.root.textContent).not.toContain("Reports can arrive later");
   expect(page.root.textContent).toContain("Check link in Devices");
 });
 
@@ -178,6 +181,7 @@ test("Requests leaves searches and filters here and follows the current link", a
   expect(page.attr("href")).toBe(`https://desk.example:7589/panel/#/requests?device=${hereId}`);
   expect(page.attr("target")).toBe("_blank");
   expect(page.attr("rel")).toContain("noreferrer");
+  expect(page.root.textContent).toContain("Search and filters stay here.");
   for (const [connection, address] of [
     ["offline", "desk.example:7589"],
     ["connecting", "desk.example:7589"],
@@ -189,7 +193,9 @@ test("Requests leaves searches and filters here and follows the current link", a
     page.link.home.address = address;
     await page.hear("link.changed");
     expect(page.attr("href")).toBeUndefined();
-    expect(page.root.textContent).toContain("Reports can arrive later");
+    expect(page.root.textContent).toContain(
+      connection === "online" ? "Home history can’t be opened from here." : "Reports can arrive later.",
+    );
     expect(
       all(page.root, "a").some(
         (a) =>
