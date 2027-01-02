@@ -5,6 +5,7 @@ import { Search, SegmentedControl, Select } from "../base";
 import { Info } from "../base/info";
 import { Icon } from "../icons";
 import { accountHref, accountName, providerName } from "../parts";
+import { isQuotaOnly } from "../parts/quotaOnly";
 import { type Privacy, usePrivacy } from "../privacy";
 import { strings } from "../strings";
 import { Time } from "../time";
@@ -34,7 +35,7 @@ const t = strings("deviceSharingView", {
   previous: "Previously · {state}",
   about: "How sharing is counted",
   counts:
-    "Reported ready requires a shared account that can take requests and a complete report from this connection. Each computer’s routing decides when to use the account. To check lists the other selected computers. Offline computers can keep access until they reconnect or the sign-in expires.",
+    "Reported ready requires a shared account that can take requests and a complete report from this connection. Health OK means the computer didn’t say whether the account only shows quota. Check Accounts on that computer. Each computer’s routing decides when to use the account. To check lists the other selected computers. Offline computers can keep access until they reconnect or the sign-in expires.",
   group: "{name} group",
   noMatch: "No computer matches.",
   reset: "Show all",
@@ -127,7 +128,7 @@ export function DeviceSharing(props: {
     const name = d.group && group(d.group);
     if (query && !c.shown.toLowerCase().includes(query) && !name?.toLowerCase().includes(query)) return [];
     const sharing = sharingFor(d, account, loan);
-    const ready = !props.stale && sharing.shared && sharing.report.ready;
+    const ready = !props.stale && sharing.shared && !isQuotaOnly(account) && sharing.report.ready;
     return [{ c, name, ...sharing, kind: !sharing.selected ? "excluded" : ready ? "ready" : "check" }];
   });
   const rows = matches.filter((r) => filter === "all" || r.kind === filter);

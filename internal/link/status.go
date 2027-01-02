@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"log"
+	"reflect"
 	"slices"
 	"sort"
 	"strings"
@@ -34,7 +35,7 @@ type statusMessage struct {
 
 func (m statusMessage) equal(o statusMessage) bool {
 	return m.RoutingReceipt == o.RoutingReceipt && m.RoutingState == o.RoutingState && slices.Equal(m.Tools, o.Tools) &&
-		slices.Equal(m.Accounts, o.Accounts) && slices.Equal(m.Packages, o.Packages) &&
+		reflect.DeepEqual(m.Accounts, o.Accounts) && slices.Equal(m.Packages, o.Packages) &&
 		m.MoreAccounts == o.MoreAccounts && m.MorePackages == o.MorePackages
 }
 
@@ -182,7 +183,7 @@ func cleanAccount(a management.DeviceAccount) (management.DeviceAccount, bool) {
 	a = management.DeviceAccount{ID: cleanTo(a.ID, maxStatusField), HomeAccountID: homeID,
 		Name: cleanTo(a.Name, maxStatusField), Label: cleanTo(a.Label, maxStatusField),
 		Extension: cleanTo(a.Extension, maxStatusField), Source: cleanTo(a.Source, maxName), State: cleanTo(a.State, maxName),
-		Reason: cleanTo(a.Reason, maxReason), Disabled: a.Disabled}
+		Reason: cleanTo(a.Reason, maxReason), Disabled: a.Disabled, QuotaOnly: a.QuotaOnly}
 	return a, a.ID != "" && a.State != ""
 }
 
