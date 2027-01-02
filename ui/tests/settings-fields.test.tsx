@@ -5,16 +5,21 @@ import { api } from "../kit/api";
 import type { ConfigDocument } from "../kit/api/config";
 import type { CoreSettings } from "../kit/api/settings";
 import type { Feature, Host, Method, Reply } from "../kit/host";
+import { AlertsPage } from "../kit/pages/alerts";
 import { accessWarning } from "../kit/pages/configAccess.rules";
+import { GeneralPage } from "../kit/pages/general";
 import { LoggingPage } from "../kit/pages/logging";
 import { ModelsPage } from "../kit/pages/models";
 import { NetworkPage } from "../kit/pages/network";
+import { ThemesPage } from "../kit/pages/themes";
 import { UpdatesPage } from "../kit/pages/updates";
-import { PrivacyContext, privacyMasks } from "../kit/privacy";
+import { PrivacyContext, PrivacyState, privacyMasks } from "../kit/privacy";
+import { overlays, Shell } from "../kit/shell";
 import { type Kit, KitContext } from "../kit/ui";
-import { all, type FakeNode, mountIn, restoreDom, settle } from "./fakeDom";
+import { all, type FakeNode, fakeWindow, mountIn, restoreDom, settle } from "./fakeDom";
 import { settingsFixture } from "./settingsFixture";
 import { SETTINGS_SCHEMA } from "./settingsSchema";
+import { setup, stubStyleSheets } from "./themeHarness";
 
 const unmounts: (() => Promise<void>)[] = [];
 const hadLocation = Object.getOwnPropertyDescriptor(globalThis, "location");
@@ -98,6 +103,7 @@ function world(
     return m;
   };
   return {
+    host,
     calls,
     patches: () => calls.filter((c) => c.method === "PATCH" && c.path === "/settings").map((c) => c.body),
     logging: () => {
@@ -758,4 +764,83 @@ test("Updates: an update pluxy undid by itself says so, and why", async () => {
     ": pluxy 1.1.0 stopped before it had run for 1 minute after the update.",
   );
   expect(root.textContent).not.toContain("Went back from 1.1.0 to 1.0.0");
+});
+
+test("the app identifies the pluxy that accepts a settings change, separate from this app's preferences", async () => {
+  const address = "studio.test:33791";
+  const w = world({
+    address: `http://${address}`,
+    answer: ({ path, method }) => {
+      if (path === "/devices") return { status: 200, body: { devices: [{ name: "Laptop" }], requests: [] } };
+      if (path === "/status")
+        return {
+          status: 200,
+          body: { extensions: [], starts_with_computer: false, can_start_with_computer: true },
+        };
+      if (path === "/alerts")
+        return {
+          status: 200,
+          body: { revision: 1, connected: false, rules: { low: 0, requests: 0, spend: 0 } },
+        };
+      if (path === "/settings" && method === "PATCH")
+        return { status: 200, body: { ...SETTINGS, logs: { ...SETTINGS.logs, to_file: true } } };
+    },
+  });
+  const restore = stubStyleSheets();
+  try {
+    Object.defineProperty(globalThis, "location", {
+      configurable: true,
+      value: { hash: "#/settings/logging" },
+    });
+    await overlays.load();
+    const { root, unmount } = await mountIn(
+      <Shell
+        host={w.host}
+        themes={setup().state()}
+        privacy={new PrivacyState(false, () => {})}
+        surface="app"
+        settingsHost={address}
+        pages={[
+          { id: "home", title: "Home", render: () => <p>Home</p> },
+          { id: "logging", title: "History & logs", render: () => <LoggingPage /> },
+          { id: "themes", title: "Appearance", render: () => <ThemesPage /> },
+          { id: "alerts", title: "Alerts", render: () => <AlertsPage /> },
+          {
+            id: "settings",
+            title: "General",
+            render: () => <GeneralPage options={{ appRows: () => null }} />,
+          },
+        ]}
+      />,
+    );
+    unmounts.push(unmount);
+    const dialog = () => descend(root).find((n) => attr(n, "role") === "dialog");
+    expect(dialog()?.textContent).toContain("Your home · studio.test:33791");
+    const label = "Write pluxy's log to a file";
+    await flip(inputOf(root, label), true);
+    expect(w.patches()).toEqual([{ logs: { to_file: true } }]);
+    expect(row(root, label).textContent).toContain("Saved on studio.test:33791");
+    const visit = async (page: string) => {
+      await act(async () => {
+        location.hash = `#/settings/${page}`;
+        fakeWindow().dispatch("hashchange");
+      });
+      await settle();
+      const title = descend(root).find((n) => attr(n, "class") === "sm-head");
+      expect(title?.textContent).not.toContain(address);
+    };
+    await visit("general");
+    expect(dialog()?.textContent).toContain(`This pluxy · ${address}`);
+    await flip(inputOf(root, "Hide names"), true);
+    expect(row(root, "Hide names").textContent).toContain("Saved");
+    expect(row(root, "Hide names").textContent).not.toContain(address);
+    await visit("alerts");
+    expect(dialog()?.textContent).toContain(`Phone or webhook · ${address}`);
+    expect(dialog()?.textContent).toContain(`When to tell me · ${address}`);
+    await visit("themes");
+    expect(dialog()?.textContent).toContain(address);
+    expect(row(root, "Custom CSS").textContent).not.toContain(address);
+  } finally {
+    restore();
+  }
 });

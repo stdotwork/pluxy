@@ -1189,6 +1189,201 @@ test("Check connection sends one request as each connected tool and says who ans
   expect(w.sent("POST", "/setup/clients/claude-code/test")).toHaveLength(1);
 });
 
+test("Check connection checks again after a pass or failure, with the new request link", async () => {
+  let attempt = 0;
+  const { w, m } = await mount({
+    ...READY,
+    reply: (c) => {
+      if (!c.path.endsWith("/test")) return;
+      attempt++;
+      if (attempt === 2)
+        return { status: 422, error: { code: "unserved", message: "No account serves model-a" } };
+      return {
+        status: 200,
+        body: { result: { ok: true, model: "model-a", latency_ms: 5, request_id: `check-${attempt}` } },
+      };
+    },
+  });
+  await checkTools(m.root);
+  const trace = () => attribute(linkIn(must(proofs(m.root)[0]), "See the request"), "href");
+  expect(trace()).toContain("check-1");
+  await press(buttonIn(foot(m.root), "Back"));
+  await press(buttonIn(foot(m.root), "Check connection"));
+  expect(states(m.root)).toEqual(["failed"]);
+  expect(text(m.root)).toContain("No account serves model-a");
+  expect(text(m.root)).not.toContain("See the request");
+  await checkTools(m.root);
+  expect(states(m.root)).toEqual(["passed"]);
+  expect(trace()).toContain("check-3");
+  expect(w.sent("POST", "/setup/clients/claude-code/test")).toHaveLength(3);
+});
+
+test("a tool can be checked again on its own without charging for the others", async () => {
+  const { w, m } = await mount({
+    ...READY,
+    clients: [CONNECTED, client("codex", "Codex", { state: "configured" })],
+  });
+  await checkTools(m.root);
+  expect(text(m.root)).toContain("cost money");
+  await press(buttonIn(must(proofs(m.root)[1]), "Check again"));
+  expect(w.sent("POST", "/setup/clients/claude-code/test")).toHaveLength(1);
+  expect(w.sent("POST", "/setup/clients/codex/test")).toHaveLength(2);
+  expect(states(m.root)).toEqual(["passed", "passed"]);
+});
+
+test("other models on the same key neither fail a waiting tool nor clear a failure", async () => {
+  const { w, m } = await mount({ ...READY, clients: [KEYED] });
+  expect(text(m.root)).toContain("Open Claude Code and send it a message using model-a.");
+  await w.emit("request.finished", finished({ failed: true, model: "other" }));
+  expect(states(m.root)).toEqual(["waiting"]);
+  await w.emit("request.finished", finished({ id: "check", failed: true, status: 404 }));
+  expect(states(m.root)).toEqual(["failed"]);
+  await w.emit("request.finished", finished({ id: "other-pass", model: "other" }));
+  expect(states(m.root)).toEqual(["failed"]);
+  await w.emit("request.finished", finished({ id: "right-model" }));
+  expect(states(m.root)).toEqual(["passed"]);
+  expect(attribute(linkIn(must(proofs(m.root)[0]), "See the request"), "href")).toContain("right-model");
+});
+
+test("a failed request on the configured model replaces a previous success only for that tool", async () => {
+  const { w, m } = await mount({
+    ...READY,
+    clients: [KEYED, client("codex", "Codex", { state: "configured", key_id: "key-2" })],
+  });
+  await checkTools(m.root);
+  await w.emit("request.finished", finished({ failed: true, model: "other" }));
+  expect(states(m.root)).toEqual(["passed", "passed"]);
+  await w.emit("request.finished", finished({ id: "next", failed: true, status: 404, error: "No model" }));
+  expect(states(m.root)).toEqual(["failed", "passed"]);
+  expect(must(proofs(m.root)[0]).textContent).toContain("No model");
+  await press(buttonIn(must(proofs(m.root)[0]), "Try again"));
+  expect(states(m.root)).toEqual(["passed", "passed"]);
+  expect(w.sent("POST", "/setup/clients/claude-code/test")).toHaveLength(2);
+  expect(w.sent("POST", "/setup/clients/codex/test")).toHaveLength(1);
+});
+
+const OTHER = client("codex", "Codex", { state: "configured", key_id: "key-2", model: "model-b" });
+
+test("returning to a pending check from Tools resumes the remaining tests once", async () => {
+  const pending = Promise.withResolvers<{ status: number; body: object }>();
+  const { w, m } = await mount({
+    ...READY,
+    clients: [KEYED, OTHER],
+    reply: (c) => (c.path === "/setup/clients/claude-code/test" ? pending.promise : undefined),
+  });
+  await checkTools(m.root);
+  await press(buttonIn(foot(m.root), "Back"));
+  await press(buttonIn(foot(m.root), "Check connection"));
+  expect(states(m.root)).toEqual(["sending", "waiting"]);
+  await act(async () =>
+    pending.resolve({ status: 200, body: { result: { ok: true, model: "model-a", latency_ms: 50 } } }),
+  );
+  await flush();
+  expect(w.sent("POST", "/setup/clients/claude-code/test")).toHaveLength(1);
+  expect(w.sent("POST", "/setup/clients/codex/test")).toHaveLength(1);
+  expect(states(m.root)).toEqual(["passed", "passed"]);
+});
+
+test("returning through the rail does not continue a check or claim a missing result", async () => {
+  const pending = Promise.withResolvers<{ status: number; body: object }>();
+  const { w, m } = await mount({
+    ...READY,
+    clients: [KEYED, OTHER],
+    reply: (c) => (c.path === "/setup/clients/claude-code/test" ? pending.promise : undefined),
+  });
+  await checkTools(m.root);
+  await press(buttonIn(foot(m.root), "Back"));
+  await goRail(m.root, "done");
+  await act(async () =>
+    pending.resolve({ status: 200, body: { result: { ok: true, model: "model-a", latency_ms: 50 } } }),
+  );
+  await flush();
+  expect(w.sent("POST", "/setup/clients/codex/test")).toHaveLength(0);
+  expect(states(m.root)).toEqual(["passed", "waiting"]);
+  expect(heading(m.root).textContent).toBe("Try it now or finish setup");
+});
+
+test("a tool found by both core and desktop uses the core settings and sends one test per check", async () => {
+  const hermes = client("hermes", "Hermes Agent", { state: "configured" });
+  const { w, m } = await mount(
+    { ...READY, clients: [{ ...hermes, key_id: "key-1", model: "model-a" }] },
+    { extraTools: [hermes] },
+  );
+  await w.emit("request.finished", finished());
+  expect(states(m.root)).toEqual(["passed"]);
+  await checkTools(m.root);
+  expect(w.sent("POST", "/setup/clients/hermes/test")).toHaveLength(1);
+  await checkTools(m.root);
+  expect(w.sent("POST", "/setup/clients/hermes/test")).toHaveLength(2);
+});
+
+test("an incoming message must identify one tool by key and starting model", async () => {
+  const shared = { ...OTHER, key_id: KEYED.key_id };
+  const { w, m } = await mount({ ...READY, clients: [KEYED, shared] });
+  await w.emit("request.finished", finished({ model: "model-b" }));
+  expect(states(m.root)).toEqual(["waiting", "passed"]);
+  await w.emit("request.finished", finished({ id: "other", model: "model-a", failed: true }));
+  expect(states(m.root)).toEqual(["failed", "passed"]);
+});
+
+test("resuming skips a completed tool and ignores a replacement found while away", async () => {
+  const pending = Promise.withResolvers<{ status: number; body: object }>();
+  const { w, m } = await mount({
+    ...READY,
+    clients: [KEYED, OTHER, client("hermes", "Hermes", { state: "configured" })],
+    reply: (c) => (c.path === "/setup/clients/codex/test" ? pending.promise : undefined),
+  });
+  await checkTools(m.root);
+  expect(states(m.root)).toEqual(["passed", "sending", "waiting"]);
+  await press(buttonIn(foot(m.root), "Back"));
+  w.state.setup.found.clients = [KEYED, OTHER, client("gemini", "Gemini", { state: "configured" })];
+  fakeWindow().dispatch("focus");
+  await flush();
+  await press(buttonIn(foot(m.root), "Check connection"));
+  await act(async () =>
+    pending.resolve({ status: 200, body: { result: { ok: true, model: "model-b", latency_ms: 50 } } }),
+  );
+  await flush();
+  expect(states(m.root)).toEqual(["passed", "passed", "waiting"]);
+  expect(w.calls.filter((c) => c.path.endsWith("/test")).map((c) => c.path)).toEqual([
+    "/setup/clients/claude-code/test",
+    "/setup/clients/codex/test",
+  ]);
+});
+
+test("when the same key and model identify two tools, a message proves neither", async () => {
+  const shared = { ...OTHER, key_id: KEYED.key_id, model: KEYED.model };
+  const { w, m } = await mount({ ...READY, clients: [KEYED, shared] });
+  await w.emit("request.finished", finished());
+  expect(states(m.root)).toEqual(["waiting", "waiting"]);
+});
+
+test("an old response cannot replace a newer check after a tool is reconnected", async () => {
+  const first = Promise.withResolvers<{ status: number; body: object }>();
+  let attempts = 0;
+  const { w, m } = await mount({
+    ...READY,
+    reply: (c) =>
+      c.path === "/setup/clients/claude-code/test" && ++attempts === 1 ? first.promise : undefined,
+  });
+  await checkTools(m.root);
+  const scan = async (tool: typeof CONNECTED) => {
+    w.state.setup.found.clients = [tool];
+    fakeWindow().dispatch("focus");
+    await flush();
+    await checkTools(m.root);
+  };
+  await scan(client("codex", "Codex", { state: "configured" }));
+  await scan(KEYED);
+  expect(attempts).toBe(2);
+  expect(states(m.root)).toEqual(["passed"]);
+  await act(async () =>
+    first.resolve({ status: 200, body: { result: { ok: false, error: "old failure" } } }),
+  );
+  await flush();
+  expect(states(m.root)).toEqual(["passed"]);
+});
+
 test("a rescan during a check never tests disconnected or newly found tools", async () => {
   const first = Promise.withResolvers<{ status: number; body: object }>();
   const { w, m } = await mount({
@@ -1288,7 +1483,7 @@ test("which tools wait for their own request follows the accounts that serve the
   expect(needsOwnRequest({ model: "model-a" }, [key], undefined)).toBe(false);
 });
 
-test("a request while the test runs does not end it, and a later failure does not undo a success", () => {
+test("a pending check ignores requests, and without a configured model a failure preserves an earlier success", () => {
   const e = finished() as never;
   const failed = finished({ failed: true, error: "limit reached" }) as never;
   expect(afterRequest({ phase: "sending" }, e)).toEqual({ phase: "sending" });
@@ -1428,6 +1623,42 @@ test("Done offers to start pluxy with the computer while it is off, and says not
     expect(await done(status)).not.toContain(row);
   }
 });
+
+for (const applied of [true, false]) {
+  test(`Done checks a lost startup reply when the change ${applied ? "took effect" : "failed"}`, async () => {
+    let enabled = false;
+    const { w, m } = await mount({
+      ...READY,
+      reply: ({ path }) => {
+        if (path === "/status")
+          return {
+            status: 200,
+            body: {
+              extensions: [{ id: "pluxy/claude" }],
+              starts_with_computer: enabled,
+              can_start_with_computer: true,
+            },
+          };
+        if (path === "/start-with-computer") {
+          enabled = applied;
+          return { status: 0, error: { code: "io", message: "Lost reply" } };
+        }
+      },
+    });
+    const box = must(all(must(rows(m.root, "setup-start")[0]), "input")[0]);
+    const reads = w.sent("GET", "/status").length;
+    await act(async () => {
+      box.checked = true;
+      box.dispatchEvent(new Event("change"));
+    });
+    await flush();
+    expect(w.sent("PUT", "/start-with-computer")).toHaveLength(1);
+    expect(w.sent("GET", "/status")).toHaveLength(reads + 1);
+    expect(box.checked).toBe(applied);
+    expect(box.disabled).toBe(false);
+    expect(text(m.root).includes("cannot reach pluxy")).toBe(!applied);
+  });
+}
 
 test("Done says Overview reminds the person while steps are left", async () => {
   const { m } = await mount({ picks: [CLAUDE_RUNS], accounts: [WORK], skipped: ["tools"] });

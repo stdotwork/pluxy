@@ -5,7 +5,7 @@ import { api, type SetupClient } from "../../ui/kit/api";
 import type { Reply } from "../../ui/kit/host";
 import { corePages } from "../../ui/kit/pages/core";
 import { forgetWindows } from "../../ui/kit/parts/hooks";
-import { PrivacyState, privacyMasks, usePrivacyOn } from "../../ui/kit/privacy";
+import { PrivacyContext, PrivacyState, privacyMasks, usePrivacyOn } from "../../ui/kit/privacy";
 import { type PageDef, Shell } from "../../ui/kit/shell";
 import { ThemeState } from "../../ui/kit/theme/state";
 import { KitContext } from "../../ui/kit/ui";
@@ -18,7 +18,7 @@ import { agentPages, listsTools, setupOffersNeeded } from "./agentPages";
 import { useReportAppearance } from "./appearance";
 import { readExtraTools } from "./clientPage";
 import { ConnectionPage } from "./connection";
-import { WHERE } from "./connectionCopy";
+import { displayAddress, WHERE } from "./connectionCopy";
 import { CoreSwitcher } from "./coreSwitcher";
 import { type DeviceCatalog, type DeviceRegistry, device, newest } from "./device";
 import { DevicePage, devicePage } from "./devicePage";
@@ -270,14 +270,16 @@ function App(props: { initial: Connection; privacy: PrivacyState }) {
       <KitContext.Provider value={kit}>
         <StartupStoreContext.Provider value={startup}>
           <KeepRunningStoreContext.Provider value={keepRunning}>
-            <NotRunning
-              connection={shown}
-              onChange={changed}
-              themes={themes}
-              brand={brand(conn)}
-              safeMode={catalog?.safe_mode}
-              device={<DevicePage onChanged={loadDevice} />}
-            />
+            <PrivacyContext.Provider value={masks}>
+              <NotRunning
+                connection={shown}
+                onChange={changed}
+                themes={themes}
+                brand={brand(conn)}
+                safeMode={catalog?.safe_mode}
+                device={<DevicePage onChanged={loadDevice} />}
+              />
+            </PrivacyContext.Provider>
           </KeepRunningStoreContext.Provider>
         </StartupStoreContext.Provider>
       </KitContext.Provider>
@@ -293,6 +295,9 @@ function App(props: { initial: Connection; privacy: PrivacyState }) {
           privacy={privacy}
           pages={pages}
           status={connectionStatus(shown, masks)}
+          settingsHost={
+            shown.mode === "managed" ? undefined : displayAddress(shown.target, masks)?.settingsHost
+          }
           switcher={(link) => (
             <CoreSwitcher
               connection={shown}

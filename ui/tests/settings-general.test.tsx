@@ -4,6 +4,7 @@ import { act } from "preact/test-utils";
 import { api } from "../kit/api";
 import type { Feature, Method, Reply } from "../kit/host";
 import { type GeneralOptions, GeneralPage } from "../kit/pages/general";
+import { StartWithComputerRow } from "../kit/pages/startWithComputer";
 import { SettingRow } from "../kit/parts";
 import { PrivacyState } from "../kit/privacy";
 import { NamesHiddenButton } from "../kit/shell";
@@ -18,14 +19,14 @@ beforeAll(() => {
 afterAll(() => restoreSheets());
 afterEach(restoreDom);
 
-type Answer = (path: string, body: unknown) => Reply<unknown> | undefined;
+type Answer = (path: string, body: unknown) => Reply<unknown> | Promise<Reply<unknown>> | undefined;
 
 function world(features: Feature[] = ["signOut"], hidden = false, reply?: Answer) {
   const s = setup({}, features);
   const core = s.host.call;
   if (reply) {
     s.host.call = async <T,>(method: Method, path: string, body?: unknown) =>
-      (reply(path, body) as Reply<T> | undefined) ?? core<T>(method, path, body);
+      ((await reply(path, body)) as Reply<T> | undefined) ?? core<T>(method, path, body);
   }
   const themes = s.state();
   const privacy = new PrivacyState(hidden, () => {});
@@ -207,6 +208,89 @@ test("Start with the computer is a switch, and says why a change was refused", a
   await flip(false);
   expect(m.text()).toContain("no service manager here");
 });
+
+test("the startup switch waits for the save, rolls back a refused undo and lets you retry", async () => {
+  const status = { starts_with_computer: false, can_start_with_computer: true };
+  const save = Promise.withResolvers<Reply<unknown>>();
+  const reload = Promise.withResolvers<Reply<unknown>>();
+  const writes: unknown[] = [];
+  const w = starts(status, (path, body) => {
+    if (path === "/status" && writes.length === 1) return reload.promise;
+    if (path !== "/start-with-computer") return;
+    writes.push(body);
+    if (writes.length === 1) return save.promise;
+    if (writes.length === 2)
+      return { status: 422, error: { code: "refused", message: "Cannot disable service" } };
+    return { status: 200, body };
+  });
+  const m = await w.mount(<GeneralPage />);
+  await settle();
+  const box = switchOf(m.root);
+  box.checked = true;
+  await change(box);
+  expect(box.disabled).toBe(true);
+  expect(m.text()).toContain("Saving…");
+  save.resolve({ status: 200, body: { on: true } });
+  await settle();
+  expect(box.disabled).toBe(false);
+  expect(box.checked).toBe(true);
+  box.checked = false;
+  await change(box);
+  expect(box.checked).toBe(true);
+  expect(m.text()).toContain("Cannot disable service");
+  reload.resolve({ status: 200, body: { ...status, starts_with_computer: true } });
+  await settle();
+  expect(box.disabled).toBe(false);
+  box.checked = false;
+  await change(box);
+  expect(writes).toEqual([{ on: true }, { on: false }, { on: false }]);
+  expect(box.checked).toBe(false);
+  expect(m.text()).not.toContain("Cannot disable service");
+});
+
+for (const { on, refused } of [
+  { on: true, refused: false },
+  { on: true, refused: true },
+  { on: false, refused: false },
+  { on: false, refused: true },
+]) {
+  test(`A pending startup change follows this host to ${on ? "General" : "Setup"} when ${refused ? "refused" : "accepted"}`, async () => {
+    const status = { starts_with_computer: !on, can_start_with_computer: true };
+    const save = Promise.withResolvers<Reply<unknown>>();
+    const writes: unknown[] = [];
+    const here = starts(status, (path, body) => {
+      if (path === "/status") return { status: 200, body: { ...status } };
+      if (path !== "/start-with-computer") return;
+      writes.push(body);
+      return save.promise;
+    });
+    const first = await here.mount(on ? <StartWithComputerRow setup /> : <GeneralPage />);
+    const box = switchOf(first.root);
+    box.checked = on;
+    await change(box);
+    await first.unmount();
+    const other = await starts({ ...status, starts_with_computer: false }).mount(<GeneralPage />);
+    expect(switchOf(other.root).disabled).toBe(false);
+    expect(switchOf(other.root).checked).toBe(false);
+    await other.unmount();
+    const next = await here.mount(on ? <GeneralPage /> : <StartWithComputerRow setup />);
+    const again = switchOf(next.root);
+    expect(again.disabled).toBe(true);
+    expect(again.checked).toBe(on);
+    expect(next.text()).toContain("Saving…");
+    status.starts_with_computer = refused ? !on : on;
+    save.resolve(
+      refused
+        ? { status: 422, error: { code: "refused", message: "Service unavailable" } }
+        : { status: 200, body: { on } },
+    );
+    await settle();
+    expect(again.disabled).toBe(false);
+    expect(switchOf(next.root).checked).toBe(status.starts_with_computer);
+    expect(next.text().includes("Service unavailable")).toBe(refused);
+    expect(writes).toEqual([{ on }]);
+  });
+}
 
 test("Start with the computer gives the command to an older pluxy's person, takes the app's own row, or is left out", async () => {
   const old = await starts({ starts_with_computer: false, service_command: "pluxy service install" }).mount(

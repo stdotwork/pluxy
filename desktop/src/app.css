@@ -233,9 +233,10 @@
   }
 
   .connect-actions {
-    display: flex;
-    flex-wrap: wrap;
+    display: grid;
+    justify-items: start;
     gap: calc(var(--s) * 2);
+    scroll-margin-block: calc(var(--s) * 4);
   }
 
   .connect-note {
@@ -321,6 +322,13 @@
     overflow-wrap: anywhere;
   }
 
+  .where-state .b-chip {
+    height: auto;
+    min-height: 20px;
+    line-height: 1.4;
+    white-space: normal;
+  }
+
   .where-notes {
     display: grid;
     gap: calc(var(--s) * 2);
@@ -392,6 +400,7 @@
   }
 
   .where-line {
+    overflow-wrap: anywhere;
     color: var(--px-color-text-muted);
   }
 

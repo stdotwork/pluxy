@@ -1,6 +1,7 @@
 import { useState } from "preact/hooks";
 import { problem } from "../api";
 import { Button } from "../base";
+import { useCoreLabel } from "../hosted";
 import { desktopAlerts, showDesktopAlert } from "../notifications";
 import { SettingRow, useSavedTick } from "../parts";
 import { usePrivacy } from "../privacy";
@@ -100,6 +101,7 @@ function DesktopAlerts() {
 
 function EditAlerts({ initial }: { initial: Settings }) {
   const { host, api, unauthorized } = useKit();
+  const coreLabel = useCoreLabel();
   const devices = useLoad("devices", api.devices);
   const p = usePrivacy();
   const [saved, setSaved] = useState(initial);
@@ -178,13 +180,13 @@ function EditAlerts({ initial }: { initial: Settings }) {
         <DesktopAlerts />
         <div class="setting-piece alert-hook">
           <label class="field">
-            <span class="label">{t("phone")}</span>
+            <span class="label">{coreLabel(t("phone"))}</span>
             <small class="hint">{t("setup")}</small>
             <input
               type="password"
               autoComplete="off"
               spellcheck={false}
-              aria-label={t("address")}
+              aria-label={coreLabel(t("address"))}
               data-slot="input"
               value={url}
               disabled={saving || testing}
@@ -227,7 +229,7 @@ function EditAlerts({ initial }: { initial: Settings }) {
       </SettingGroup>
       {error && <Notice tone="danger">{error}</Notice>}
       <fieldset class="alert-rules" disabled={saving}>
-        <SettingGroup title={t("rules")}>
+        <SettingGroup title={coreLabel(t("rules"))}>
           <p class="setting-piece setting-group-about">{t("rulesHint")}</p>
           {threshold("low", t("lowHint"), 10, 99)}
           {(["back", "login", "outage"] as const).map((key) => (

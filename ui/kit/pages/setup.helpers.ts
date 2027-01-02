@@ -119,9 +119,9 @@ export function accountKinds(
 }
 
 export function connectedTools(setup: Setup | undefined, extra: SetupClient[] = []): SetupClient[] {
-  return [...(setup?.found.clients ?? []), ...extra].filter(
-    (client) => client.installed && client.state === "configured",
-  );
+  return [...(setup?.found.clients ?? []), ...extra]
+    .filter((client) => client.installed && client.state === "configured")
+    .filter((client, i, all) => all.findIndex((c) => c.id === client.id) === i);
 }
 
 export function joinNames(names: string[]): string {

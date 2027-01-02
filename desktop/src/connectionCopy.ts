@@ -1,4 +1,5 @@
 import { isLoopbackHost } from "../../ui/kit/loopback";
+import type { Privacy } from "../../ui/kit/privacy";
 import { type Connection, type Mode, usable } from "./host";
 
 export const FIRST = {
@@ -154,13 +155,20 @@ export function plainReason(error: string | undefined, certificateFile?: string)
 export const plainError = (error: string | undefined, certificateFile?: string) =>
   plainReason(error, certificateFile) ?? error;
 
-export function hostOf(address?: string): string | undefined {
+export function displayAddress(address: string | undefined, privacy?: Privacy) {
+  if (!address) return undefined;
   try {
-    return address ? new URL(address).host : undefined;
+    const { protocol, hostname, port } = new URL(address);
+    const name = privacy?.id(hostname) ?? hostname;
+    const host = port ? `${name}:${port}` : name;
+    const settingsHost = port ? host : `${name}:${protocol === "https:" ? 443 : 80}`;
+    return { host, settingsHost, origin: `${protocol}//${host}` };
   } catch {
     return undefined;
   }
 }
+
+export const hostOf = (address?: string, privacy?: Privacy) => displayAddress(address, privacy)?.host;
 
 export const PANE = {
   starting: "Starting pluxy…",
@@ -289,7 +297,7 @@ export function needsSeparateProgram(c: Connection): boolean {
   );
 }
 
-export function paneOf(c: Connection): Pane | undefined {
+export function paneOf(c: Connection, privacy?: Privacy): Pane | undefined {
   if (!c.mode) return undefined;
   if (c.keyring_pending)
     return {
@@ -302,14 +310,14 @@ export function paneOf(c: Connection): Pane | undefined {
   if (c.starting)
     return { key: "starting", tone: "neutral", heading: PANE.starting, lines: [], working: true };
   if (usable(c)) return undefined;
-  if (c.other_core) return otherPane(c);
+  if (c.other_core) return otherPane(c, privacy);
   if (c.mode === "managed") return managedPane(c);
-  return connectedPane(c);
+  return connectedPane(c, privacy);
 }
 
-function otherPane(c: Connection): Pane {
+function otherPane(c: Connection, privacy?: Privacy): Pane {
   const address = c.target ?? c.url;
-  const host = hostOf(address);
+  const host = hostOf(address, privacy);
   const home = c.home !== undefined;
   return {
     key: "other-core",
@@ -435,10 +443,10 @@ function managedPane(c: Connection): Pane {
   };
 }
 
-function connectedPane(c: Connection): Pane {
+function connectedPane(c: Connection, privacy?: Privacy): Pane {
   const here = c.mode === "local";
   const address = c.target ?? c.url;
-  const host = hostOf(address);
+  const host = hostOf(address, privacy);
   const named = (onThisComputer: string, atHost: string, bare: string) =>
     here ? onThisComputer : host ? fill(atHost, { host }) : bare;
   const reason = plainReason(c.error, c.ca_file);
@@ -503,18 +511,19 @@ export const WHERE = {
   openingPanel: "Opening…",
   switchHere: "Switch to this computer",
   switching: "Switching…",
-  leaves: "Switching stops using {host}. Tools set up for it stop getting answers until you switch back.",
+  leaves:
+    "The app will manage its own pluxy on this computer. Tools connected directly to {host} will keep using that address.",
   leavesManaged: "Switching stops the pluxy this app runs.",
   leavesBackground:
     "Switching stops the pluxy this app runs and takes it out of the background, so it no longer starts with the computer.",
 };
 
-export function stateHeading(c: Connection): string {
-  const pane = paneOf(c);
+export function stateHeading(c: Connection, privacy: Privacy): string {
+  const pane = paneOf(c, privacy);
   if (pane) return pane.heading;
   if (c.mode === "managed") return WHERE.runningHere;
   if (c.mode === "local") return WHERE.connectedHere;
-  return fill(WHERE.connectedTo, { host: hostOf(c.target ?? c.url) ?? "another computer" });
+  return fill(WHERE.connectedTo, { host: hostOf(c.target ?? c.url, privacy) ?? "another computer" });
 }
 
 const inBackground = (c: Connection) => c.mode === "managed" && c.core?.background === true;
@@ -535,11 +544,11 @@ export function whoRuns(c: Connection): string | undefined {
   return undefined;
 }
 
-export function leaves(c: Connection): string | undefined {
+export function leaves(c: Connection, privacy: Privacy): string | undefined {
   if (needsSeparateProgram(c)) return undefined;
   if (inBackground(c)) return WHERE.leavesBackground;
   if (c.mode === "managed") return WHERE.leavesManaged;
-  const host = hostOf(c.target ?? c.url);
+  const host = hostOf(c.target ?? c.url, privacy);
   return host ? fill(WHERE.leaves, { host }) : undefined;
 }
 

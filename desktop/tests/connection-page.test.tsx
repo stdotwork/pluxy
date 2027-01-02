@@ -2,9 +2,10 @@ import { afterEach, expect, test } from "bun:test";
 import type { ComponentChildren } from "preact";
 import { useState } from "preact/hooks";
 import { act } from "preact/test-utils";
+import { PrivacyContext, privacyMasks } from "../../ui/kit/privacy";
 import type { ThemeState } from "../../ui/kit/theme/state";
 import { ConnectionPage } from "../src/connection";
-import { addressKind, fullAddress, paneOf } from "../src/connectionCopy";
+import { addressKind, displayAddress, fullAddress, paneOf } from "../src/connectionCopy";
 import { FirstLaunch, NotRunning, NotRunningPane } from "../src/firstLaunch";
 import type {
   Background,
@@ -1101,7 +1102,7 @@ test("a failed action's message sits beside it and the page keeps its fields", a
   expect(m.labels()).toContain("Start pluxy");
 });
 
-test("Where: picking the other choice shows its controls only, and switching says what it stops", async () => {
+test("Where: choosing this computer explains what changes for the app and for tools connected directly", async () => {
   const m = await mount(page(remote), settings({ connection_set: () => remote }));
   const titles = all(m.root, "label")
     .filter((l) => m.attr(l, "class") === "where-choice-head")
@@ -1117,13 +1118,38 @@ test("Where: picking the other choice shows its controls only, and switching say
   expect(radios.length).toBe(2);
   need(radios[0], "no radio").checked = true;
   await m.fire(radios[0] as FakeNode, "change");
-  expect(m.text()).toContain(
-    "Switching stops using pluxy.example. Tools set up for it stop getting answers until you switch back.",
-  );
+  expect(m.text()).toContain("The app will manage its own pluxy on this computer.");
+  expect(m.text()).toContain("Tools connected directly to pluxy.example will keep using that address.");
   expect(m.labels()).toContain("Switch to this computer");
   expect(m.labels()).not.toContain("Connected");
   await m.click("Switch to this computer");
   expect(m.commands("connection_set")).toEqual([{ change: { mode: "managed" } }]);
+});
+
+test("switching from a separate local pluxy identifies the address tools keep using", async () => {
+  const address = "http://127.0.0.1:45851";
+  const m = await mount(page({ ...remote, mode: "local", target: address, url: address }), settings());
+  const here = need(whereRadios(m)[0], "no radio");
+  here.checked = true;
+  await m.fire(here, "change");
+  expect(m.text()).toContain("Tools connected directly to 127.0.0.1:45851 will keep using that address.");
+});
+
+test("Hide names masks the connected host and the switch message but keeps the port", async () => {
+  const address = "http://studio.test:33791";
+  const m = await mount(
+    <PrivacyContext.Provider value={privacyMasks(true)}>
+      {page({ ...remote, target: address, url: address, link: "plain" })}
+    </PrivacyContext.Provider>,
+    settings(),
+  );
+  expect(all(m.root, "input").map((i) => i.value)).toContain(address);
+  const here = need(whereRadios(m)[0], "no radio");
+  here.checked = true;
+  await m.fire(here, "change");
+  expect(m.text()).not.toContain("studio.test");
+  expect(m.text()).toContain("Tools connected directly to st***st:33791");
+  expect(m.attr(m.button("Copy"), "aria-label")).toBe("Copy http://st***st:33791");
 });
 
 test("switching away from the app's own pluxy says it stops, and the form there is the first launch form", async () => {
@@ -1139,6 +1165,16 @@ test("switching away from the app's own pluxy says it stops, and the form there 
 test("Where pluxy runs keeps showing the native side's own message when signed in with an error", async () => {
   const m = await mount(page({ ...running, error: "the key could not be kept on this device" }), settings());
   expect(m.text()).toContain("the key could not be kept on this device");
+});
+
+test("a different pluxy at the current address needs a key before the form says Connected", async () => {
+  const m = await mount(page({ ...remote, other_core: true }), settings());
+  expect(m.text()).toContain("A different pluxy answers at pluxy.example");
+  expect(m.labels()).toContain("Enter management key");
+  expect(m.labels()).toContain("Current address");
+  expect(m.labels()).not.toContain("Connected");
+  await m.show(page(remote));
+  expect(m.labels()).toContain("Connected");
 });
 
 test("a saved Tailscale connection reports when Tailscale cannot reach it", async () => {
@@ -1851,4 +1887,10 @@ test("a home that stopped answering offers to show the device without signing ou
   await m.click("Show this computer");
   expect(changed).toEqual([back]);
   expect(m.commands("sign_out")).toEqual([]);
+});
+
+test("Settings distinguish default ports for the same host, including with names hidden", () => {
+  expect(displayAddress("http://studio.test")?.settingsHost).toBe("studio.test:80");
+  expect(displayAddress("https://studio.test:443", privacyMasks(true))?.settingsHost).toBe("st***st:443");
+  expect(displayAddress("http://[::1]:7589")?.settingsHost).toBe("[::1]:7589");
 });

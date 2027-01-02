@@ -27,6 +27,15 @@ On first launch, the app asks where pluxy should run:
 Change it later in Settings. Over plain `http` that Tailscale does not carry, the app warns that
 others on the network could read the key, and asks whether you trust the network.
 
+When you connect by address, check the computer and port at the top of **History & logs**
+before changing what it records. The same address appears in other settings for that copy
+of pluxy. **Hide names** masks the computer name. It leaves the port visible and **Copy**
+still copies the full address.
+
+**Switch to this computer** makes the app manage its own copy. A separately started pluxy
+keeps running, even if it’s on this computer too. Tools pointed directly at that address
+keep using it. To move a tool to the app’s copy, reconnect it in **Tools**.
+
 ### Look at your home from a device
 
 When the pluxy in the app is a [device](devices.md) of your home, the switcher at the top of the sidebar
