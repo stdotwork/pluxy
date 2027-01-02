@@ -84,6 +84,7 @@ scrub_env() {
   export GOCACHE GOMODCACHE
   for name in $(compgen -e); do
     case "$name" in
+      GOMAXPROCS | CARGO_BUILD_JOBS) ;;
       HOME | PATH | USER | LOGNAME | SHELL | TERM | TMPDIR | TZ | LANG | LC_* | GOROOT | GOPATH | GOFLAGS | GOPROXY | GOTOOLCHAIN | GOTMPDIR | GOCACHE | GOMODCACHE | PV_* | PLUXY_TEST_* | PLAYWRIGHT_*) ;;
       *) unset "$name" ;;
     esac
