@@ -443,6 +443,11 @@ mod tests {
             ..before.clone()
         };
         assert!(!unchanged(&before, &other_core));
+        let mut managed = before.clone();
+        managed.target.as_mut().unwrap().mode = Mode::Managed;
+        assert!(unchanged(&managed, &managed));
+        assert!(!unchanged(&before, &managed));
+        assert!(!unchanged(&managed, &before));
         let gone = Pinned {
             target: None,
             ..before.clone()
