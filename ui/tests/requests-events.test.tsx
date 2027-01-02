@@ -8,8 +8,9 @@ import { traceLogAddress } from "../kit/nav";
 import { RequestsPage } from "../kit/pages/requests";
 import { RUNNING_SETTLE_MS, useRunning } from "../kit/pages/requestsLive";
 import { UsagePage } from "../kit/pages/usage";
-import { PrivacyContext, privacyMasks } from "../kit/privacy";
-import { type Kit, KitContext } from "../kit/ui";
+import { PrivacyContext, PrivacyState, privacyMasks } from "../kit/privacy";
+import { Shell } from "../kit/shell";
+import { type Kit, KitContext, useKit } from "../kit/ui";
 import { all, button, mountIn, restoreDom, settle } from "./fakeDom";
 import { RefreshFrame } from "./refreshFrame";
 
@@ -62,7 +63,11 @@ async function mountWith(
     host,
     api: api(host),
     events: createEventHub(host),
-    themes: { resolved: { layout: { tabs: "top", list: "table" } }, subscribe: () => () => {} },
+    themes: {
+      resolved: { layout: { nav: "sidebar", tabs: "top", list: "table" } },
+      connect: () => () => {},
+      subscribe: () => () => {},
+    },
     unauthorized() {},
     toasts: { show() {}, dismiss() {} },
   } as unknown as Kit;
@@ -109,6 +114,84 @@ function requestsAnswer(path: string): Answer {
   if (path.startsWith("/usage?")) return ok({ enabled: true, models: [], series: [] });
   return ok({});
 }
+
+function ReportShell() {
+  const { host, themes } = useKit();
+  const pages = [
+    { id: "requests", title: "Requests", render: () => <RequestsPage /> },
+    { id: "usage", title: "Usage", render: () => <UsagePage /> },
+  ];
+  return <Shell host={host} themes={themes} privacy={new PrivacyState(true, () => {})} pages={pages} />;
+}
+
+const hereId = "c".repeat(32);
+async function reportsAt(hash: string) {
+  location.hash = hash;
+  const home = { name: "Private home", core_id: "b".repeat(32), address: "https://desk.example:7589/" };
+  const link = { state: "linked", name: "Private laptop", core_id: hereId, home, connection: "online" };
+  const page = await mountWith(<ReportShell />, (path) => {
+    if (path === "/link") return ok({ ...link, home: { ...home } });
+    if (path === "/status") return ok({ extensions: [] });
+    if (path === "/spending") return ok({ limits: [] });
+    if (path === "/settings") return ok({ models: { prices: [] }, logs: { request_log: false } });
+    if (path.startsWith("/usage/events"))
+      return ok({ enabled: true, events: [], next: 0, more: false, lost: false });
+    if (path.startsWith("/usage?")) return ok({ enabled: true, total_requests: 0, models: [], series: [] });
+    return requestsAnswer(path);
+  });
+  const shortcut = () => all(page.root, "a").find((a) => a.textContent === "Check this computer at home");
+  const attr = (name: string) => shortcut()?.attributes.find((a) => a.name === name)?.value;
+  return { ...page, link, attr };
+}
+
+test("empty Usage opens only this computer at home, keeping the period and measure", async () => {
+  const page = await reportsAt(
+    "#/usage?range=30d&show=tokens&by=model&key=private&account=work&model=m&provider=p",
+  );
+  expect(page.attr("href")).toBe(
+    `https://desk.example:7589/panel/#/usage?range=30d&show=tokens&device=${hereId}`,
+  );
+  expect(page.reads.filter((r) => r === "/link")).toHaveLength(1);
+  expect(page.root.textContent).toContain("This computer only");
+  expect(page.root.textContent).toContain("Other filters stay here");
+});
+
+test("Requests leaves searches and filters here and follows the current link", async () => {
+  const page = await reportsAt(
+    "#/requests?q=private%40example.org&trace=secret&key=tool&failed=1&when=today",
+  );
+  expect(page.attr("href")).toBe(`https://desk.example:7589/panel/#/requests?device=${hereId}`);
+  expect(page.attr("target")).toBe("_blank");
+  expect(page.attr("rel")).toContain("noreferrer");
+  for (const [connection, address] of [
+    ["offline", "desk.example:7589"],
+    ["connecting", "desk.example:7589"],
+    ["online", ""],
+    ["online", "https://user@desk.example:7589"],
+    ["online", "https://desk.example:7589/?q=private"],
+  ] as const) {
+    page.link.connection = connection;
+    page.link.home.address = address;
+    await page.hear("link.changed");
+    expect(page.attr("href")).toBeUndefined();
+    expect(page.root.textContent).toContain("Reports can arrive later");
+    expect(
+      all(page.root, "a").some(
+        (a) =>
+          a.textContent === "Check link in Devices" &&
+          a.attributes.some((x) => x.name === "href" && x.value === "#/devices"),
+      ),
+    ).toBe(true);
+  }
+  page.link.home.address = "new.example:7589";
+  page.link.core_id = "d".repeat(32);
+  await page.hear("link.changed");
+  expect(page.attr("href")).toBe(`http://new.example:7589/panel/#/requests?device=${"d".repeat(32)}`);
+  page.link.state = "none";
+  await page.hear("link.changed");
+  expect(page.attr("href")).toBeUndefined();
+  expect(page.root.textContent).not.toContain("This computer only");
+});
 
 test("a refused spreadsheet save shows neither a saved count nor a warning about names in the file", async () => {
   const { root, host, click } = await mountWith(

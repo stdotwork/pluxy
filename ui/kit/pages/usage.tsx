@@ -21,7 +21,7 @@ import {
   useAddressQuery,
 } from "./activity";
 import { FilterChip } from "./activityChips";
-import { RecordOff } from "./activityParts";
+import { ActivityScope, RecordOff } from "./activityParts";
 import { activityComputerNames } from "./computers";
 import { CostDriver } from "./costDriver";
 import { Spending } from "./spending";
@@ -571,7 +571,12 @@ export function UsagePage() {
     : read
       ? { phase: "ready", what: "usage", data: read, loading: usage.loading, reload: usage.reload }
       : { phase: "loading", what: "usage", loading: true, reload: usage.reload };
-  const head = <PageHead title={pageTitle("usage")} />;
+  const head = (
+    <>
+      <PageHead title={pageTitle("usage")} />
+      <ActivityScope usage={view} />
+    </>
+  );
   const spending = <Spending accounts={accounts.data?.accounts} keys={keys.data?.keys} nameOf={nameOf} />;
   if (recordingOff)
     return (
