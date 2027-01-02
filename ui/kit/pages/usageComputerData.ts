@@ -27,6 +27,10 @@ export function remainderOf(u: UsageSummary, groups: readonly UsageGroup[]): Usa
     },
     cost_usd: cents((u.cost_usd ?? 0) - sum((g) => g.cost_usd)),
     subscription_cost_usd: cents((u.subscription_cost_usd ?? 0) - sum((g) => g.subscription_cost_usd)),
+    unpriced_subscription_requests: Math.max(
+      0,
+      (u.unpriced_subscription_requests ?? 0) - sum((g) => g.unpriced_subscription_requests),
+    ),
     unpriced_requests: Math.max(0, (u.unpriced_requests ?? 0) - sum((g) => g.unpriced_requests)),
   };
 }

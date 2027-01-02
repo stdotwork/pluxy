@@ -30,6 +30,7 @@ import { PaidAccounts, UsageBreakdown } from "./usageBreakdown";
 import { UsageMovers, UsagePaid, UsageWeek } from "./usageCards";
 import { useLocalLink } from "./usageComputerData";
 import { ComputerFilter, delayedComputers, UsageDelay } from "./usageComputers";
+import { unpricedNote } from "./usageCost";
 import { UsageHistory } from "./usageHistory";
 import { restName } from "./usageLabels";
 import {
@@ -149,10 +150,10 @@ function noteOf(read: UsageRead, measure: Measure, compared: boolean): string {
     const percent = (value / Math.max(1, u.total_requests)) * 100;
     return t("share", { percent: percent < 10 ? percent.toFixed(1) : Math.round(percent) });
   }
-  const unpriced = u.unpriced_requests ?? 0;
-  const inPlan = u.unpriced_subscription_requests ?? 0;
-  if (value === 0 && (measure === "perUse" ? unpriced - inPlan : measure === "inPlan" ? inPlan : 0) > 0)
-    return t("noPrice");
+  if (measure === "perUse" || measure === "inPlan") {
+    const note = unpricedNote(u, measure);
+    if (note) return value ? note : t("noPrice");
+  }
   if (!compared || !read.before) return "";
   return changeWord(value, amountOf(read.before, measure));
 }

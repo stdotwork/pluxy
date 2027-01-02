@@ -1,5 +1,4 @@
 import { type HeatAxis, Heatmap } from "../charts";
-import { exactMoney } from "../parts/cost";
 import { strings } from "../strings";
 import { formatTime, hourRange } from "../time";
 import {
@@ -10,6 +9,7 @@ import {
   type WeekHour,
   weekOffsets,
 } from "./activity";
+import { UsageCost, unpricedNote } from "./usageCost";
 import { changeWord, figure, KindMark, kindName, measureName, type NameOf } from "./usageNames";
 import type { UsageRead } from "./usageRead";
 import { type Measure, moversOf, paidBy, spanFilters, WEEKDAYS, weekOf, yesterdayCosts } from "./usageView";
@@ -139,23 +139,27 @@ export function UsagePaid(props: { read: UsageRead; nameOf: NameOf }) {
                 <i class="ch-swatch" />
                 {t("perUse")}
               </dt>
-              <dd title={exactMoney(perUse)}>{figure(perUse, "perUse")}</dd>
+              <dd>
+                <UsageCost group={read.now} measure="perUse" showZero />
+              </dd>
             </div>
             <div data-paid="plan" title={t("inPlanAbout")}>
               <dt>
                 <i class="ch-swatch" />
                 {t("inPlan")}
               </dt>
-              <dd title={exactMoney(inPlan)}>{figure(inPlan, "inPlan")}</dd>
+              <dd>
+                <UsageCost group={read.now} measure="inPlan" showZero />
+              </dd>
             </div>
           </dl>
           <ul class="usage-paid-rows">
             {rows.slice(0, PAID_SHOWN).map((r) => {
-              const name = nameOf("account", r.id, r.label);
+              const name = nameOf("account", r.group.name, r.group.label);
               return (
-                <li key={r.id}>
-                  <a href={requestsHref({ ...filters, account: r.id })}>
-                    <KindMark by="account" id={r.id} name={name} provider={r.provider} />
+                <li key={r.group.name}>
+                  <a href={requestsHref({ ...filters, account: r.group.name })}>
+                    <KindMark by="account" id={r.group.name} name={name} provider={r.group.provider} />
                     <span class="usage-paid-name">{name}</span>
                     <span class="usage-paid-bar" aria-hidden="true">
                       {r.perUse > 0 && <i data-paid="use" style={{ width: `${(r.perUse / most) * 100}%` }} />}
@@ -164,17 +168,17 @@ export function UsagePaid(props: { read: UsageRead; nameOf: NameOf }) {
                       )}
                     </span>
                     <span class="usage-paid-amount">
-                      {r.perUse > 0 && (
+                      {(r.perUse > 0 || unpricedNote(r.group, "perUse")) && (
                         <span data-paid="use">
                           <i class="ch-swatch" />
-                          {figure(r.perUse, "perUse")}
+                          <UsageCost group={r.group} measure="perUse" />
                           <span class="sr-only">{t("perUse")}</span>
                         </span>
                       )}
-                      {r.inPlan > 0 && (
+                      {(r.inPlan > 0 || unpricedNote(r.group, "inPlan")) && (
                         <span data-paid="plan">
                           <i class="ch-swatch" />
-                          {figure(r.inPlan, "inPlan")}
+                          <UsageCost group={r.group} measure="inPlan" />
                           <span class="sr-only">{t("inPlan")}</span>
                         </span>
                       )}
