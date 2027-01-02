@@ -301,20 +301,23 @@ func TestHeldModelErrorSaysWhy(t *testing.T) {
 		{"a mix", []Account{served("a", HealthDisabled), served("b", HealthNeedsLogin)}, "",
 			`no account can serve model "m": every account that serves it is turned off or needs a new sign-in`},
 		{"pinned turned off", []Account{served("a", HealthDisabled), served("b", HealthNeedsLogin)}, "a",
-			`account "a" cannot serve model "m": it is turned off`},
+			`account "%s" cannot serve model "m": it is turned off`},
 		{"pinned needs a sign-in", []Account{served("a", HealthDisabled), served("b", HealthNeedsLogin)}, "b",
-			`account "b" cannot serve model "m": it needs a new sign-in`},
+			`account "%s" cannot serve model "m": it needs a new sign-in`},
 		{"no held account serves it", []Account{{ID: "a", Models: []ModelEntry{{Name: "other"}}}}, "",
 			`no account serves model "m". pluxy serves: other. Set the tool's model to one of them, or add a model alias to an account so that "m" goes to one of them.`},
 		{"pinned account that does not exist", []Account{served("a", HealthDisabled)}, "nobody",
-			`account "nobody" does not exist or does not serve model "m"`},
+			`the requested account does not exist or does not serve model "m"`},
 		{"pinned account that does not serve it", []Account{served("a", HealthDisabled), {ID: "c", Models: []ModelEntry{{Name: "other"}}}}, "c",
-			`account "c" does not exist or does not serve model "m"`},
+			`pinned account "%s" does not serve model "m"`},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			h := newHarness(t, Config{}, c.accounts...)
 			req := h.req("m")
 			req.Pin = c.pin
+			if c.pin != "" && c.pin != "nobody" {
+				c.want = fmt.Sprintf(c.want, h.public(c.pin))
+			}
 			e := lastError(t, h.run(req))
 			if e.Message != c.want {
 				t.Errorf("message = %q, want %q", e.Message, c.want)

@@ -90,6 +90,9 @@ func TestSessionPinLeavesModelsItsAccountDoesNotServe(t *testing.T) {
 	if last.Type != llm.EventFinish || len(whys) != 1 || !strings.HasPrefix(whys[0], "a:") || whys[0] == "a:"+WhyPinned {
 		t.Errorf("model b does not serve: attempts %v, last %+v; want a, not pinned, served", whys, last)
 	}
+	if e := lastError(t, h.run(sessionReq("missing", "s1"))); e.Code != llm.CodeNotFound || e.PinnedAccount != "" {
+		t.Errorf("unrelated session pin on an unknown model: %q, pin %q", e.Code, e.PinnedAccount)
+	}
 	whys, _ = h.whys(sessionReq("m1", "s1"))
 	if len(whys) != 1 || whys[0] != "b:"+WhyPinned {
 		t.Errorf("model b serves: attempts %v, want b pinned", whys)
@@ -312,6 +315,11 @@ func TestSessionPinIsSetAsideForARequestItsAccountsProviderCannotTake(t *testing
 	req.Only = "only provider x takes it"
 	if whys, last := h.whys(req); last.Type != llm.EventFinish || len(whys) != 1 || whys[0] == "a:"+WhyPinned || !strings.HasPrefix(whys[0], "a:") {
 		t.Errorf("attempts %v, last %+v; want a, not pinned, served", whys, last)
+	}
+	req.Pin = "b"
+	whys, last := h.whys(req)
+	if e := last.Error; len(whys) != 0 || e == nil || e.PinnedAccount != h.public("b") || !strings.Contains(e.Message, req.Only) {
+		t.Errorf("explicit pin to an incompatible provider: attempts %v, error %+v", whys, e)
 	}
 }
 

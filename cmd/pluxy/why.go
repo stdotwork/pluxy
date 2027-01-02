@@ -41,7 +41,7 @@ func runWhy(x *invocation) error {
 	local := !fromDevice(e)
 	o := x.around(local, false)
 	var models []string
-	if local && e.ErrorCode == "not_found" {
+	if local && e.ErrorCode == "not_found" && e.PinnedAccount == "" {
 		var r management.ModelsReply
 		_, _ = x.client.Call(x.ctx, http.MethodGet, "/models", nil, nil, &r)
 		for _, m := range r.Models {
@@ -440,7 +440,7 @@ func (o *overview) whyNext(e usage.Event, models []string) []problem {
 		}
 	}
 	switch {
-	case e.ErrorCode == "not_found":
+	case e.ErrorCode == "not_found" && e.PinnedAccount == "":
 		var all []named
 		for _, m := range models {
 			all = append(all, named{id: m})

@@ -204,7 +204,7 @@ func TestUsageRecordsRequests(t *testing.T) {
 		t.Errorf("streamed request's event: %+v", streamed)
 	}
 	if !refused.Failed || refused.Status != 404 || refused.ErrorCode != "not_found" || refused.Account != "" || refused.ID != refusedTrace ||
-		!strings.Contains(refused.Error, `account "nobody" does not exist`) || refused.RetryAt != nil || refused.Tokens.Total != nil {
+		!strings.Contains(refused.Error, "account does not exist") || strings.Contains(refused.Error, "nobody") || refused.RetryAt != nil || refused.Tokens.Total != nil {
 		t.Errorf("refused request's event: %+v", refused)
 	}
 

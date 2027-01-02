@@ -110,32 +110,40 @@ func (c *call) findTargets(accounts []*Account) *llm.Event {
 
 func (c *call) noTarget(accounts []*Account) *llm.Error {
 	r, model := c.r, c.req.LLM.Model
-	var msg string
+	var msg, pin string
+	var pinned *Account
+	if c.req.Pin != "" {
+		if i := slices.IndexFunc(accounts, c.pinned); i >= 0 {
+			pinned = accounts[i]
+			pin = r.state.PublicID(pinned.ID)
+		}
+	}
 	waiting := r.waitingFor(c.req.Caller)
 	switch {
 	case len(c.held) != 0:
-		msg = heldMessage(c.held, model, c.req.Pin)
+		msg = heldMessage(c.held, model, pin)
 		if c.req.Only != "" {
 			msg += "; " + c.req.Only
 		}
 		if slices.ContainsFunc(c.held, func(t target) bool { return t.a.Held == HealthWaitingForHome }) {
 			return WaitingForHomeError(msg)
 		}
-	case c.req.Pin != "" && slices.ContainsFunc(quotaOnly(accounts), c.pinned):
+	case pinned != nil && pinned.QuotaOnly:
 		return &llm.Error{Code: llm.CodeNotFound, ProviderCode: "account_quota_only",
-			Message: fmt.Sprintf("account %q only shows its quota: pluxy sends it no requests", c.req.Pin)}
+			Message: fmt.Sprintf("account %q only shows its quota: pluxy sends it no requests", pin)}
+	case pinned != nil:
+		msg = fmt.Sprintf("pinned account %q does not serve model %q", pin, model)
+		if c.req.Only != "" && !c.req.takes(pinned) {
+			msg = fmt.Sprintf("pinned account %q cannot take this request: %s", pin, c.req.Only)
+		}
+		return &llm.Error{Code: llm.CodeNotFound, ProviderCode: "model_not_found", Message: msg, PinnedAccount: pin}
 	case c.req.Pin != "":
-		msg = fmt.Sprintf("account %q does not exist or does not serve model %q", c.req.Pin, model)
-		if !slices.ContainsFunc(accounts, c.pinned) {
-			if w, ok := pinnedWaiting(waiting, c.req.Pin, r.state); ok {
-				return &llm.Error{Code: llm.CodeNotFound, ProviderCode: "model_not_found",
-					Message: fmt.Sprintf("account %q cannot serve model %q: %s", c.req.Pin, model, waitingWhy(w))}
-			}
-			return &llm.Error{Code: llm.CodeNotFound, Message: msg, ProviderCode: ProviderAccountNotFound}
+		if w, ok := pinnedWaiting(waiting, c.req.Pin, r.state); ok {
+			return &llm.Error{Code: llm.CodeNotFound, ProviderCode: "model_not_found",
+				Message: fmt.Sprintf("account %q cannot serve model %q: %s", r.state.PublicID(w.ID), model, waitingWhy(w))}
 		}
-		if c.req.Only != "" && slices.ContainsFunc(accounts, func(a *Account) bool { return c.pinned(a) && !c.req.takes(a) }) {
-			msg = fmt.Sprintf("account %q cannot take this request: %s", c.req.Pin, c.req.Only)
-		}
+		return &llm.Error{Code: llm.CodeNotFound, ProviderCode: ProviderAccountNotFound,
+			Message: fmt.Sprintf("the requested account does not exist or does not serve model %q", model)}
 	case c.req.Only != "" && model != "":
 		msg = fmt.Sprintf("no account that can take this request serves model %q: %s", model, c.req.Only)
 	case c.req.Only != "":

@@ -119,7 +119,7 @@ func TestNamingAKeptAccountDoesNotOpenIt(t *testing.T) {
 	req.Caller, req.Pin = claudeKey, "work"
 	e := lastError(t, h.run(req))
 	h.wantAttempts()
-	if !strings.Contains(e.Message, "kept for other tools") {
+	if e.PinnedAccount != h.public("work") || !strings.Contains(e.Message, "kept for other tools") || strings.Contains(e.Message, `"work"`) {
 		t.Errorf("error = %q", e.Message)
 	}
 }
@@ -136,6 +136,15 @@ func TestALimitedKeySeesOnlyItsModelsAndNoOtherAccount(t *testing.T) {
 	e := lastError(t, h.as(friendKey("shared"), "a"))
 	if !strings.Contains(e.Message, "this key may use") || strings.Contains(e.Message, "secret-work") || e.Explain != nil && len(e.Explain.LeftOut) > 0 {
 		t.Errorf("error = %q (%+v)", e.Message, e.Explain)
+	}
+	req := h.req("a")
+	req.Caller = friendKey("shared")
+	for _, pin := range []string{"secret-work", h.public("secret-work"), "untrusted-pin", "acc_1234abcd"} {
+		req.Pin = pin
+		e := lastError(t, h.run(req))
+		if e.ProviderCode != ProviderAccountNotFound || e.PinnedAccount != "" || strings.Contains(e.Message, pin) {
+			t.Errorf("unknown pin %q: %+v", pin, e)
+		}
 	}
 }
 

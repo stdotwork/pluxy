@@ -204,10 +204,12 @@ func TestCapabilityAndPin(t *testing.T) {
 	req := h.req("m1")
 	req.Pin = "c"
 	h.run(req)
-	req.Pin = "b"
-	evs := h.run(req)
-	if e := evs[0].Error; e == nil || e.Code != llm.CodeNotFound {
-		t.Errorf("pin to an account without the model: %+v, want not_found", evs[0])
+	for _, pin := range []string{"b", h.public("b")} {
+		req.Pin = pin
+		e := lastError(t, h.run(req))
+		if e.Code != llm.CodeNotFound || e.ProviderCode != "model_not_found" || e.PinnedAccount != h.public("b") {
+			t.Errorf("model missing on pin %q: code %q, provider code %q, pin %q", pin, e.Code, e.ProviderCode, e.PinnedAccount)
+		}
 	}
 	h.wantAttempts("b", "c")
 }

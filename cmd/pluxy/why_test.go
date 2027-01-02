@@ -60,6 +60,8 @@ func TestWhyTellsTheStoryOfARequest(t *testing.T) {
 		{"nobody could take it", usage.Event{Model: "m", Timestamp: now, Failed: true, Status: 429, ErrorCode: "quota", RetryAt: &soon,
 			LeftOut: []llm.LeftOut{{Account: "acc_1", State: "exhausted", Until: &soon}, {Account: "acc_3", State: "needs_login"}}},
 			[]string{"✗ m failed", "No account could take it.", "limit used up, back 11:00", "needs sign-in", "→ pluxy account login old-laptop", "in 1h"}, "Why "},
+		{"the pin excludes the model", usage.Event{Model: "claude-sonnet", Timestamp: now, Failed: true, Status: 404, ErrorCode: "not_found", PinnedAccount: "acc_1"},
+			[]string{"pinned to Work", "change the pin", "pluxy route claude-sonnet --account acc_1"}, "pluxy models"},
 		{"nothing serves the model", usage.Event{Model: "claude-sonet", Timestamp: now, Failed: true, Status: 404, ErrorCode: "not_found"},
 			[]string{"No account here serves claude-sonet.", "Did the tool mean claude-sonnet?", "→ pluxy models"}, "pluxy log request"},
 		{"the model is listed now", usage.Event{Model: "claude-sonnet", Timestamp: now, Failed: true, Status: 404, ErrorCode: "not_found"},
