@@ -179,7 +179,64 @@ func TestServesAGzipCopyToClientsThatAcceptIt(t *testing.T) {
 }
 
 func TestEachFormRevalidatesWithItsOwnETag(t *testing.T) {
-	h := Handler(sized, nil)
+	checkRevalidation(t, Handler(sized, nil))
+}
+
+func TestServesPrecompressedScriptsAtTheirOriginalURL(t *testing.T) {
+	var packed bytes.Buffer
+	zw := gzip.NewWriter(&packed)
+	zw.Name = "original.js"
+	if _, err := zw.Write(script); err != nil {
+		t.Fatal(err)
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	const name = "app-1a2b3c4d.js"
+	const url = "/panel/" + name
+	assets := &countedFS{FS: fstest.MapFS{
+		"index.html": sized["index.html"],
+		name + ".gz": {Data: packed.Bytes()},
+	}}
+	h := Handler(assets, nil)
+	if n := assets.opened.Load(); n != 0 {
+		t.Errorf("making the handler opened %d files, want none", n)
+	}
+	if w := serve(t, h, "GET", url+".gz"); w.Code != http.StatusNotFound {
+		t.Errorf("GET %s.gz: status %d, want 404", url, w.Code)
+	}
+	for _, c := range []struct {
+		accept, encoding string
+		want             []byte
+	}{
+		{"gzip", "gzip", packed.Bytes()},
+		{"gzip;q=0", "", script},
+	} {
+		w := serve(t, h, "GET", url, "Accept-Encoding", c.accept)
+		if w.Code != http.StatusOK || !bytes.Equal(w.Body.Bytes(), c.want) {
+			t.Fatalf("GET %s with %s: status %d, %d bytes, want 200 and %d original bytes", url, c.accept, w.Code, w.Body.Len(), len(c.want))
+		}
+		for header, want := range map[string]string{
+			"Content-Encoding":        c.encoding,
+			"Content-Type":            "text/javascript; charset=utf-8",
+			"Cache-Control":           "public, max-age=31536000, immutable",
+			"Content-Security-Policy": CSP,
+			"Vary":                    "Accept-Encoding",
+		} {
+			if got := w.Header().Get(header); got != want {
+				t.Errorf("GET %s with %s: %s = %q, want %q", url, c.accept, header, got, want)
+			}
+		}
+		w = serve(t, h, "GET", url, "Accept-Encoding", c.accept, "Range", "bytes=5-16")
+		if w.Code != http.StatusPartialContent || !bytes.Equal(w.Body.Bytes(), c.want[5:17]) {
+			t.Errorf("range with %s: status %d, body %q", c.accept, w.Code, w.Body.Bytes())
+		}
+	}
+	checkRevalidation(t, h)
+}
+
+func checkRevalidation(t *testing.T, h http.Handler) {
+	t.Helper()
 	const js = "/panel/app-1a2b3c4d.js"
 	plain := serve(t, h, "GET", js).Header().Get("ETag")
 	zipped := serve(t, h, "GET", js, "Accept-Encoding", "gzip").Header().Get("ETag")
