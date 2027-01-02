@@ -8,6 +8,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"strings"
 	"sync"
@@ -24,6 +25,10 @@ const listenSecret = "sk-listen-secret-97531"
 func listenFake(mode string) {
 	minor, ops := protocol.HostMinor, []string{protocol.OpAttach}
 	switch mode {
+	case "listen-76":
+		minor = 76
+	case "listen-current":
+		minor = protocol.Minor
 	case "listen-old":
 		minor = protocol.HostMinor - 1
 	case "listen-noattach":
@@ -292,6 +297,60 @@ func TestListenerGetsEventsInOrderWithWhatItLostCounted(t *testing.T) {
 	}
 	if dropped == 0 || uint64(len(events))+dropped != burst+1 {
 		t.Fatalf("%d events read and %d lost, want some lost and %d in all", len(events), dropped, burst+1)
+	}
+}
+
+func TestUsageDetailsRequireMinor77(t *testing.T) {
+	const success = `{"seq":7,"timestamp":"2026-12-01T09:30:00Z","endpoint":"/v1/chat/completions","stream":false,"model":"m","chain_step":2,"chain_model":"reserve","reply_note":"empty","failed":false,"latency_ms":42,"tokens":{},"cost_usd":0.05,"cost_estimated":true}`
+	const failure = `{"seq":8,"timestamp":"2026-12-01T09:31:00Z","endpoint":"/v1/chat/completions","stream":false,"model":"m","pinned_account":"acc_12345678","failed":true,"status":429,"latency_ms":1,"tokens":{}}`
+	for _, mode := range []string{"listen-76", "listen-current"} {
+		t.Run(mode, func(t *testing.T) {
+			records := []string{success, failure}
+			fake := &fakeHostCalls{feed: make(chan protocol.Event, 2), answering: json.RawMessage(`{"events":[` + success + `,` + failure + `],"next":8,"more":true}`)}
+			_, dir := startListener(t, listener{mode: mode, events: []string{protocol.EventRequestFinished}, permissions: []string{protocol.PermUsageRead},
+				calls: []protocol.AttachFrame{hostCall("h-1", protocol.HostUsageQuery, protocol.UsageQuery{Limit: 2})}}, fake)
+			for i, record := range records {
+				fake.feed <- protocol.Event{ID: uint64(i + 1), Type: protocol.EventRequestFinished, At: time.Now().UTC(), Data: json.RawMessage(record)}
+			}
+			var page struct {
+				Events []json.RawMessage
+				Next   uint64
+				More   bool
+			}
+			result := waitResults(t, dir, 1)["h-1"]
+			if err := json.Unmarshal(result.Result, &page); err != nil || len(page.Events) != 2 || page.Next != 8 || !page.More {
+				t.Fatalf("usage.query = %+v, %v", result, err)
+			}
+			var events []json.RawMessage
+			for deadline := time.Now().Add(10 * time.Second); len(events) < 2; time.Sleep(5 * time.Millisecond) {
+				events = events[:0]
+				for _, f := range readFrames(t, dir) {
+					if f.Event != nil && f.Event.Type == protocol.EventRequestFinished {
+						events = append(events, f.Event.Data)
+					}
+				}
+				if time.Now().After(deadline) {
+					t.Fatalf("got %d request.finished events, want 2", len(events))
+				}
+			}
+			for i, record := range records {
+				var want map[string]json.RawMessage
+				if err := json.Unmarshal([]byte(record), &want); err != nil {
+					t.Fatal(err)
+				}
+				if mode == "listen-76" {
+					for _, key := range []string{"chain_model", "reply_note", "pinned_account", "cost_estimated"} {
+						delete(want, key)
+					}
+				}
+				for path, data := range map[string]json.RawMessage{"request.finished": events[i], "usage.query": page.Events[i]} {
+					var got map[string]json.RawMessage
+					if err := json.Unmarshal(data, &got); err != nil || !reflect.DeepEqual(got, want) {
+						t.Errorf("%s: got %s, want %s", path, data, want)
+					}
+				}
+			}
+		})
 	}
 }
 

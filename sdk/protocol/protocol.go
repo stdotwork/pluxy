@@ -28,7 +28,10 @@ const Version = 0
 // describe (Info.ProtocolMinor); core uses what a minor version adds only with an extension that
 // reports it. Minor 21 adds what a package is (title, summary, kind) to the manifest and registry
 // index, and changes no call.
-const Minor = 76
+const Minor = 77
+
+// UsageDetailsMinor adds ChainModel, ReplyNote, PinnedAccount and CostEstimated to UsageRecord.
+const UsageDetailsMinor = 77
 
 // KeyEndpointFormatsMinor is the minor version that adds Info.KeyEndpointFormats.
 const KeyEndpointFormatsMinor = 76

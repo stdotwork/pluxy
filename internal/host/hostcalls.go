@@ -52,12 +52,44 @@ func (e *Extension) listen() {
 				if !open {
 					return
 				}
+				if ev.Type == protocol.EventRequestFinished && e.info.ProtocolMinor < protocol.UsageDetailsMinor {
+					ev.Data = downgradeFinished(ev.Data)
+				}
 				if !a.sendWait(protocol.AttachFrame{Type: protocol.TypeEvent, ID: e.nextID(), Event: &ev}) {
 					return
 				}
 			}
 		}
 	}()
+}
+
+func downgradeFinished(data json.RawMessage) json.RawMessage {
+	var record protocol.UsageRecord
+	if json.Unmarshal(data, &record) != nil {
+		return nil
+	}
+	downgradeUsageRecord(&record)
+	b, _ := json.Marshal(record)
+	return b
+}
+
+func downgradeUsagePage(data json.RawMessage) (json.RawMessage, *llm.Error) {
+	var page protocol.UsagePage
+	if err := json.Unmarshal(data, &page); err != nil {
+		return nil, &llm.Error{Code: llm.CodeInternal, Message: err.Error()}
+	}
+	for i := range page.Events {
+		downgradeUsageRecord(&page.Events[i])
+	}
+	b, _ := json.Marshal(page)
+	return b, nil
+}
+
+func downgradeUsageRecord(r *protocol.UsageRecord) {
+	r.ChainModel = ""
+	r.ReplyNote = ""
+	r.PinnedAccount = ""
+	r.CostEstimated = false
 }
 
 var paramsLimit = map[string]int{
@@ -151,6 +183,9 @@ func (a *attachment) serveHostCall(method string, params json.RawMessage, limit 
 	answered := make(chan hostAnswer, 1)
 	go func() {
 		result, err := e.opts.Host.Call(ctx, e.manifest.ID, method, params)
+		if err == nil && method == protocol.HostUsageQuery && e.info.ProtocolMinor < protocol.UsageDetailsMinor {
+			result, err = downgradeUsagePage(result)
+		}
 		answered <- hostAnswer{result, err}
 	}()
 	late := &llm.Error{Code: llm.CodeUnavailable, Message: fmt.Sprintf(unansweredCallNote, limit)}
