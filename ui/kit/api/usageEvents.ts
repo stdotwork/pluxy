@@ -34,6 +34,7 @@ export interface UsageEvent {
   chain_step?: number;
   chain_model?: string;
   why?: string;
+  pinned_account?: string;
   attempts?: number;
   tried?: UsageTried[];
   left_out?: UsageLeftOut[];

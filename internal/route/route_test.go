@@ -1840,7 +1840,7 @@ func TestCoolingErrorNeverSaysZero(t *testing.T) {
 	h.runOK("m")
 
 	for _, wait := range []time.Duration{0, -time.Second} {
-		e := coolingError("m", wait, nil)
+		e := coolingError("m", wait, nil, false)
 		if !strings.HasSuffix(e.Message, "try again in 1s") || e.RetryAfterMS != 1000 {
 			t.Errorf("wait %v: %q, retry_after_ms %d; want try again in 1s and 1000", wait, e.Message, e.RetryAfterMS)
 		}

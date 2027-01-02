@@ -16,6 +16,7 @@ import (
 	"github.com/coder/websocket"
 
 	"github.com/stdotwork/pluxy/internal/route"
+	"github.com/stdotwork/pluxy/internal/usage"
 	"github.com/stdotwork/pluxy/sdk"
 	"github.com/stdotwork/pluxy/sdk/format/openaichat"
 	"github.com/stdotwork/pluxy/sdk/llm"
@@ -478,5 +479,54 @@ func TestAccountAPersonMustFixStopsTheClientOnEveryTransportInEveryMode(t *testi
 				}
 			})
 		}
+	}
+}
+
+func TestPinnedQuotaFailureDoesNotExhaustOtherAccounts(t *testing.T) {
+	const side = "side-project"
+	const body = `{"model":"m","messages":[{"role":"user","content":"hi"}]}`
+	state := route.NewState()
+	var attempts []string
+	attempt := func(_ context.Context, _ string, a protocol.Account, _ llm.Request) route.Stream {
+		attempts = append(attempts, a.ID)
+		if a.ID == side {
+			return &events{evs: []llm.Event{{Type: llm.EventError, Error: &llm.Error{Code: llm.CodeQuota, Status: 429,
+				Retryable: true, Scope: llm.ScopeCredential, RetryAfterMS: time.Hour.Milliseconds(), QuotaWindowMinutes: 300}}}}
+		}
+		return &events{evs: []llm.Event{{Type: llm.EventResponseStart, Response: &llm.ResponseInfo{Model: "m"}}, {Type: llm.EventFinish, Finish: &llm.Finish{Reason: llm.FinishStop}}}}
+	}
+	router, err := route.New(route.Config{}, []route.Account{{ID: side}, {ID: "work"}}, attempt, state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var records []usage.Event
+	src := &swapSource{}
+	src.g.Store(&Generation{Config: &Config{ClientKeys: []string{"k"}}, Router: router, Attempt: attempt,
+		Listening: func() bool { return true }, Finished: func(e usage.Event) { records = append(records, e) }})
+	h := NewHandler(src, nil)
+	public := state.PublicID(side)
+	for i, pin := range []string{side, public} {
+		w := postEndpoint(h, "/v1/chat/completions", body, map[string]string{PinHeader: pin})
+		if w.Code != 429 || w.Header().Get("X-Should-Retry") != "false" || !strings.Contains(w.Body.String(), "pinned account") ||
+			strings.Contains(w.Body.String(), side) || strings.Contains(w.Body.String(), "Every account") {
+			t.Errorf("pinned request %d: %d %s", i, w.Code, w.Body)
+		}
+		if len(records) != i+1 {
+			t.Fatalf("got %d records after request %d", len(records), i+1)
+		}
+		e := records[i]
+		if !e.Failed || e.Status != 429 || e.RetryAt == nil || e.PinnedAccount != public || !strings.Contains(e.Error, "pinned account") {
+			t.Errorf("pinned failure: %+v", e)
+		}
+	}
+	if e := records[0]; e.Account != side || e.Attempts != 1 || len(e.Tried) != 1 || e.Why != route.WhyPinned {
+		t.Errorf("upstream refusal: %+v", e)
+	}
+	if e := records[1]; e.Account != "" || e.Attempts != 0 || len(e.Tried) != 0 || e.CostUSD != nil || len(e.LeftOut) != 1 || e.LeftOut[0].Account != public {
+		t.Errorf("blocked before any attempt: %+v", e)
+	}
+	w := postEndpoint(h, "/v1/chat/completions", body, nil)
+	if w.Code != 200 || strings.Join(attempts, ",") != side+",work" {
+		t.Fatalf("unpinned control: %d %s, attempts %v", w.Code, w.Body, attempts)
 	}
 }

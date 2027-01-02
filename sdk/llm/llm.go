@@ -733,7 +733,8 @@ type Error struct {
 	// UsageLimit, set only by core, marks the final usage-limit reply: every account for the
 	// request is out of quota until a reset the upstream named (routing's usage-limit quota
 	// response mode). It never travels over the protocol.
-	UsageLimit *UsageLimit `json:"-"`
+	UsageLimit    *UsageLimit `json:"-"`
+	PinnedAccount string      `json:"-"`
 	// Exhausted, set only by core, marks the error that ends a request no account that serves
 	// its model could take: when the soonest of them can take one again. It never travels over
 	// the protocol.

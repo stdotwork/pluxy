@@ -436,6 +436,10 @@ In a usage event, `chain_step` counts from 1. The optional `chain_model` names t
 that step when it differs from the requested name. `upstream_model` is the name selected for
 the provider and `served_model` is the name the provider reported, when available.
 
+On a failed request, `pinned_account` gives the public ID of the account the pin restricted
+routing to. If the account was already out of quota, the event can have `pinned_account`
+with no `account` or `tried` because pluxy sent nothing upstream.
+
 For a successful native Chat Completions reply, `reply_note` can be `empty` or `reasoning_only`.
 An absent note makes no claim about the contents of the reply.
 

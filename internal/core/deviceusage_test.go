@@ -81,7 +81,7 @@ func TestALentAccountKeepsItsHomesPublicIDOnTheDevice(t *testing.T) {
 		t.Fatal("GET /link did not report an empty usage queue")
 	}
 	c.usage.Add(usage.Event{LinkGeneration: c.node.LinkGeneration(), Timestamp: time.Now().UTC(), Model: "m", Account: "work", PublicID: ids["work"], AccountName: "Work", KeyID: "k1", Label: "laptop tools",
-		ClientIP: "192.168.1.7", ChainStep: 2, ChainModel: "reserve", Tried: nil})
+		ClientIP: "192.168.1.7", ChainStep: 2, ChainModel: "reserve", Failed: true, PinnedAccount: ids["work"]})
 	if pending := linkOf(t, c).UsagePending; pending == nil || *pending != 1 {
 		t.Fatal("GET /link did not count the record waiting for the offline home")
 	}
@@ -101,7 +101,7 @@ func TestALentAccountKeepsItsHomesPublicIDOnTheDevice(t *testing.T) {
 	if err := json.Unmarshal(sc.Bytes(), &line); err != nil {
 		t.Fatal(err)
 	}
-	if line.Seq != 1 || line.Record["chain_model"] != "reserve" || line.Record["account"] != "acc_12345678" || line.Record["account_name"] != "Work" || line.Record["label"] != "laptop tools" {
+	if line.Seq != 1 || line.Record["pinned_account"] != "acc_12345678" || line.Record["chain_model"] != "reserve" || line.Record["account"] != "acc_12345678" || line.Record["account_name"] != "Work" || line.Record["label"] != "laptop tools" {
 		t.Fatalf("the record for the home is %+v, want seq 1 with the home's public ID, the account's name and the key's label", line)
 	}
 	if _, has := line.Record["client_ip"]; has {
@@ -289,7 +289,7 @@ func TestADevicesFailureDetailReachesItsHomeCleaned(t *testing.T) {
 	defer sub.Close()
 	now := time.Now().UTC().Truncate(time.Second)
 	retry := now.Add(time.Hour)
-	sent := sharedUsage{Timestamp: now, Model: "m", Failed: true, Status: 429, ErrorCode: "rate_limit",
+	sent := sharedUsage{Timestamp: now, Model: "m", Failed: true, Status: 429, ErrorCode: "rate_limit", PinnedAccount: "acc_12345678",
 		Error: "slow down\n" + strings.Repeat("x", 400), RetryAt: &retry}
 	if n, err := c.takeDeviceUsage(laptopID, "laptop", []json.RawMessage{sharedRecord(t, sent)}); err != nil || n != 1 {
 		t.Fatalf("takeDeviceUsage = %d, %v", n, err)
@@ -304,6 +304,9 @@ func TestADevicesFailureDetailReachesItsHomeCleaned(t *testing.T) {
 		t.Fatalf("GET /usage/events = %d (%s)", r.Code, r.Body)
 	}
 	e := events.Events[0]
+	if e.PinnedAccount != sent.PinnedAccount || e.Account != "" || e.Attempts != 0 {
+		t.Errorf("home's pinned request: %+v", e)
+	}
 	if !strings.HasPrefix(e.Error, "slow down x") || strings.Contains(e.Error, "\n") || utf8.RuneCountInString(e.Error) != usage.MaxErrorRunes || e.RetryAt == nil || !e.RetryAt.Equal(retry) {
 		t.Errorf("home's event: error %q, retry_at %v", e.Error, e.RetryAt)
 	}

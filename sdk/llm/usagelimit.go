@@ -9,7 +9,8 @@ import (
 // UsageLimit is what core's usage-limit reply says: every account ("credential") for Model is out
 // of quota until ResetsAt, so the client should stop until then rather than retry.
 type UsageLimit struct {
-	Model string
+	Model  string
+	Pinned bool
 	// Provider is the provider every account for the request belongs to; empty when they
 	// belong to several.
 	Provider string
@@ -28,7 +29,9 @@ const longWindowMinutes = 24 * 60
 
 func (u *UsageLimit) Message() string {
 	who, limit := "Every account", "usage limit"
-	if u.Provider != "" {
+	if u.Pinned {
+		who = "The pinned account"
+	} else if u.Provider != "" {
 		who = "Every " + u.Provider + " account"
 	}
 	if u.Model != "" {

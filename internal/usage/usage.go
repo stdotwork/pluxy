@@ -107,6 +107,7 @@ type Event struct {
 	ChainModel    string        `json:"chain_model,omitempty"`
 	ReplyNote     string        `json:"reply_note,omitempty"`
 	Why           string        `json:"why,omitempty"`
+	PinnedAccount string        `json:"pinned_account,omitempty"`
 	Attempts      int           `json:"attempts,omitempty"`
 	Tried         []llm.Tried   `json:"tried,omitempty"`
 	LeftOut       []llm.LeftOut `json:"left_out,omitempty"`
@@ -369,7 +370,7 @@ func (s *Store) add(e Event, keep bool) (uint64, Event, func(Event), bool) {
 
 func (e *Event) share() {
 	for _, s := range []*string{&e.Endpoint, &e.Model, &e.ChainModel, &e.UpstreamModel, &e.ServedModel, &e.Provider, &e.Account, &e.AccountName,
-		&e.Why, &e.KeyID, &e.Label, &e.Package, &e.Device, &e.DeviceName, &e.ClientIP, &e.ErrorCode, &e.Error, &e.AccountKind,
+		&e.Why, &e.PinnedAccount, &e.KeyID, &e.Label, &e.Package, &e.Device, &e.DeviceName, &e.ClientIP, &e.ErrorCode, &e.Error, &e.AccountKind,
 		&e.CostMissing, &e.CostSource} {
 		if *s != "" {
 			*s = unique.Make(*s).Value()
