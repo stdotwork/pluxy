@@ -232,11 +232,14 @@ func TestAccountShowAndGlance(t *testing.T) {
 		t.Fatalf("account show: exit %d, stderr %q, calls %+v", code, errOut, got)
 	}
 	mustContain(t, "account show", out, "acc_1", "work", "pluxy/claude", "subscription", "healthy")
-	out, errOut, code, got = runRecording(t, `{"needs_you":2,"pools":[{"extension":"pluxy/claude","title":"Claude","accounts":3,"limits":[{"id":"five_hour","label":"5 hours","left_percent":40}]}]}`, "glance")
+	out, errOut, code, got = runRecording(t, `{"needs_you":2,"pools":[
+		{"extension":"pluxy/claude","title":"Claude","accounts":3,"limits":[{"id":"five_hour","label":"5 hours","left_percent":27,"resets_at":1900000000}]},
+		{"extension":"pluxy/antigravity","title":"Antigravity","accounts":1,"limits":[{"id":"window_18000","label":"5-hour limit","left_percent":38}]}
+	]}`, "glance")
 	if code != exitOK || errOut != "" || len(got) != 1 || got[0].path != "/glance" {
 		t.Fatalf("glance: exit %d, stderr %q, calls %+v", code, errOut, got)
 	}
-	mustContain(t, "glance", out, "2 accounts need you", "Claude", "5 hours", "40% left")
+	mustContain(t, "glance", out, "2 accounts need you", "Claude", "5 hours", "27% left", "counts equally in the average", "NEXT RESET", "5-hour limit*", "model group with the least left")
 	out, errOut, code, _ = runRecording(t, `{"needs_you":0,"pools":[]}`, "glance")
 	if code != exitOK || errOut != "" || !strings.Contains(out, "Nothing needs you") {
 		t.Fatalf("glance zero: exit %d, out %q, stderr %q", code, out, errOut)

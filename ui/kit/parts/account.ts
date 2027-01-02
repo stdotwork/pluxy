@@ -213,6 +213,9 @@ const isWindow = (l: QuotaLimit) => !l.feature && !l.models?.length && (l.window
 
 const isGroupWindow = (l: QuotaLimit) => !l.feature && !!l.models?.length && (l.window_seconds ?? 0) > 0;
 
+export const showsModelGroups = (limits: QuotaLimit[]) =>
+  limits.some(isGroupWindow) && !limits.some(isWindow);
+
 function tightestGroupWindows(limits: QuotaLimit[]): QuotaLimit[] {
   const tightest = new Map<number, QuotaLimit>();
   for (const l of limits.filter(isGroupWindow)) {

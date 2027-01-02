@@ -1,9 +1,11 @@
 import { clockText } from "../base";
+import { showsModelGroups } from "../parts/account";
 import { strings } from "../strings";
 import type { ProviderGlance } from "./home.helpers";
 
 const t = strings("servingWords", {
   serving: "Ready",
+  grouped: "Model group with least left",
   servingAll: "{n} ready",
   servingOf: "{serving} of {total} ready",
   outUntil: "Out until {when}",
@@ -30,9 +32,18 @@ function words(g: ProviderGlance, now: number): string {
 }
 
 export function ServingWords(props: { glance: ProviderGlance; now: number }) {
+  const grouped = props.glance.members.some(
+    ({ windows }) => windows?.state === "read" && showsModelGroups(windows.limits),
+  );
   return (
     <span class="serving-words" data-tone={props.glance.state === "out" ? "bad" : undefined}>
       {words(props.glance, props.now)}
+      {grouped && (
+        <>
+          <br />
+          {t("grouped")}
+        </>
+      )}
     </span>
   );
 }

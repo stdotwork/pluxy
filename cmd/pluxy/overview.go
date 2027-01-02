@@ -281,10 +281,14 @@ func (o *overview) accountLines(width int, chosen string) []line {
 	case width < 80:
 		bar = 4
 	}
+	grouped := map[string]bool{}
 	var shorts, longs []*window
 	for _, a := range o.accounts {
 		s, l := accountWindows(a, now)
 		shorts, longs = append(shorts, s), append(longs, l)
+		if s != nil && s.narrowed || l != nil && l.narrowed {
+			grouped[a.Extension] = true
+		}
 	}
 	cols := []column{{head: "Accounts", min: 14}, {head: windowHead(shorts, "Short limit left", width < 80), drop: 1}, {head: windowHead(longs, "Long limit left", width < 80), drop: 2}, {head: "Now", min: 13}}
 	var rows [][]line
@@ -292,7 +296,11 @@ func (o *overview) accountLines(width int, chosen string) []line {
 	for i, a := range o.accounts {
 		if a.Extension != provider {
 			provider = a.Extension
-			rows = append(rows, []line{{swatch(slotOf("provider", provider), "● "), {text: providerTitle(provider), tone: strong}}})
+			head := line{swatch(slotOf("provider", provider), "● "), {text: providerTitle(provider), tone: strong}}
+			if grouped[provider] {
+				head = head.say(quiet, " · model group with the least left per limit").cut(width)
+			}
+			rows = append(rows, []line{head})
 		}
 		t, state := o.accountState(a)
 		mark, name := "  ", span{text: shownName(a)}

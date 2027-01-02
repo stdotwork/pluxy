@@ -53,6 +53,16 @@ fn text<'a>(v: &'a Value, key: &str) -> Option<&'a str> {
         .filter(|s| !s.is_empty())
 }
 
+pub(crate) fn averaged(pool: &Value) -> bool {
+    pool["accounts"].as_u64().is_some_and(|n| n > 1)
+}
+
+pub(crate) fn model_group(id: &str) -> bool {
+    id.strip_prefix("window_")
+        .and_then(|s| s.parse::<i64>().ok())
+        .is_some_and(|seconds| seconds > 0)
+}
+
 fn signed_out(account: &Value) -> bool {
     account.get("disabled").and_then(Value::as_bool) != Some(true)
         && account
@@ -237,15 +247,20 @@ impl Seen {
                     .get("resets_at")
                     .and_then(Value::as_i64)
                     .filter(|t| *t > 0)
-                    .map(|t| format!(" Resets {}.", clock(t)))
+                    .map(|t| format!(" Next reset {}.", clock(t)))
                     .unwrap_or_default();
                 new.push(Named {
                     id: key,
                     title: match level {
+                        _ if model_group(id) => format!("Low {title} quota for a model group"),
                         Some(Level::Out) => format!("{title} is used up"),
                         _ => format!("{title} is nearly used up"),
                     },
-                    body: format!("{}% of the {label} left.{resets}", left.max(0)),
+                    body: format!(
+                        "{}% of the {label} left{}.{resets}",
+                        left.max(0),
+                        if averaged(pool) { " on average" } else { "" }
+                    ),
                 });
             }
         }
@@ -320,13 +335,13 @@ mod tests {
         assert!(told(40).is_empty());
         assert_eq!(
             told(9),
-            ["Claude is nearly used up | 9% of the 5-hour limit left. Resets at 60."]
+            ["Claude is nearly used up | 9% of the 5-hour limit left on average. Next reset at 60."]
         );
         assert!(told(12).is_empty());
         assert!(told(8).is_empty());
         assert_eq!(
             told(0),
-            ["Claude is used up | 0% of the 5-hour limit left. Resets at 60."]
+            ["Claude is used up | 0% of the 5-hour limit left on average. Next reset at 60."]
         );
         assert!(told(1).is_empty());
         assert!(told(100).is_empty());
