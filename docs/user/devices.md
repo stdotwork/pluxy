@@ -799,7 +799,7 @@ can use your accounts.
 | --- | --- | --- |
 | Your home is away | **Cannot reach** your home. Its tools keep working until a sign-in runs out | Wait for it to reconnect or choose **Reconnect now** in **Devices** |
 | Your home moved | **Your home moved**, with the name of the new one. Its tools have no lent accounts until it links | Paste your new home's join code |
-| It was off while your home moved | That your old home unlinked it, once it is back on | Paste your new home's join code |
+| It was off while your home moved | Once it reconnects, it knows only that the old home unlinked it | Use local accounts or choose **Link to your home** in **Devices** and paste a fresh code from the home you want. In **Tools**, replace any keys from the old home |
 | Your home is gone and another took its place | **Cannot reach** your old home | Paste your new home's join code there, then **Switch to your new home** |
 
 ### Switch a computer to the replacement home

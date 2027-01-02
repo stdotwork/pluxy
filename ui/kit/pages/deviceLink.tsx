@@ -177,7 +177,7 @@ const t = strings("deviceLink", {
   notTold:
     "{home} could not be reached, so it still lists this pluxy as a device. Remove it there in Devices.",
   endedUnlinkedByHome:
-    "{home} unlinked this pluxy {time}. To use a home again, paste a join code from it below.",
+    "{home} unlinked this pluxy {time}. You can keep using local accounts or add one in Accounts. Local keys and request history stay here. In Tools, replace any keys from that home. To link again, get a new join code on the home you want (Devices, then Add a computer). Here, select Link to your home in Devices and paste the code.",
   endedMoved:
     "Your home moved from {home} to {to} {time}. On {to}, choose Devices, then Add a computer. Paste the code here. In Tools, replace any keys from your old home. Keys made here still work.",
   endedUnlinked: "This pluxy was unlinked from {home} {time}.",
