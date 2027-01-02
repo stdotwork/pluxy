@@ -1097,6 +1097,16 @@ func linkHealthFacts(s management.LinkStatus, when func(time.Time) string) [][2]
 	return facts
 }
 
+func afterHomeUnlink() []string {
+	return []string{
+		"Your local accounts, keys and request history stay here.",
+		"In your tools, replace any keys from that home.",
+		"Run pluxy account list to see what you can use here.",
+		"To link again, run pluxy device add on the home you want.",
+		"Here, run pluxy link - and paste just the new join code.",
+	}
+}
+
 func printLinkStatus(x *invocation, s management.LinkStatus) {
 	switch s.State {
 	case management.LinkLinked:
@@ -1176,6 +1186,9 @@ func printLinkStatus(x *invocation, s management.LinkStatus) {
 					break
 				}
 				x.printf("unlinked by home %s at %s\n", home, e.At.Local().Format(time.DateTime))
+				for _, step := range afterHomeUnlink() {
+					x.printf("%s\n", step)
+				}
 			case management.EndedUnlinked:
 				x.printf("unlinked here from %s at %s\n", home, e.At.Local().Format(time.DateTime))
 			case management.EndedDeclined:

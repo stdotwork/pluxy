@@ -121,6 +121,21 @@ func TestLinkStatusSaysWhereTheHomeMoved(t *testing.T) {
 	mustContain(t, "link status on a terminal", out, "moved from server to attic", "pluxy device add", "on attic", "pluxy link")
 }
 
+func TestLinkStatusAfterHomeUnlinksWithoutADestination(t *testing.T) {
+	srv, _ := fakeConfigCore(t, map[string]string{"GET /link": `{"state":"none","core_id":"d","name":"laptop","ended":{"why":"unlinked_by_home","at":"2026-12-24T14:02:08Z","home":{"name":"server"},"message":"unlinked by home"}}`})
+	for _, terminal := range []bool{false, true} {
+		if terminal {
+			onTerminal(t, 60)
+		}
+		out, errOut, code := runLogs(srv, terminal, "link", "status")
+		if code != 0 || errOut != "" || strings.Contains(out, "home moved") {
+			t.Fatalf("terminal=%t: %d %q %q", terminal, code, out, errOut)
+		}
+		said := strings.Join(strings.Fields(strings.ToLower(out)), " ")
+		mustContain(t, "link status", said, "server", "local accounts", "history", "keys from that home", "tools", "pluxy account list", "pluxy device add on the home", "pluxy link -")
+	}
+}
+
 func TestLocalUpdatesDoNotMeanAComputerIsBehind(t *testing.T) {
 	const linked = `{"state":"linked","name":"laptop","home":{"core_id":"h","name":"server","address":"http://127.0.0.1:7589","version":"1.4.0"},"connection":"online","update":{"state":"local","allowed":false}}`
 	const instruction = "update pluxy on that computer the way it was installed"

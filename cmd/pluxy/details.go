@@ -347,7 +347,12 @@ func (o *overview) linkLines(s management.LinkStatus, width int) []line {
 				say(plainTone, "On this computer, run the pluxy link command it prints.")
 				return out
 			}
-			say(quiet, home+" removed it, "+when+".")
+			say(quiet, home+" unlinked it, "+when+".")
+			out = append(out, nil)
+			for _, step := range afterHomeUnlink() {
+				say(plainTone, step)
+			}
+			return out
 		case management.EndedUnlinked:
 			say(quiet, "It was unlinked from "+home+" here, "+when+".")
 		case management.EndedDeclined:

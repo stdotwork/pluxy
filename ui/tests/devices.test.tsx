@@ -4784,6 +4784,29 @@ test("without a copy of a lost home, the accounts to sign in again to stay liste
   expect(m.text()).not.toContain("Sign in again to finish");
 });
 
+test("a home unlink without a destination offers local use or a fresh link without assuming a move", async () => {
+  const w = world({
+    devices: standalone(),
+    link: { ...none, ended: { why: "unlinked_by_home", at: EARLIER, home: server } },
+  });
+  const m = await w.mountTree(
+    <PrivacyContext.Provider value={privacyMasks(true)}>
+      <DevicesPage />
+    </PrivacyContext.Provider>,
+  );
+  expect(m.text()).toContain("s***r unlinked this pluxy");
+  expect(m.text()).not.toContain("server");
+  expect(m.text()).not.toContain("moved");
+  expect(m.text()).toContain("local accounts or add one in Accounts");
+  expect(m.text()).toContain("Local keys and request history stay here");
+  expect(m.text()).toContain("In Tools, replace any keys from that home");
+  expect(m.text()).toContain("new join code on the home you want");
+  expect(m.text()).toContain("Devices, then Add a computer");
+  expect(m.text()).not.toContain("Join code or address");
+  await w.click(button(m.root, "Link to your home"));
+  expect(m.text()).toContain("Join code or address");
+});
+
 test("a device whose home moved is told where, with the field for the new code open", async () => {
   const w = world({
     devices: standalone(),
