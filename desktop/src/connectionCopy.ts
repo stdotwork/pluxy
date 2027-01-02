@@ -1,3 +1,4 @@
+import { displayAddress, shownAddress } from "../../ui/kit/address";
 import { isLoopbackHost } from "../../ui/kit/loopback";
 import type { Privacy } from "../../ui/kit/privacy";
 import { type Connection, type Mode, usable } from "./host";
@@ -155,24 +156,7 @@ export function plainReason(error: string | undefined, certificateFile?: string)
 export const plainError = (error: string | undefined, certificateFile?: string) =>
   plainReason(error, certificateFile) ?? error;
 
-export function displayAddress(address: string | undefined, privacy?: Privacy, home?: string) {
-  if (!address) return undefined;
-  try {
-    const { protocol, hostname, port } = new URL(address);
-    const masked = home && privacy?.text(hostname, [home]);
-    const name = masked && masked !== hostname ? masked : (privacy?.id(hostname) ?? hostname);
-    const host = port ? `${name}:${port}` : name;
-    const settingsHost = port ? host : `${name}:${protocol === "https:" ? 443 : 80}`;
-    return { host, settingsHost, origin: `${protocol}//${host}` };
-  } catch {
-    return undefined;
-  }
-}
-
-export function shownAddress(address: string, privacy: Privacy, home?: string) {
-  if (!privacy.on) return address;
-  return displayAddress(address, privacy, home)?.origin ?? privacy.id(address);
-}
+export { displayAddress, shownAddress };
 
 export const hostOf = (address?: string, privacy?: Privacy) => displayAddress(address, privacy)?.host;
 
