@@ -384,7 +384,7 @@ var commands = []command{
 		run: runAccountQuotaHistory},
 	{words: "account models", args: []string{"id"}, routes: []string{"GET /accounts/{id}/models"}, summary: "the models an account serves",
 		run: runAccountModels},
-	{words: "model list", routes: []string{"GET /models"}, summary: "every model clients can ask for, and the accounts that serve it",
+	{words: "model list", routes: []string{"GET /models", "GET /accounts", "GET /link"}, summary: "every model clients can ask for, and the accounts that serve it",
 		run: runModelList},
 	{words: "strategy list", routes: []string{"GET /routing/strategies"}, summary: "the routing strategies: core's own and those installed packages add",
 		run: runStrategyList},
