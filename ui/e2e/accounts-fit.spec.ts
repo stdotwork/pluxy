@@ -1,6 +1,15 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import type { QuotaReply } from "../kit/api/quota";
-import { accountPanel, accountRow, goTo, openAccount, openPanel, signIn, useCore } from "./support";
+import {
+  accountPanel,
+  accountRow,
+  goTo,
+  openAccount,
+  openPanel,
+  signIn,
+  signInLink,
+  useCore,
+} from "./support";
 
 const core = useCore({ pool: true });
 
@@ -201,11 +210,7 @@ test.describe("account actions on a phone", () => {
   });
 });
 
-test("a failed quota check marks the last reading in Accounts and Overview until a retry succeeds", async ({
-  page,
-}) => {
-  await openPanel(page, core);
-  await signIn(page, core);
+async function missMain(page: Page) {
   await goTo(page, "Accounts");
   const row = page.locator('[data-part="account-row"]').filter({ hasText: "Main" });
   const meter = row.getByRole("meter").first();
@@ -223,6 +228,15 @@ test("a failed quota check marks the last reading in Accounts and Overview until
   await check.click();
   const warning = row.locator('[data-part="quota-missed"]');
   await expect(warning).toContainText("Not refreshed, read");
+  return { warning, meter, check };
+}
+
+test("a failed quota check marks the last reading in Accounts and Overview until a retry succeeds", async ({
+  page,
+}) => {
+  await openPanel(page, core);
+  await signIn(page, core);
+  const { warning, meter, check } = await missMain(page);
   const missed = await warning.innerText();
   await page.reload();
   await expect(warning).toHaveText(missed);
@@ -239,6 +253,54 @@ test("a failed quota check marks the last reading in Accounts and Overview until
   await check.click();
   await expect(warning).toHaveCount(0);
   await expect(meter).toHaveAttribute("aria-valuenow", "88");
+});
+
+for (const tab of ["open", "away"])
+  test(`a new remembered sign-in clears the quota warning in a tab that was ${tab}`, async ({
+    page,
+    context,
+  }) => {
+    await openPanel(page, core);
+    await page.getByLabel("Remember on this device").check();
+    await signIn(page, core);
+    const { warning, meter } = await missMain(page);
+    await page.reload();
+    await expect(warning).toBeVisible();
+    if (tab === "away") await page.goto("about:blank");
+    const other = await context.newPage();
+    await openPanel(other, core);
+    await goTo(other, "General");
+    await other.getByRole("button", { name: "Sign out", exact: true }).click();
+    await other.getByRole("button", { name: "Yes, sign out", exact: true }).click();
+    await other.getByLabel("Remember on this device").check();
+    await signIn(other, core);
+    if (tab === "away") await openPanel(page, core, "/panel/#/accounts");
+    await expect(meter).toHaveAttribute("aria-valuenow", "88");
+    await expect(warning).toHaveCount(0);
+  });
+
+test("a fresh sign-in link forgets the previous quota warning", async ({ page }) => {
+  await openPanel(page, core);
+  await signIn(page, core);
+  const { warning, meter } = await missMain(page);
+  await page.goto("about:blank");
+  await page.goto(await signInLink(core));
+  await goTo(page, "Accounts");
+  await expect(meter).toHaveAttribute("aria-valuenow", "88");
+  await expect(warning).toHaveCount(0);
+});
+
+test("a remembered sign-in leaves another tab's own quota warning alone", async ({ page, context }) => {
+  await openPanel(page, core);
+  await signIn(page, core);
+  const { warning } = await missMain(page);
+  const other = await context.newPage();
+  await openPanel(other, core);
+  await other.getByLabel("Remember on this device").check();
+  await signIn(other, core);
+  await expect(warning).toBeVisible();
+  await page.reload();
+  await expect(warning).toBeVisible();
 });
 
 async function missHome(page: Page, check: "manual" | "automatic") {

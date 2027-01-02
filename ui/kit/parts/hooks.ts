@@ -146,7 +146,17 @@ function dropWindow(id: string) {
   reading.delete(id);
 }
 
+const quotaSessionListeners = new Set<() => void>();
+
 export function useQuotaMembership(allAccounts: readonly Account[] | undefined) {
+  const [, bump] = useState(0);
+  useLayoutEffect(() => {
+    const redraw = () => bump((n) => n + 1);
+    quotaSessionListeners.add(redraw);
+    return () => {
+      quotaSessionListeners.delete(redraw);
+    };
+  }, []);
   useLayoutEffect(() => {
     if (!allAccounts || !owners.size) return;
     const present = new Set(allAccounts.map((a) => a.id));
@@ -156,21 +166,21 @@ export function useQuotaMembership(allAccounts: readonly Account[] | undefined) 
 
 export function forgetWindows() {
   generation++;
-  for (const id of owners.keys()) markMiss(id);
   owners.clear();
   kept.clear();
   reading.clear();
   checking.clear();
   slow.clear();
   asked.clear();
-}
-
-export function endQuotaSession() {
-  forgetWindows();
   try {
     for (const key of Object.keys(sessionStorage))
       if (key.startsWith(QUOTA_PREFIX)) sessionStorage.removeItem(key);
   } catch {}
+}
+
+export function endQuotaSession() {
+  forgetWindows();
+  for (const redraw of quotaSessionListeners) redraw();
 }
 
 export function forgetWindow(id: string) {
@@ -432,7 +442,7 @@ export function useWindows(
   const ids = wanted.map((a) => a.id);
   const providers = useRef(new Map<string, string | undefined>());
   providers.current = new Map(wanted.map((a) => [a.id, a.extension]));
-  const key = JSON.stringify([...providers.current]);
+  const key = JSON.stringify([generation, ...providers.current]);
   const readEach = useCallback(
     async (due: string[], wanting: () => boolean, progress?: () => void): Promise<string[]> => {
       if (!due.length) return [];
