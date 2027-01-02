@@ -380,6 +380,59 @@ test("a phone reviews only the updates in the filtered list and sends exactly th
   await expect(review).toBeFocused();
 });
 
+test("holding Space through a refresh cannot switch from reviewing to sending or switch the recipient", async ({
+  page,
+}) => {
+  const linked = new Date().toISOString();
+  const devices = ["Desk", "Studio"].map((name, i) => ({
+    id: String(i + 1).repeat(32),
+    name,
+    online: true,
+    since: linked,
+    linked_at: linked,
+    match: "one-two-three",
+    version: "1.4.0",
+    update: { allowed: true, state: "ready", latest: "1.5.0" },
+  }));
+  const sent: string[] = [];
+  await page.route("**/v0/management/devices/*/update", async (route) => {
+    sent.push(new URL(route.request().url()).pathname);
+    await route.fulfill({ status: 202, json: {} });
+  });
+  await page.route("**/v0/management/devices", async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...(await response.json()), devices } });
+  });
+  await openPanel(page, core);
+  await signIn(page, core);
+  await goTo(page, "Devices");
+  const action = (name: string) => page.getByRole("button", { name, exact: true });
+  for (const [state, review, verb] of [
+    ["ready", "Review updates (2)", "Update"],
+    ["failed", "Review retries (2)", "Retry"],
+  ] as const) {
+    for (const d of devices) {
+      d.online = true;
+      d.update.state = state;
+    }
+    await page.getByRole("button", { name: /^Refresh/ }).click();
+    await action(review).focus();
+    for (const next of ["Desk", "Studio"]) {
+      await page.keyboard.down("Space");
+      try {
+        for (const d of devices) d.online = d.name === next;
+        await core.mgmt(next === "Desk" ? "POST" : "DELETE", "/devices/linking", {});
+        await expect(action(`${verb} ${next}`)).toBeVisible();
+      } finally {
+        await page.keyboard.up("Space");
+      }
+      await expect(action(`${verb} ${next}`)).not.toBeFocused();
+      await action(`${verb} ${next}`).focus();
+    }
+  }
+  expect(sent).toEqual([]);
+});
+
 test("a computer's details lead to its usage, by name also with no requests", async ({ page }) => {
   const id = await linkStudio();
   try {

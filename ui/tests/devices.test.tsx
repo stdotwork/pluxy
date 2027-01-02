@@ -2436,6 +2436,69 @@ test("a changed version during review requires a fresh review", async () => {
   expect(w.calls.filter((c) => c.method === "POST")).toEqual([]);
 });
 
+test("the reviewed computers stay selected when a saved List search hides one during dispatch", async () => {
+  const a = updating(1, "ready");
+  const b = updating(2, "ready");
+  const firstReply = Promise.withResolvers<number>();
+  const sent: string[] = [];
+  const w = world({
+    devices: home(a, b),
+    hash: "#/devices?view=list&find=box-01",
+    update: (path) => {
+      sent.push(path);
+      return sent.length === 1 ? firstReply.promise : 409;
+    },
+  });
+  const m = await w.mount();
+  expect(m.text()).toContain("Update box-01");
+  await change(radio(m.root, "map"));
+  await w.click(button(m.root, "Review updates (2)"));
+  await w.click(button(m.root, "Update 2 computers"));
+  expect(sent).toEqual([`/devices/${a.id}/update`]);
+  await change(radio(m.root, "list"));
+  expect(all(m.root, "button").filter((b) => attr(b, "data-computer"))).toHaveLength(1);
+  await w.settle(async () => firstReply.resolve(409));
+  expect(sent).toEqual([`/devices/${a.id}/update`, `/devices/${b.id}/update`]);
+  await w.click(button(m.root, "Retry box-01"));
+  expect(sent.slice(2)).toEqual([`/devices/${a.id}/update`]);
+  await change(radio(m.root, "map"));
+  await w.click(button(m.root, "Review retries (2)"));
+  expect(first(m.root, "dialog").textContent).toContain("box-02");
+});
+
+test("update review keeps the masked list suffix even if the matching name is not eligible", async () => {
+  const a = { ...updating(1, "ready"), id: "a".repeat(32), name: "MelbourneStudio01" };
+  const other = deviceN(3, { id: "b".repeat(32), name: "MelbourneOffice01" });
+  const w = world({ devices: home(a, updating(2, "ready"), other), hash: "#/devices?view=list" });
+  function View() {
+    const [hide, setHide] = useState(true);
+    return (
+      <PrivacyContext.Provider value={privacyMasks(hide)}>
+        <button type="button" onClick={() => setHide(!hide)}>
+          Toggle privacy
+        </button>
+        <DevicesPage />
+      </PrivacyContext.Provider>
+    );
+  }
+  const m = await w.mountTree(<View />);
+  const suffix = "Me***01 · aaaaaa";
+  expect(m.text()).toContain(suffix);
+  await w.click(button(m.root, "Review updates (2)"));
+  const review = first(m.root, "dialog");
+  expect(review.textContent).toContain(suffix);
+  expect(review.textContent).not.toContain("Melbourne");
+  await w.click(button(m.root, "Toggle privacy"));
+  expect(review.textContent).toContain(a.name);
+  await w.click(button(m.root, "Toggle privacy"));
+  expect(review.textContent).toContain(suffix);
+  expect(review.textContent).not.toContain("Melbourne");
+  w.state.devices = home({ ...a, online: false }, updating(2, "ready"), other);
+  await w.emit("devices.changed");
+  expect(review.textContent).toContain("Review the list again");
+  expect(review.textContent).toContain(suffix);
+});
+
 test("retry reserves the whole batch before the first reply, including devices open in details", async () => {
   const one = updating(1);
   const two = updating(2);

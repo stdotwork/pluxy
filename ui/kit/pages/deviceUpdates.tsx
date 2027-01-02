@@ -5,7 +5,7 @@ import { Button, Dialog } from "../base";
 import { usePrivacy } from "../privacy";
 import { strings } from "../strings";
 import { Notice, useKit } from "../ui";
-import { type Computer, needsUpdate, shownNames } from "./computers";
+import { type Computer, needsUpdate } from "./computers";
 import { useRun } from "./deviceParts";
 
 const t = strings("deviceUpdates", {
@@ -107,16 +107,12 @@ function sameSelection(c: Computer, d?: Device) {
   return sameTarget(c, d) && d?.group === c.device?.group;
 }
 
-function useRequests(devices?: Device[], rows?: Computer[]) {
+function useRequests(devices?: Device[]) {
   const { api, unauthorized } = useKit();
   const latest = useRef(new Map<string, Device>());
-  const visible = useRef<Set<string> | undefined>(undefined);
   const active = useRef(false);
   const [busy, setBusy] = useState(false);
   const [results, setResults] = useState(new Map<string, Result>());
-  useLayoutEffect(() => {
-    visible.current = rows && new Set(rows.map((row) => row.id));
-  }, [rows]);
   useLayoutEffect(() => {
     latest.current = new Map(devices?.map((device) => [device.id, device]));
     return () => latest.current.clear();
@@ -132,8 +128,7 @@ function useRequests(devices?: Device[], rows?: Computer[]) {
       if (kept.size !== results.size) setResults(kept);
     }
   }, [devices, results]);
-  const current = (c: Computer) =>
-    (!visible.current || visible.current.has(c.id)) && sameSelection(c, latest.current.get(c.id));
+  const current = (c: Computer) => sameSelection(c, latest.current.get(c.id));
   async function request(c: Computer, check: boolean): Promise<Outcome | undefined> {
     if (!current(c)) return "skipped";
     const list = await api.devices();
@@ -173,14 +168,23 @@ function useRequests(devices?: Device[], rows?: Computer[]) {
     for (const c of computers) next.delete(c.id);
     setResults(next);
   }
-  return { busy, results, send, clear, rows };
+  return { busy, results, send, clear };
 }
 
-const Requests = createContext<ReturnType<typeof useRequests> | undefined>(undefined);
+interface UpdateView {
+  computers?: Computer[];
+  rows?: Computer[];
+}
 
-export function UpdateScope(props: { devices?: Device[]; rows?: Computer[]; children: ComponentChildren }) {
-  const requests = useRequests(props.devices, props.rows);
-  return <Requests.Provider value={requests}>{props.children}</Requests.Provider>;
+const Requests = createContext<(ReturnType<typeof useRequests> & UpdateView) | undefined>(undefined);
+
+export function UpdateScope(props: UpdateView & { devices?: Device[]; children: ComponentChildren }) {
+  const requests = useRequests(props.devices);
+  return (
+    <Requests.Provider value={{ ...requests, rows: props.rows, computers: props.computers }}>
+      {props.children}
+    </Requests.Provider>
+  );
 }
 
 type Batch = { targets: Computer[]; kind: Action };
@@ -201,7 +205,8 @@ function UpdateReview({
   const privacy = usePrivacy();
   const retry = review?.kind === "retry";
   const targets = review?.targets ?? [];
-  const names = shownNames(targets, privacy);
+  const computers = useContext(Requests)?.computers;
+  const names = new Map(review && computers?.map((c) => [c.id, c.shown]));
   const current = new Map(review && eligible.map((c) => [c.id, c.device]));
   const changed = targets.some((c) => !sameSelection(c, current.get(c.id)));
   return (
@@ -238,7 +243,7 @@ function UpdateReview({
           const group = privacy.id(c.device?.group);
           return (
             <li key={c.id}>
-              <strong>{names.get(c.id)}</strong>
+              <strong>{names.get(c.id) ?? privacy.id(c.name)}</strong>
               <span class="devices-muted">
                 {group && <>{group} · </>}
                 {c.version &&
@@ -307,12 +312,23 @@ function UpdateActions({
     if (!first) return null;
     if (targets.length > 1)
       return (
-        <Button disabled={busy} onClick={() => setReview({ targets, kind })}>
+        <Button key={kind} disabled={busy} onClick={() => setReview({ targets, kind })}>
           {t(retry ? "reviewRetries" : "review", { count: targets.length })}
         </Button>
       );
+    const device = first.device;
+    const key = JSON.stringify([
+      kind,
+      first.id,
+      first.name,
+      first.version,
+      device?.group,
+      device?.linked_at,
+      device?.since,
+      device?.update?.latest,
+    ]);
     return (
-      <Button disabled={busy} onClick={() => ask(targets)}>
+      <Button key={key} disabled={busy} onClick={() => ask(targets)}>
         {single ? t(retry ? "retry" : "update") : t(retry ? "again" : "one", { name: first.shown })}
       </Button>
     );
