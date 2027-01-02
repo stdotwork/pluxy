@@ -11,4 +11,4 @@ pluxy-files = { path = "../files" }
 rusqlite = { version = "=0.44.0", features = ["bundled"] }
 
 [target.'cfg(unix)'.dependencies]
-libc = "=0.2.191"
+libc = "=0.2.192"
