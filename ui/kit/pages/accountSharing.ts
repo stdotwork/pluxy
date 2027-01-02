@@ -20,6 +20,7 @@ const t = strings("accountSharing", {
   notShared: "Not shared",
   shared: "Shared",
   paused: "Paused",
+  healthy: "Health OK",
   unconfirmed: "Unknown",
   update: "Not shared · Update pluxy",
   missing: "No report for this account",
@@ -39,19 +40,20 @@ export function sharingNote(a: Account, loan: LentAccount | undefined, privateMo
   return loan.why && !privateMode ? t("reason", { why: loan.why }) : t("unavailable");
 }
 
-export function reportedAccount(found: DeviceAccount, home?: Account) {
+export function reportedAccount(found: DeviceAccount) {
   const state = found.disabled ? "disabled" : found.state;
   const tone = stateTone(state, "account");
   const healthy = ["ok", "ready", "active"].includes(state);
-  const quotaOnly = healthy && home && !home.disabled && isQuotaOnly(home);
+  if (healthy && found.quota_only !== false)
+    return { text: isQuotaOnly(found) ? quotaOnlyWord() : t("healthy"), warn: false, ready: false };
   return {
-    text: quotaOnly ? quotaOnlyWord() : stateText(state, "account"),
+    text: stateText(state, "account"),
     warn: state === "disabled" || tone === "warn" || tone === "danger",
-    ready: healthy && !quotaOnly,
+    ready: healthy,
   };
 }
 
-function accountReport(d: Device, a: Account, shared: boolean) {
+function accountReport(d: Device, a: Account) {
   const provider = d.providers?.find((p) => p.id === a.extension);
   const missing = provider || (a.extension && d.missing_providers?.includes(a.extension));
   const found =
@@ -77,7 +79,7 @@ function accountReport(d: Device, a: Account, shared: boolean) {
       warn: false,
       ready: false,
     };
-  const report = reportedAccount(found, shared && !when ? a : undefined);
+  const report = reportedAccount(found);
   return {
     ...report,
     at,
@@ -105,6 +107,6 @@ export function sharingFor(d: Device, a: Account, loan: LentAccount | undefined)
     home: t(home),
     shared: home === "shared",
     held: home === "update",
-    report: accountReport(d, a, home === "shared"),
+    report: accountReport(d, a),
   };
 }

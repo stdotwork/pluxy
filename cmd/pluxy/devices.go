@@ -724,6 +724,8 @@ func runDeviceShow(x *invocation) error {
 			st := a.State
 			if a.Disabled {
 				st += " (turned off)"
+			} else if a.QuotaOnly != nil && *a.QuotaOnly {
+				st += " (quota only)"
 			}
 			from := "this device"
 			if a.Source == "home" {

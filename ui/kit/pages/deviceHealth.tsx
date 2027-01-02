@@ -159,7 +159,7 @@ export function DeviceHealth({
                     a.disabled || a.state === "ok" || a.state === "ready" ? "dpane-end" : "device-failed"
                   }
                 >
-                  {reportedAccount(a, timing === "current" ? own : undefined).text}
+                  {reportedAccount(a).text}
                 </span>
                 {help && <div class="device-check">{help}</div>}
                 {fix && (

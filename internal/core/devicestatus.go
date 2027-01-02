@@ -8,7 +8,7 @@ func deviceAccounts(seen map[string]accountSeen) []management.DeviceAccount {
 	accounts := make([]management.DeviceAccount, 0, len(seen))
 	for id, a := range seen {
 		accounts = append(accounts, management.DeviceAccount{ID: id, HomeAccountID: a.homeID, Name: a.name, Label: a.label, Extension: a.provider,
-			Source: a.source, State: a.state, Reason: a.reason, Disabled: a.disabled})
+			Source: a.source, State: a.state, Reason: a.reason, Disabled: a.disabled, QuotaOnly: new(a.quotaOnly)})
 	}
 	return accounts
 }

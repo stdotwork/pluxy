@@ -143,6 +143,7 @@ type DeviceAccount struct {
 	State         string `json:"state"`
 	Reason        string `json:"reason,omitempty"`
 	Disabled      bool   `json:"disabled,omitempty"`
+	QuotaOnly     *bool  `json:"quota_only,omitempty"`
 }
 
 type DevicePackage struct {

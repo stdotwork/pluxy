@@ -5196,6 +5196,7 @@ test("Sharing distinguishes a ready report from a previous connection, a partial
     name: "Work Codex",
     extension: codexAccount.extension,
     state: "ok",
+    quota_only: false,
   };
   const status = { accounts: [fromHome], packages: [], reported_at: EARLIER };
   const w = world({
@@ -5315,6 +5316,7 @@ test("Sharing keeps an unavailable account's selection separate from old reports
           name: "Account",
           source: "home",
           state: "ok",
+          quota_only: false,
         },
       ],
       packages: [],
@@ -5389,18 +5391,21 @@ test("Sharing follows quota-only changes without losing disabled, stale or probl
     name: "Work Codex",
     extension: codexAccount.extension,
     state: "ok",
+    quota_only: true,
   };
   const status = { accounts: [fromHome], packages: [], reported_at: EARLIER };
   const w = world({
     hash: "#/devices?view=sharing",
     accounts,
     devices: home(
-      deviceN(1, { status }),
+      deviceN(1, { status: { ...status, accounts: [{ ...fromHome, quota_only: false }] } }),
       deviceN(2, { status: { ...status, accounts: [{ ...fromHome, disabled: true }] } }),
       deviceN(3, { status, online: false }),
       deviceN(4, { status: { ...status, accounts: [{ ...fromHome, state: "needs_login" }] } }),
       deviceN(5, { status, missing_providers: ["pluxy/codex"] }),
       deviceN(6, { status: { ...status, more_accounts: 2 } }),
+      deviceN(7, { status: { ...status, accounts: [{ ...fromHome, quota_only: undefined }] } }),
+      deviceN(8, { status: { ...status, current: false } }),
     ),
   });
   const m = await w.mount();
@@ -5409,22 +5414,26 @@ test("Sharing follows quota-only changes without losing disabled, stale or probl
   accounts[0] = { ...codexAccount, quota_only: true };
   await w.emit("account.changed");
   expect(m.text()).toContain("Reported ready 0");
-  expect(row("box-01")).toContain("Quota only");
-  expect(row("box-01")).not.toContain("Ready");
+  expect(row("box-01")).toContain("Previously · Ready");
   expect(row("box-02")).toContain("Turned off");
   expect(row("box-03")).toContain("Before disconnect");
-  expect(row("box-03")).not.toContain("Quota only");
+  expect(row("box-03")).toContain("Quota only");
   expect(row("box-04")).toContain("Needs sign-in");
   expect(row("box-05")).toContain("Provider unavailable");
   expect(row("box-06")).toContain("Partial report");
-  await w.click(buttonWith(m.root, "box-01"));
+  expect(row("box-07")).toContain("Health OK");
+  expect(row("box-08")).toContain("Before reconnect");
+  expect(row("box-08")).toContain("Quota only");
+  await w.click(buttonWith(m.root, "box-03"));
   const report = () => all(pane(m.root), "li").find((li) => attr(li, "class") === "device-report-row");
   expect(report()?.textContent).toContain("Quota only");
   accounts[0] = codexAccount;
   await w.emit("account.changed");
   expect(m.text()).toContain("Reported ready 1");
   expect(row("box-01")).toContain("Ready");
-  expect(report()?.textContent).toContain("Ready");
+  expect(report()?.textContent).toContain("Quota only");
+  expect(row("box-03")).toContain("Quota only");
+  expect(row("box-07")).toContain("Health OK");
 });
 
 test("when the home stops answering, Devices stops claiming that computers are online", async () => {

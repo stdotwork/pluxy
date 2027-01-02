@@ -89,6 +89,7 @@ export interface DeviceAccount {
   state: string;
   reason?: string;
   disabled?: boolean;
+  quota_only?: boolean;
 }
 
 export interface DevicePackage {
