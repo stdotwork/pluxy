@@ -442,6 +442,20 @@ const inHours = (hours: number) => new Date(Date.now() + hours * 3_600_000).toIS
 const untried = (fields: Partial<UsageEvent>) =>
   event({ failed: true, status: 503, account: undefined, tokens: {}, error: "from core", ...fields });
 
+test("a model missing from the pinned account does not lead to model setup", () => {
+  const e = untried({ status: 404, error_code: "not_found", pinned_account: "acc_a" });
+  const pane = renderToString(<Pane e={e} />);
+  expect(plain(pane)).toContain("pinned to Alpha");
+  expect(plain(pane)).toContain("change the pin");
+  expect(plain(pane)).not.toMatch(/No account serves|Tried Alpha|Add a model/);
+  const other = { ...e, pinned_account: undefined };
+  for (const events of [[e], [e, other], [other, e]]) {
+    const summary = reasons(...events);
+    expect(plain(summary)).toContain("pin");
+    expect(summary).not.toMatch(/#\/models|unavailable here/);
+  }
+});
+
 test("a pin limits a request even when no account was tried", () => {
   const e = untried({
     status: 429,

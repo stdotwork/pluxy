@@ -303,7 +303,7 @@ func TestAPinnedLentAccountWaitingForItsProviderSaysSo(t *testing.T) {
 	req := h.req("m")
 	req.Pin = "work"
 	e := lastError(t, h.run(req))
-	want := `account "work" cannot serve model "m": it waits for its provider: it is turned off on this device; pluxy ext enable acme/x`
+	want := `account "` + h.public("work") + `" cannot serve model "m": it waits for its provider: it is turned off on this device; pluxy ext enable acme/x`
 	if e.Code != llm.CodeNotFound || e.ProviderCode != "model_not_found" || e.Message != want {
 		t.Fatalf("error %+v, want not_found with %q", e, want)
 	}

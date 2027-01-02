@@ -33,7 +33,7 @@ func TestHostCallsSeeAQuotaOnlyAccountAndNeverGenerateOnIt(t *testing.T) {
 		}
 	}
 	_, e := hostCall[protocol.Generated](t, c, statePackage, protocol.HostGenerate, generateCall("m", "q"))
-	wantCode(t, e, llm.CodeNotFound, `account "q" only shows its quota`)
+	wantCode(t, e, llm.CodeNotFound, `account "`+c.state.PublicID("q")+`" only shows its quota`)
 }
 
 func TestThePooledQuotaLeavesOutQuotaOnlyAccounts(t *testing.T) {

@@ -198,3 +198,24 @@ func TestRequestTooLargeNamesTheSizeThatHitTheLimit(t *testing.T) {
 		}
 	}
 }
+
+func TestPinnedModelMissingBeforeAnyAttempt(t *testing.T) {
+	const pin = "side-project"
+	h, store := failureHandler(t, []route.Account{
+		{ID: "work", Models: []route.ModelEntry{{Name: "m"}}},
+		{ID: pin, Models: []route.ModelEntry{{Name: "other"}}},
+	}, nil)
+	w := postEndpoint(h, "/v1/chat/completions", chatBody, map[string]string{PinHeader: pin})
+	evs := store.Events(usage.Filter{}, 0, 10).Events
+	if w.Code != 404 || len(evs) != 1 {
+		t.Fatalf("answered %d, events %+v", w.Code, evs)
+	}
+	e := evs[0]
+	if !route.IsPublicID(e.PinnedAccount) || !strings.Contains(w.Body.String(), e.PinnedAccount) ||
+		strings.Contains(w.Body.String(), pin) || strings.Contains(e.Error, pin) || !strings.Contains(e.Error, "does not serve") {
+		t.Errorf("response %s, pin %q, error %q", w.Body, e.PinnedAccount, e.Error)
+	}
+	if !e.Failed || e.Status != 404 || e.ErrorCode != llm.CodeNotFound || e.Account != "" || e.Attempts != 0 || len(e.Tried) != 0 || e.CostUSD != nil {
+		t.Errorf("model rejected before routing: %+v", e)
+	}
+}

@@ -16,6 +16,7 @@ const t = strings("requests.causes", {
   accounts: { one: "{names}", other: "{count} accounts" },
   models: { one: "{names}", other: "{count} models" },
   "do.not_found": "The model was unavailable here at the time. Check which models are available now.",
+  checkPin: "Open a request to see whether it was pinned to an account that could not serve the model.",
   onDevice: "The model was unavailable on {computer} at the time. Check Tools → Models there.",
   acrossComputers:
     "The model was unavailable where the request ran. Open a request to see which computer to check.",
@@ -49,6 +50,7 @@ export interface Cause {
   count: number;
   newest?: UsageEvent;
   remote?: boolean;
+  checkPin?: boolean;
   device?: string;
   accounts: string[];
   models: string[];
@@ -68,6 +70,7 @@ export function causesOf(events: readonly UsageEvent[]): Cause[] {
       models: [],
     };
     cause.count++;
+    if (group === "not_found" && e.pinned_account) cause.checkPin = true;
     if (onAnotherComputer(e)) cause.remote = true;
     if (cause.device !== e.device) cause.device = undefined;
     if (e.account && !cause.accounts.includes(e.account)) cause.accounts.push(e.account);
@@ -104,6 +107,7 @@ function wayOut(cause: Cause, idOf: (account: string) => string, computer?: stri
     return computer && where !== "logs"
       ? { label: t("checkDevice"), href: devicesHash({ pick: cause.device }) }
       : undefined;
+  if (cause.checkPin) return undefined;
   const [only, second] = cause.accounts;
   if (where === "accounts" && only !== undefined && second === undefined)
     return { label: t("openAccount"), href: `#/accounts/${encodeURIComponent(idOf(only))}` };
@@ -133,8 +137,9 @@ export function RequestCauses(props: {
           const on = props.picked === cause.group;
           const computer = cause.device && props.linked?.get(cause.device);
           const out = wayOut(cause, props.idOf, computer);
-          const help =
-            cause.group === "not_found" && cause.remote
+          const help = cause.checkPin
+            ? t("checkPin")
+            : cause.group === "not_found" && cause.remote
               ? computer
                 ? t("onDevice", { computer })
                 : t("acrossComputers")
