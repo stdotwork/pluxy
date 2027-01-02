@@ -161,12 +161,15 @@ func (s sharedUsage) event(now time.Time) (usage.Event, error) {
 		s.Attempts < 0 || s.ChainStep < 0 || impossibleTokens(s.Tokens):
 		return usage.Event{}, errors.New("a negative, non-finite or implausible number")
 	}
+	if s.ReplyNote != usage.ReplyEmpty && s.ReplyNote != usage.ReplyReasoningOnly {
+		s.ReplyNote = ""
+	}
 	return usage.Event{SpendID: sharedText(s.SpendID), PaidExtra: s.PaidExtra, ServiceTier: sharedText(s.ServiceTier), CostReason: sharedText(s.CostReason), ID: sharedText(s.ID), Timestamp: s.Timestamp.UTC(), Endpoint: sharedText(s.Endpoint), Stream: s.Stream, Model: sharedText(s.Model),
 		UpstreamModel: sharedText(s.UpstreamModel), ServedModel: sharedText(s.ServedModel), Provider: sharedText(s.Provider), Account: sharedText(s.Account),
 		AccountName: sharedText(s.AccountName), AccountKind: sharedText(s.AccountKind), ChainStep: s.ChainStep, ChainModel: sharedText(s.ChainModel), Why: sharedText(s.Why),
 		Attempts: s.Attempts, KeyID: sharedText(s.KeyID), Label: sharedText(s.Label), Package: sharedText(s.Package), Failed: s.Failed,
 		Status: s.Status, ErrorCode: sharedText(s.ErrorCode), Error: usage.ErrorText(s.Error), RetryAt: s.RetryAt, LatencyMS: s.LatencyMS, TTFTMS: s.TTFTMS, Tokens: s.Tokens, CostUSD: s.CostUSD,
-		CostMissing: sharedText(s.CostMissing), CostSource: sharedText(s.CostSource), ReplyNote: sharedText(s.ReplyNote)}, nil
+		CostMissing: sharedText(s.CostMissing), CostSource: sharedText(s.CostSource), ReplyNote: s.ReplyNote}, nil
 }
 
 func impossibleTokens(t usage.Tokens) bool {

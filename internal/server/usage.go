@@ -7,6 +7,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/stdotwork/pluxy/internal/jsonscan"
 	"github.com/stdotwork/pluxy/internal/route"
 	"github.com/stdotwork/pluxy/internal/usage"
 	"github.com/stdotwork/pluxy/management"
@@ -152,6 +153,29 @@ func (m *meter) addTried(t llm.Tried) {
 		return
 	}
 	m.tried[maxTried-1] = t
+}
+
+func chatMetadataOnly(raw []byte) bool {
+	if len(raw) == 0 {
+		return true
+	}
+	if len(raw) > 1<<10 {
+		return false
+	}
+	var space [2]jsonscan.Member
+	fields, ok := jsonscan.AppendObject(space[:0], raw)
+	if !ok || len(fields) > len(space) {
+		return false
+	}
+	for _, f := range fields {
+		if string(f.Key) != `"system_fingerprint"` && string(f.Key) != `"service_tier"` {
+			return false
+		}
+		if !jsonscan.IsString(f.Value) && !jsonscan.IsNull(f.Value) {
+			return false
+		}
+	}
+	return true
 }
 
 func (m *meter) chatOutput(ev *llm.Event) {

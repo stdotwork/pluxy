@@ -308,3 +308,18 @@ func TestADevicesFailureDetailReachesItsHomeCleaned(t *testing.T) {
 		t.Errorf("home's event: error %q, retry_at %v", e.Error, e.RetryAt)
 	}
 }
+
+func TestSharedUsageKeepsOnlyKnownReplyNotes(t *testing.T) {
+	now := time.Now()
+	for _, tc := range []struct{ note, want string }{
+		{"empty", "empty"},
+		{"reasoning_only", "reasoning_only"},
+		{"private text", ""},
+	} {
+		s := sharedUsage{Timestamp: now, Model: "chat", Endpoint: "/v1/chat/completions", Status: 200, ReplyNote: tc.note}
+		e, err := s.event(now)
+		if err != nil || e.ReplyNote != tc.want {
+			t.Errorf("reply_note %q became %q, want %q, error %v", tc.note, e.ReplyNote, tc.want, err)
+		}
+	}
+}

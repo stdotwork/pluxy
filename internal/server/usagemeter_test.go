@@ -11,6 +11,7 @@ import (
 
 	"github.com/stdotwork/pluxy/internal/route"
 	"github.com/stdotwork/pluxy/internal/usage"
+	"github.com/stdotwork/pluxy/sdk/format/openaichat"
 	"github.com/stdotwork/pluxy/sdk/llm"
 )
 
@@ -460,5 +461,41 @@ func TestChatReplyNotes(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestChatReplyNotesWithNativeFields(t *testing.T) {
+	c := newKeepOpenCore(t, 0)
+	for _, tc := range []struct{ extra, content, want string }{
+		{`"system_fingerprint":null,"service_tier":"default"`, `"content":null`, "empty"},
+		{`"system_fingerprint":"fp_1","service_tier":null`, `"reasoning_content":"hmm"`, "reasoning_only"},
+		{`"service_tier":"default","extra":"opaque"`, `"content":null`, ""},
+		{`"system_fingerprint":{"extra":true}`, `"content":null`, ""},
+	} {
+		for _, body := range []string{heldChatBody, heldChatStreamBody} {
+			raw := `{"id":"r","model":"m1",` + tc.extra + `,"choices":[{"index":0,"message":{"role":"assistant",` + tc.content + `},"finish_reason":"stop"}]}`
+			var reply []llm.Event
+			var err error
+			if body == heldChatStreamBody {
+				d := openaichat.NewStreamDecoder()
+				for _, chunk := range []string{strings.Replace(raw, `"message"`, `"delta"`, 1), "[DONE]"} {
+					events, err := d.Decode([]byte(chunk))
+					if err != nil {
+						t.Fatal(err)
+					}
+					reply = append(reply, events...)
+				}
+			} else {
+				reply, err = openaichat.DecodeResponse([]byte(raw))
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			resp, wire := c.reply(t, "/v1/chat/completions", body, nil, reply)
+			ev := c.lastEvent(t)
+			if resp.StatusCode != 200 || ev.Failed || ev.ReplyNote != tc.want || !strings.Contains(wire, `"stop"`) {
+				t.Errorf("stream %t, fields %s: note %q, want %q, wire %s", ev.Stream, tc.extra, ev.ReplyNote, tc.want, wire)
+			}
+		}
 	}
 }
