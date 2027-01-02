@@ -1092,6 +1092,26 @@
     scrollbar-color: color-mix(in srgb, var(--px-color-text) 22%, transparent) transparent;
   }
 
+  .main:has(> .b-tabs) {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    align-items: start;
+    column-gap: var(--gutter);
+    padding-inline: var(--page-edge);
+  }
+
+  .main > .b-tabs + .content {
+    padding-inline: 0;
+  }
+
+  .main > .b-tabs {
+    position: sticky;
+    top: calc(var(--s) * 3);
+    flex-direction: column;
+    align-items: stretch;
+    margin-block-start: calc(var(--s) * 3);
+  }
+
   .content {
     padding: calc(var(--s) * 3) var(--page-edge, calc(var(--s) * 6)) calc(var(--s) * 12);
   }
