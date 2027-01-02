@@ -576,7 +576,7 @@ func (c *Core) changePackages(why string, change func(packages.State), strict ma
 	return err
 }
 
-func (c *Core) editConfig(who, why string, edit func([]byte) ([]byte, error)) error {
+func (c *Core) editConfig(who, why string, edit func([]byte) ([]byte, error), verify []preparedCheck) error {
 	if c.stopped {
 		return errStopping
 	}
@@ -592,6 +592,11 @@ func (c *Core) editConfig(who, why string, edit func([]byte) ([]byte, error)) er
 		err = errors.New("config file is empty")
 	} else {
 		err = c.activate(proposal{who: who, why: why, content: after, pkgs: c.packageState(), save: func(prev, next *snapshot) error {
+			for _, check := range verify {
+				if err := check(prev.Config, next.Config); err != nil {
+					return err
+				}
+			}
 			if err := c.checkGlobalProxyMove(prev, next); err != nil {
 				return err
 			}
