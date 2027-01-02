@@ -26,6 +26,7 @@ import { codeEnd, homeName, type LinkInput, readLinkInput, withPort } from "./de
 import { useHere } from "./devicesMap";
 import { READ_MS } from "./home.helpers";
 import { SettingGroup } from "./settingGroup";
+import { pageTitle } from "./titles";
 import { viewCache } from "./visits";
 
 const t = strings("deviceLink", {
@@ -177,9 +178,9 @@ const t = strings("deviceLink", {
   notTold:
     "{home} could not be reached, so it still lists this pluxy as a device. Remove it there in Devices.",
   endedUnlinkedByHome:
-    "{home} unlinked this pluxy {time}. You can keep using local accounts or add one in Accounts. Local keys and request history stay here. In Tools, replace any keys from that home. To link again, get a new join code on the home you want (Devices, then Add a computer). Here, select Link to your home in Devices and paste the code.",
+    "{home} unlinked this pluxy {time}. Local keys and request history stay here. In {tools}, replace any keys from that home. Use local accounts or add one in {accounts}. For a new join code on the home you want, choose Devices, then Add a computer. Paste it here under Link to your home.",
   endedMoved:
-    "Your home moved from {home} to {to} {time}. On {to}, choose Devices, then Add a computer. Paste the code here. In Tools, replace any keys from your old home. Keys made here still work.",
+    "Your home moved from {home} to {to} {time}. On {to}, choose Devices, then Add a computer. Paste the code here. In {tools}, replace any keys from your old home. Keys made here still work.",
   endedUnlinked: "This pluxy was unlinked from {home} {time}.",
   endedWithdrawn: "The link request to {home} was withdrawn {time}.",
   endedDeclined: "{home} declined the link request {time}.",
@@ -354,6 +355,8 @@ export function EndedNotice(props: { ended: LinkEnded }) {
         }),
         {
           time: <Time value={props.ended.at} />,
+          accounts: <a href="#/accounts">{pageTitle("accounts")}</a>,
+          tools: <a href="#/tools">{pageTitle("tools")}</a>,
         },
       )}
       {failure?.details && <FailureDetails home={home}>{failure.details}</FailureDetails>}

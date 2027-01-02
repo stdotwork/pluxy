@@ -4813,6 +4813,10 @@ test("a home unlink without a destination offers local use or a fresh link witho
   expect(m.text()).toContain("local accounts or add one in Accounts");
   expect(m.text()).toContain("Local keys and request history stay here");
   expect(m.text()).toContain("In Tools, replace any keys from that home");
+  expect(all(m.root, "a").some((a) => a.textContent === "Tools" && attr(a, "href") === "#/tools")).toBe(true);
+  expect(all(m.root, "a").some((a) => a.textContent === "Accounts" && attr(a, "href") === "#/accounts")).toBe(
+    true,
+  );
   expect(m.text()).toContain("new join code on the home you want");
   expect(m.text()).toContain("Devices, then Add a computer");
   expect(m.text()).not.toContain("Join code or address");
