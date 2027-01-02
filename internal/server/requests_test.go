@@ -3,6 +3,7 @@ package server
 import (
 	"bufio"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"io"
@@ -551,7 +552,7 @@ func TestRequestsWebSocketTurn(t *testing.T) {
 			waitEntered(t, h, 1)
 			listed(t, c, trace)
 			c.link.Add(1)
-			c.q.Visit(func(_ management.RunningRequest, got uint64) {
+			c.q.Visit(func(_ management.RunningRequest, got uint64, _ *usage.Key) {
 				if got != origin {
 					t.Errorf("running turn belongs to link %d, want %d", got, origin)
 				}
@@ -737,9 +738,87 @@ func TestRequestsConcurrentStartEndCancel(t *testing.T) {
 	}
 }
 
+func TestRequestsKeyAtRouting(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		before, after bool
+	}{
+		{"start sharing", false, true},
+		{"stop sharing", true, false},
+		{"stay shared", true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := newRequestsCore(t)
+			shared := &SharedKeys{}
+			c.g.Config.UseSharedKeys(shared)
+			set := func(on bool) {
+				var keys []SharedKey
+				if on {
+					keys = []SharedKey{{ID: "desk", Label: "Desk", SHA256: sha256.Sum256([]byte(c.key))}}
+				}
+				shared.Set(keys, nil)
+			}
+			set(tc.before)
+			h := c.holding(replyStart, replyEnd)
+			body, send := io.Pipe()
+			r := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", body)
+			r.Header.Set("Authorization", "Bearer "+c.key)
+			r.Header.Set("Content-Type", "application/json")
+			w := httptest.NewRecorder()
+			done := make(chan struct{})
+			go func() {
+				defer close(done)
+				defer body.Close()
+				NewHandler(c, nil).ServeHTTP(w, r)
+			}()
+			finish := sync.OnceFunc(func() { send.Close(); close(h.release); <-done })
+			defer finish()
+			if _, err := io.WriteString(send, heldChatBody); err != nil {
+				t.Fatal(err)
+			}
+			check := func(stage, id string, home *usage.Key, on bool) {
+				t.Helper()
+				if id != "id-of-k" || on != (home != nil) || home != nil && *home != (usage.Key{ID: "desk", Label: "Desk"}) {
+					t.Errorf("%s: local %q, home %+v, want id-of-k, sharing %v", stage, id, home, on)
+				}
+			}
+			active := func(stage string, on bool) {
+				t.Helper()
+				if c.q.Len() != 1 {
+					t.Fatalf("%s: expected one running request", stage)
+				}
+				c.q.Visit(func(r management.RunningRequest, _ uint64, home *usage.Key) {
+					check(stage, r.KeyID, home, on)
+				})
+			}
+			active("upload", tc.before)
+			set(tc.after)
+			send.Close()
+			waitEntered(t, h, 1)
+			active("provider", tc.after)
+			var want []string
+			if tc.after {
+				want = []string{"desk"}
+			}
+			if keys := c.g.Config.CallerOf(c.key).Keys; !slices.Equal(keys, want) {
+				t.Errorf("caller keys %v, want %v", keys, want)
+			}
+			finish()
+			if w.Code != http.StatusOK {
+				t.Fatal(w.Code)
+			}
+			e := c.lastEvent(t)
+			check("usage", e.KeyID, e.HomeKey, tc.after)
+		})
+	}
+}
+
 func TestRequestsKeepNoClientKey(t *testing.T) {
 	const key = "client-key-the-registry-must-not-keep-7Qm2"
 	c := newRequestsCoreWith(t, key, false, nil)
+	shared := &SharedKeys{}
+	shared.Set([]SharedKey{{ID: "desk", Label: "Desk", SHA256: sha256.Sum256([]byte(key))}}, nil)
+	c.g.Config.UseSharedKeys(shared)
 	h := c.holding(nil, replyRefused)
 	go func() {
 		if resp, err := c.post(context.Background(), "/v1/chat/completions", heldChatBody); err == nil {
@@ -768,6 +847,9 @@ func TestRequestsKeepNoClientKey(t *testing.T) {
 				t.Errorf("the entry's field %s holds the client key", v.Type().Field(i).Name)
 			}
 		}
+		if e.homeKey == nil || *e.homeKey != (usage.Key{ID: "desk", Label: "Desk"}) {
+			t.Error("expected only the shared key's ID and label for the home")
+		}
 		if e.keyID != "id-of-k" {
 			t.Errorf("the entry's key ID is %q, want the key's ID", e.keyID)
 		}
@@ -782,6 +864,10 @@ func TestRequestsKeepNoClientKey(t *testing.T) {
 		default:
 			switch f.Name {
 			case "start", "client", "cancel", "stopped", "changed", "mu", "progressed", "replying", "link", "upload", "uploadSlow":
+			case "homeKey":
+				if f.Type != reflect.TypeFor[*usage.Key]() || f.Type.Elem().NumField() != 2 {
+					t.Errorf("expected only an ID and label, got %s", f.Type)
+				}
 			default:
 				t.Errorf("the entry's field %s is a %s: say here why it cannot hold the client key", f.Name, f.Type)
 			}

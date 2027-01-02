@@ -191,6 +191,13 @@ test("one read asks for the days, the split and the week; the period before asks
   expect(new URLSearchParams(before).get("day_basis")).toBe("local");
   expect(new URLSearchParams(before).has("split")).toBe(false);
   expect(new URLSearchParams(before).get("account")).toBe("acc_a");
+  expect(q.has("groups")).toBe(false);
+  expect(new URLSearchParams(before).has("groups")).toBe(false);
+  const requests = new URLSearchParams(queriesOf(v, spanOf(v, now), false).now);
+  expect(requests.get("groups")).toBe("false");
+  expect(requests.has("split")).toBe(false);
+  expect(requests.get("account")).toBe("acc_a");
+  expect(requests.get("day_basis")).toBe("local");
   const day = view("day=2026-12-20");
   for (const query of Object.values(queriesOf(day, spanOf(day, now)))) {
     const hourly = new URLSearchParams(query);

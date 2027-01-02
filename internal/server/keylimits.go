@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/stdotwork/pluxy/internal/route"
+	"github.com/stdotwork/pluxy/internal/usage"
 	"github.com/stdotwork/pluxy/sdk/llm"
 )
 
@@ -69,6 +70,7 @@ type heldKey struct {
 	ids        []string
 	tools      []string
 	own, homes KeyLimit
+	shared     usage.Key
 }
 
 func (k heldKey) endsAt() *time.Time {
@@ -91,6 +93,7 @@ func (k *heldKey) addOwn(c *Config, id string) {
 }
 
 func (k *heldKey) addShared(s SharedKey) {
+	k.shared = usage.Key{ID: s.ID, Label: s.Label}
 	k.ids, k.homes, k.tools = append(k.ids, s.ID), s.Limit, append(k.tools, s.Tools...)
 }
 
@@ -137,4 +140,31 @@ func (g *Generation) callerOf(r *http.Request) route.Caller {
 		return route.Caller{}
 	}
 	return g.Config.CallerOf(clientToken(r, true))
+}
+
+func (g *Generation) routedCaller(r *http.Request, m *meter, req *llm.Request) route.Caller {
+	if g.Config == nil {
+		return route.Caller{}
+	}
+	token := clientToken(r, true)
+	k := g.Config.keyOf(token)
+	both := len(k.ids) > 1
+	if k.shared.ID != "" && g.Config.facts.ID == nil && g.KeyID != nil {
+		both = g.Config.matches(token, g.Config.clientKeyDigests())
+	}
+	var home *usage.Key
+	if both && k.shared.ID != "" {
+		if m != nil && m.ev.HomeKey != nil && *m.ev.HomeKey == k.shared {
+			home = m.ev.HomeKey
+		} else {
+			home = new(k.shared)
+		}
+	}
+	if m != nil {
+		m.ev.HomeKey = home
+	}
+	if t := traceOf(r); t != nil {
+		t.running.describe(req, home)
+	}
+	return k.caller()
 }
