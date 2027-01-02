@@ -1092,7 +1092,7 @@
     scrollbar-color: color-mix(in srgb, var(--px-color-text) 22%, transparent) transparent;
   }
 
-  .main:has(> .b-tabs) {
+  .main[data-side-tabs] {
     display: grid;
     grid-template-columns: max-content minmax(0, 1fr);
     align-items: start;

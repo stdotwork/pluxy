@@ -457,7 +457,14 @@ export function AppFrame(props: {
             </a>
           )}
           {props.notice}
-          <main class="main" data-part="main" data-pane tabIndex={-1} ref={pane}>
+          <main
+            class="main"
+            data-part="main"
+            data-pane
+            data-side-tabs={side && tabs ? "" : undefined}
+            tabIndex={-1}
+            ref={pane}
+          >
             {side && tabs}
             <HeadContext.Provider value={slot.head}>
               <FrameContext.Provider value={framed.slot}>
