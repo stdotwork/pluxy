@@ -13,7 +13,7 @@ func TestCostShownSaysSubscriptionAndMissingPrice(t *testing.T) {
 		e    usage.Event
 		want string
 	}{
-		{usage.Event{CostUSD: &small}, "$0.0000123"},
+		{usage.Event{CostUSD: &small}, "$0.0000123 (source unknown)"},
 		{usage.Event{CostUSD: &big, AccountKind: "oauth"}, "subscription ($1.50 at API prices)"},
 		{usage.Event{CostMissing: usage.MissingPrice}, "no price"},
 		{usage.Event{CostMissing: usage.MissingTokens}, "-"},

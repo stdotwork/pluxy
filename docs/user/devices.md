@@ -597,7 +597,8 @@ Claude Code on your home leaves it connected on the device.
 ### Usage
 
 The device sends your home one record per request with the model, account, tool key ID and label,
-tokens, cost, timing and outcome. The record leaves out prompts, replies, headers, key values
+tokens, cost, timing and outcome. The device marks estimated costs and keeps the rates on the device.
+The record leaves out prompts, replies, headers, key values
 and client addresses. While your home is offline, the device keeps
 up to 20,000 records to send when it reconnects. On your home, `pluxy usage --by device` and
 `pluxy usage events --device <name>` read them. Request logs stay on the device.
