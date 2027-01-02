@@ -16,6 +16,7 @@ export interface SharingView {
 interface Visit extends DevicesAddress {
   sharing: SharingView;
   accountTop?: number;
+  guest?: string;
 }
 
 const empty: SharingView = { filter: "all", search: "" };
@@ -58,6 +59,7 @@ function readVisit(): Entry {
         filter: sharingFilters.find((f) => f === filter) ?? "all",
         search: typeof search === "string" ? search : "",
       },
+      guest: typeof saved.guest === "string" ? saved.guest : undefined,
       accountTop: typeof accountTop === "number" ? accountTop : undefined,
     },
   };
@@ -88,6 +90,7 @@ export function useDevicesVisit(link: LinkStatus | undefined, hidden: boolean) {
       find: to.find,
       ...to.sharing,
       accountTop: to.accountTop,
+      guest: to.guest,
     };
     const hash = devicesHash(to);
     if (how === "push") {

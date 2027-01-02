@@ -2,7 +2,7 @@ import type { ComponentChildren } from "preact";
 import type { ClientKey } from "../api";
 import { type EntityKind, OTHER_COLOUR, slotColour, toolSlug, useColourBook } from "../charts";
 import { Icon } from "../icons";
-import { keyName, ProviderMark, providerName } from "../parts";
+import { keyName, ProviderMark, providerName, requestKeyName } from "../parts";
 import { exactMoney, money } from "../parts/cost";
 import { type Picked, shortCount } from "./activity";
 import { ToolMark } from "./toolMark";
@@ -24,7 +24,7 @@ export function usageKeyName(
   computer?: string,
 ): string {
   const name =
-    keyName(id, keys, label, mask) ??
+    requestKeyName(id, keys, label, mask) ??
     t(keys && !computer ? "keyElsewhere" : "keyUnread", { id: id.slice(0, 6) });
   return computer ? t("onComputer", { name, computer }) : name;
 }
@@ -47,7 +47,10 @@ export function namesOf(input: {
     (by, id, label) => {
       if (by === "provider") return providerName(id);
       if (by === "account") return input.account(id, label);
-      if (by === "key") return usageKeyName(id, input.keys, label, mask, mask && input.computerOf?.(id));
+      if (by === "key") {
+        if (!mask) return keyName(id, input.keys, label) ?? usageKeyName(id, input.keys);
+        return usageKeyName(id, input.keys, label, mask, input.computerOf?.(id));
+      }
       return by === "device" ? input.device(id, label) : id;
     };
   return Object.assign(naming(input.mask), { unmasked: naming() });

@@ -1,8 +1,8 @@
-import { useState } from "preact/hooks";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { type Account, type ClientKey, problem } from "../api";
 import type { DevicesReply } from "../api/devices";
 import { Button, Select } from "../base";
-import { ProviderMark, useNaming, useNow } from "../parts";
+import { ProviderMark, requestKeyName, useNaming, useNow } from "../parts";
 import { usePrivacy } from "../privacy";
 import { strings } from "../strings";
 import { Notice, useKit, useLoad } from "../ui";
@@ -27,6 +27,8 @@ const t = strings("guestAccess", {
   apiKey: "API key",
   empty: "Add an account first.",
   make: "Create guest key",
+  usage: "See usage",
+  usageFor: "See usage for {name}",
   done: "Done",
   end: "End access",
   ended:
@@ -64,11 +66,20 @@ export function GuestAccess(props: {
   devices: DevicesReply;
   accounts: Account[];
   title: string;
+  returnTo?: string;
+  onUsage: (id: string) => void;
   close: () => void;
 }) {
   const { api, host, unauthorized } = useKit();
   const keys = useLoad("keys", api.clientKeys);
   const now = useNow();
+  const returning = useRef(props.returnTo);
+  const link = useRef<HTMLAnchorElement>(null);
+  useLayoutEffect(() => {
+    if (!keys.data || !returning.current) return;
+    link.current?.focus();
+    returning.current = undefined;
+  }, [keys.data]);
   const p = usePrivacy();
   const [name, setName] = useState("");
   const [hours, setHours] = useState("12");
@@ -203,28 +214,41 @@ export function GuestAccess(props: {
         {keys.error && <Notice tone="danger">{p.text(keys.error)}</Notice>}
         {ended && <Notice tone="ok">{t("ended")}</Notice>}
         {active.length > 0 && <strong>{t("keys")}</strong>}
-        {active.map((k) => (
-          <div class="devices-open-head" key={k.id}>
-            <div class="devices-device-main">
-              <strong>
-                {k.label && <>{p.id(k.label)} · </>}
-                {p.id(k.masked)}
-              </strong>
-              <span class="devices-muted">
-                {keyEndText(k, now)} ·{" "}
-                {k.accounts
-                  ?.map((id) => {
-                    const a = accounts.find((a) => a.id === id);
-                    return a ? naming.of(a) : p.id(id);
-                  })
-                  .join(", ")}
-              </span>
+        {active.map((k) => {
+          const name = k.label && requestKeyName(k.id, keys.data?.keys, k.label, p.id);
+          return (
+            <div class="devices-open-head" key={k.id}>
+              <div class="devices-device-main">
+                <strong>
+                  {name && <>{name} · </>}
+                  {p.id(k.masked)}
+                </strong>
+                <span class="devices-muted">
+                  {keyEndText(k, now)} ·{" "}
+                  {k.accounts
+                    ?.map((id) => {
+                      const a = accounts.find((a) => a.id === id);
+                      return a ? naming.of(a) : p.id(id);
+                    })
+                    .join(", ")}
+                </span>
+                <span>
+                  <a
+                    ref={k.id === returning.current ? link : undefined}
+                    href={busy ? undefined : `#/usage?key=${encodeURIComponent(k.id)}`}
+                    aria-label={t("usageFor", { name: name || p.id(k.masked) })}
+                    onClick={busy ? undefined : () => props.onUsage(k.id)}
+                  >
+                    {t("usage")}
+                  </a>
+                </span>
+              </div>
+              <Button disabled={busy || keys.loading} size="small" onClick={() => end(k.id)}>
+                {t("end")}
+              </Button>
             </div>
-            <Button disabled={busy || keys.loading} size="small" onClick={() => end(k.id)}>
-              {t("end")}
-            </Button>
-          </div>
-        ))}
+          );
+        })}
         <div>
           <Button disabled={busy} onClick={props.close}>
             {t("done")}
