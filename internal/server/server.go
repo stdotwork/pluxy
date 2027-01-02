@@ -647,7 +647,7 @@ func serve(w http.ResponseWriter, r *http.Request, g *Generation, f clientFormat
 	var replyHeaders map[string]string
 	if ev.Type == llm.EventResponseStart && ev.Response != nil {
 		if m != nil && r.URL.Path == "/v1/chat/completions" && ev.Response.Format == llm.FormatOpenAIChat &&
-			len(ev.Response.Raw) == 0 && req.Options.CandidateCount <= 1 && len(req.Options.ResponseModalities) == 0 {
+			req.Options.CandidateCount <= 1 && len(req.Options.ResponseModalities) == 0 && chatMetadataOnly(ev.Response.Raw) {
 			m.chatNote = usage.ReplyEmpty
 		}
 		request = ev.Response.Translation
