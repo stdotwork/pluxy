@@ -287,6 +287,23 @@ async function missHome(page: Page, check: "manual" | "automatic") {
   return { home, work };
 }
 
+test("Usage labels a retained forecast when the account list fails to refresh", async ({ page }) => {
+  const { home, work } = await missHome(page, "manual");
+  const card = page.locator('[data-part="usage-pace"]');
+  await page.route("**/v0/management/accounts", (route) => route.fulfill({ status: 502 }), { times: 1 });
+  await page
+    .getByRole("button", { name: /^Refresh\b/ })
+    .first()
+    .click();
+  await expect(card).toContainText("These estimates use earlier readings.");
+  await expect(work).toBeVisible();
+  await expect(home).toHaveCount(0);
+  await page.getByRole("button", { name: "Try again", exact: true }).click();
+  await expect(card).not.toContainText("These estimates use earlier readings.");
+  await expect(work).toBeVisible();
+  await expect(home).toHaveCount(0);
+});
+
 for (const check of ["manual", "automatic"] as const)
   test(`Usage excludes a failed ${check} check through Back and reload until a new reading`, async ({
     page,

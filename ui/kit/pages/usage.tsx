@@ -245,7 +245,7 @@ const OTHERS = "";
 function UsageBody(props: {
   linked: boolean;
   here?: string;
-  accounts?: Account[];
+  accounts: Loaded<{ accounts: Account[] }>;
   read: UsageRead;
   view: UsageView;
   nameOf: NameOf;
@@ -631,7 +631,7 @@ export function UsagePage() {
               <UsageBody
                 here={here}
                 linked={linked.length > 0}
-                accounts={accounts.data?.accounts}
+                accounts={accounts}
                 read={data}
                 view={view}
                 nameOf={nameOf}
