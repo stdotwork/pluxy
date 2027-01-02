@@ -176,6 +176,11 @@ test("a missing price on either side of a comparison cannot imply a change in sp
   await expect(tile).not.toContainText("$0.00");
   await expect(columns.nth(4)).toHaveAttribute("aria-label", /1 unpriced/);
   await expect(columns.nth(4)).not.toHaveAttribute("aria-label", /\$0\.00/);
+  await expect(columns.nth(4).locator(".ch-incomplete")).toBeVisible();
+  const hour = page.locator(".ch-heat-cell[data-incomplete]");
+  await expect(hour).toHaveRole("link");
+  await hour.focus();
+  await expect(page.locator(".ch-heat .ch-tip")).toContainText("1 unpriced");
   await expect(movers).not.toContainText(/100% down|Nothing moved/);
   await page.goto(`${url}&account=Build`);
   await expect(tile).toContainText("$8.00");

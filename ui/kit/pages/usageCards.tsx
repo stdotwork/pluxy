@@ -11,7 +11,7 @@ import {
   type WeekHour,
   weekOffsets,
 } from "./activity";
-import { priceLabel, UsageCost, unpricedNote } from "./usageCost";
+import { missingPricesLabel, priceLabel, UsageCost, unpricedNote } from "./usageCost";
 import { changeWord, figure, KindMark, kindName, measureName, type NameOf } from "./usageNames";
 import type { UsageRead } from "./usageRead";
 import {
@@ -289,6 +289,7 @@ export function UsageWeek({ read }: { read: UsageRead }) {
         rows={rows}
         columns={columns}
         values={weekOf(read.now, measure)}
+        incomplete={missing ? { label: missingPricesLabel(), counts: missing } : undefined}
         format={(value, row, column) =>
           priceLabel(value, measure, missing?.[row]?.[column] ?? 0) ??
           (value === 0 && partial && !missing ? "—" : figure(value, measure))

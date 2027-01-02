@@ -6,12 +6,15 @@ import { amountOf, type Measure, unpricedCount } from "./usageView";
 
 const t = strings("usage.cost", {
   unpriced: "{count} unpriced",
+  missing: "Missing prices",
   partial: "{amount} · {note}",
   covered: "{amount} at API prices. Your subscriptions cover it, so you do not pay this.",
 });
 
 type Cost = "perUse" | "inPlan";
 type Totals = Omit<UsageGroup, "name">;
+
+export const missingPricesLabel = () => t("missing");
 
 export function priceLabel(amount: number, measure: Measure, missing: number) {
   if (!missing) return;

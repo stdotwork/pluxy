@@ -30,7 +30,7 @@ import { PaidAccounts, UsageBreakdown } from "./usageBreakdown";
 import { UsageMovers, UsagePaid, UsageWeek } from "./usageCards";
 import { useLocalLink } from "./usageComputerData";
 import { ComputerFilter, delayedComputers, UsageDelay } from "./usageComputers";
-import { priceLabel, unpricedNote } from "./usageCost";
+import { missingPricesLabel, priceLabel, unpricedNote } from "./usageCost";
 import { UsageHistory } from "./usageHistory";
 import { restName } from "./usageLabels";
 import {
@@ -304,7 +304,7 @@ function UsageBody(props: {
       name: word,
       tick,
       values,
-      totalLabel: missing
+      incompleteTotal: missing
         ? priceLabel(
             values.reduce((n, v) => n + v, 0),
             measure,
@@ -352,6 +352,7 @@ function UsageBody(props: {
             step={span.unit === "hour" ? t("hour") : t("day")}
             series={series}
             columns={columns}
+            incompleteLabel={chart.missing ? missingPricesLabel() : undefined}
             format={(value) =>
               value === 0 && !chart.missing && unpricedCount(u, measure) ? "—" : figure(value, measure)
             }
