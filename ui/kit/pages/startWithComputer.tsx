@@ -48,6 +48,10 @@ export function StartWithComputerRow(props: {
   const coreLabel = useCoreLabel();
   const name = props.setup ? coreLabel(t("start")) : t("start");
   const starts = status.data?.starts_with_computer;
+  useLayoutEffect(() => {
+    if (status.phase === "ready" && !status.loading)
+      setPicked((previous) => (previous === undefined ? undefined : starts));
+  }, [status.phase, status.loading, starts]);
   const command = status.data?.service_command;
   if (starts === undefined || (props.setup && starts && !saving && !error && picked === undefined))
     return null;

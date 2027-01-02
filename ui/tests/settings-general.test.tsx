@@ -10,6 +10,7 @@ import { PrivacyState } from "../kit/privacy";
 import { NamesHiddenButton } from "../kit/shell";
 import { type Kit, KitContext } from "../kit/ui";
 import { all, type FakeNode, mountIn, restoreDom, settle } from "./fakeDom";
+import { RefreshFrame } from "./refreshFrame";
 import { setup, stubStyleSheets } from "./themeHarness";
 
 let restoreSheets = () => {};
@@ -347,4 +348,63 @@ test("a refused startup change is reported when returning after it settled, unti
   const last = await w.mount(<GeneralPage />);
   expect(last.text()).not.toContain("Service unavailable");
   expect(switchOf(last.root).checked).toBe(true);
+});
+
+test("a fresh status overrides the startup switch after a successful save", async () => {
+  const read = Promise.withResolvers<Reply<unknown>>();
+  let saved = false;
+  const status = { starts_with_computer: false, can_start_with_computer: true };
+  const w = starts(status, (path) => {
+    if (path === "/status" && saved) return read.promise;
+    if (path !== "/start-with-computer") return;
+    saved = true;
+    return { status: 200, body: { on: true } };
+  });
+  const m = await w.mount(<GeneralPage />);
+  const box = switchOf(m.root);
+  box.checked = true;
+  await change(box);
+  expect(box.checked).toBe(true);
+  read.resolve({ status: 200, body: { ...status } });
+  await settle();
+  expect(box.checked).toBe(false);
+});
+
+test("General keeps the saved startup choice during a failed refresh and follows the next read", async () => {
+  let on = false;
+  let offline = false;
+  let writes = 0;
+  const w = starts({}, (path) => {
+    if (path === "/status")
+      return offline
+        ? { status: 0 }
+        : { status: 200, body: { starts_with_computer: on, can_start_with_computer: true } };
+    if (path !== "/start-with-computer") return;
+    writes++;
+    on = true;
+    offline = true;
+    return { status: 200, body: { on } };
+  });
+  const m = await w.mount(
+    <RefreshFrame>
+      <GeneralPage />
+    </RefreshFrame>,
+  );
+  const box = switchOf(m.root);
+  box.checked = true;
+  await change(box);
+  expect(box.checked).toBe(true);
+  const click = async (label: string) => {
+    const button = all(m.root, "button").find((b) => b.textContent === label);
+    if (!button) throw new Error(`Missing ${label}`);
+    await press(button);
+  };
+  await click("Refresh");
+  expect(box.checked).toBe(true);
+  on = false;
+  offline = false;
+  await click("Try again");
+  expect(box.checked).toBe(false);
+  expect(writes).toBe(1);
+  await m.unmount();
 });
