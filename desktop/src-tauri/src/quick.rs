@@ -1,4 +1,4 @@
-use crate::{conn::Caller, open_window_at, tray::Source};
+use crate::{open_window_at, tray::Source};
 use gtk::prelude::*;
 use serde_json::Value;
 use std::cell::{Cell, RefCell};
@@ -81,12 +81,10 @@ fn account(a: &Value, glance: &Value, hidden: bool) -> Option<Account> {
     })
 }
 
-fn snapshot(
-    app: &AppHandle,
-    source: Source,
-    caller: Caller,
-    change: Option<(Source, String, bool)>,
-) -> Result<Snapshot, String> {
+fn snapshot(app: &AppHandle, change: Option<(Source, String, bool)>) -> Result<Snapshot, String> {
+    let (Some(source), caller) = Source::start(app) else {
+        return Err("Connect to pluxy to see accounts.".into());
+    };
     if let Some((from, id, off)) = change {
         let mut path = url::Url::parse("http://localhost/accounts").unwrap();
         path.path_segments_mut().unwrap().push(&id);
@@ -181,15 +179,11 @@ impl View {
         if self.busy.get() {
             return;
         }
-        let (Some(source), caller) = Source::start(&self.app) else {
-            self.clear("Connect to pluxy to see accounts.");
-            return;
-        };
         if self
             .shown
             .borrow()
             .as_ref()
-            .is_some_and(|old| old.source != source)
+            .is_some_and(|old| !old.source.current(&self.app))
         {
             self.clear("Checking pluxy…");
         }
@@ -200,19 +194,12 @@ impl View {
         let app = self.app.clone();
         let weak = Rc::downgrade(self);
         gtk::glib::MainContext::default().spawn_local(async move {
-            let expected = source.clone();
-            let result = tauri::async_runtime::spawn_blocking(move || {
-                snapshot(&app, source, caller, change)
-            })
-            .await;
+            let result = tauri::async_runtime::spawn_blocking(move || snapshot(&app, change)).await;
             let Some(view) = weak.upgrade() else { return };
             view.busy.set(false);
             view.refresh.set_sensitive(true);
-            if !expected.current(&view.app) {
-                view.clear(CHANGED);
-                return;
-            }
             match result.unwrap_or_else(|_| Err("Could not refresh.".into())) {
+                Ok(data) if !data.source.current(&view.app) => view.clear(CHANGED),
                 Ok(data) => {
                     view.show(data);
                     view.list.set_sensitive(true);

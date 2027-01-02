@@ -133,6 +133,7 @@ struct App {
     startup: Mutex<(startup::Store, startup::Preferences)>,
     conn: Shared,
     other_core: AtomicBool,
+    hide_names: AtomicBool,
     core_change: Mutex<Option<core_updates::Pending>>,
     #[cfg(any(target_os = "linux", windows, target_os = "macos"))]
     confirmations: Mutex<confirmation::Confirmations>,
@@ -215,7 +216,7 @@ fn trusted(w: &Webview) -> Result<(), String> {
 }
 
 fn show_status(app: &AppHandle, v: &View) {
-    tray::show(app, v.clone());
+    tray::show(app, Some(v.clone()));
 }
 
 fn connection_changed(app: &AppHandle, view: &View) {
@@ -396,13 +397,19 @@ impl Destination {
         if st.quitting.load(Ordering::SeqCst) {
             return false;
         }
-        if self.selected(&st.conn.read()) {
+        let view = st.conn.try_action_view();
+        if view.as_ref().is_some_and(|v| self.selected(v)) {
             return true;
         }
         #[cfg(native_stack)]
         confirmation::ui_notice(
             app,
-            "The connection changed. Switch back in pluxy to see this page.".into(),
+            if view.is_some() {
+                "The connection changed. Switch back in pluxy to see this page."
+            } else {
+                "The connection is busy. Try again in a moment."
+            }
+            .into(),
         );
         false
     }
@@ -613,21 +620,32 @@ fn privacy_file(app: &AppHandle) -> Result<std::path::PathBuf, String> {
         .join(privacy::FILE))
 }
 
+fn sync_privacy(app: &AppHandle, save: Option<bool>) -> Result<bool, String> {
+    static SAVING: Mutex<()> = Mutex::new(());
+    let _saving = SAVING.lock().unwrap();
+    let file = privacy_file(app)?;
+    let on = if let Some(on) = save {
+        privacy::save(&file, on)?;
+        on
+    } else {
+        privacy::load(&file)
+    };
+    if app.state::<App>().hide_names.swap(on, Ordering::SeqCst) != on {
+        tray::show(app, None);
+    }
+    Ok(on)
+}
+
 #[tauri::command]
 async fn privacy_get(webview: Webview) -> Result<bool, String> {
     trusted(&webview)?;
-    Ok(privacy::load(&privacy_file(webview.app_handle())?))
+    sync_privacy(webview.app_handle(), None)
 }
 
 #[tauri::command]
 async fn privacy_set(webview: Webview, on: bool) -> Result<bool, String> {
     trusted(&webview)?;
-    static SAVING: Mutex<()> = Mutex::new(());
-    let _saving = SAVING.lock().unwrap();
-    let app = webview.app_handle();
-    privacy::save(&privacy_file(app)?, on)?;
-    show_status(app, &app.state::<App>().conn.read());
-    Ok(on)
+    sync_privacy(webview.app_handle(), Some(on))
 }
 
 #[tauri::command]
@@ -3620,6 +3638,9 @@ pub fn run() {
                 startup: Mutex::new((startup_store, preferences)),
                 conn: Shared::new(conn),
                 other_core: AtomicBool::new(false),
+                hide_names: AtomicBool::new(
+                    privacy_file(app.handle()).map_or(true, |file| privacy::load(&file)),
+                ),
                 core_change: Mutex::new(None),
                 #[cfg(any(target_os = "linux", windows, target_os = "macos"))]
                 confirmations: Mutex::new(confirmations),
