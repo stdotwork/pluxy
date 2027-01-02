@@ -223,6 +223,9 @@ test("a failed quota check marks the last reading in Accounts and Overview until
   await check.click();
   const warning = row.locator('[data-part="quota-missed"]');
   await expect(warning).toContainText("Not refreshed, read");
+  const missed = await warning.innerText();
+  await page.reload();
+  await expect(warning).toHaveText(missed);
   await expect(meter).toHaveAttribute("aria-valuenow", "88");
   await goTo(page, "Overview");
   const tile = page.locator('[data-part="home-account"]').filter({ hasText: "Main" });
@@ -236,6 +239,48 @@ test("a failed quota check marks the last reading in Accounts and Overview until
   await check.click();
   await expect(warning).toHaveCount(0);
   await expect(meter).toHaveAttribute("aria-valuenow", "88");
+});
+
+test("Back and reload leave a failed reading out of Usage forecasts until a new reading", async ({
+  page,
+}) => {
+  for (const id of ["home-max", "work-max"])
+    expect((await core.mgmt("GET", `/accounts/${id}/quota`)).status).toBe(200);
+  await page.route("**/v0/management/accounts", async (route) => {
+    const response = await route.fetch();
+    const list: { accounts: { id: string; quota?: QuotaReply }[] } = await response.json();
+    for (const a of list.accounts)
+      if (a.quota && (a.id === "home-max" || a.id === "work-max"))
+        a.quota.estimated_depletion = { five_hour: Math.floor(Date.now() / 1000) + 600 };
+    await route.fulfill({ response, json: list });
+  });
+  await openPanel(page, core, "/panel/#/usage");
+  await signIn(page, core);
+  const pace = page.locator('[data-part="usage-pace"]');
+  const home = pace.getByRole("link", { name: /Home/ });
+  const work = pace.getByRole("link", { name: /Work/ });
+  await expect(home).toBeVisible();
+  await home.click();
+  const detail = accountPanel(page);
+  await expect(detail).toContainText("Estimate");
+  await page.route(
+    "**/accounts/home-max/quota",
+    (route) => route.fulfill({ status: 502, json: { error: { code: "unavailable", message: "Offline" } } }),
+    { times: 1 },
+  );
+  await detail.getByRole("button", { name: "Check quota for Home" }).click();
+  await expect(detail).toContainText("Not refreshed, read");
+  await expect(detail).not.toContainText("Estimate");
+  await page.goBack();
+  await expect(work).toBeVisible();
+  await expect(home).toHaveCount(0);
+  await page.reload();
+  await expect(work).toBeVisible();
+  await expect(home).toHaveCount(0);
+  const { status } = await core.mgmt("GET", "/accounts/home-max/quota");
+  expect(status).toBe(200);
+  await page.reload();
+  await expect(home).toBeVisible();
 });
 
 async function holdMain(page: Page, result: "cached" | "new" | "failed") {
