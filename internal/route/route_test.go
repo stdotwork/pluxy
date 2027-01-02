@@ -204,10 +204,12 @@ func TestCapabilityAndPin(t *testing.T) {
 	req := h.req("m1")
 	req.Pin = "c"
 	h.run(req)
-	req.Pin = "b"
-	evs := h.run(req)
-	if e := evs[0].Error; e == nil || e.Code != llm.CodeNotFound {
-		t.Errorf("pin to an account without the model: %+v, want not_found", evs[0])
+	for _, pin := range []string{"b", h.public("b")} {
+		req.Pin = pin
+		e := lastError(t, h.run(req))
+		if e.Code != llm.CodeNotFound || e.ProviderCode != "model_not_found" || e.PinnedAccount != h.public("b") {
+			t.Errorf("model missing on pin %q: code %q, provider code %q, pin %q", pin, e.Code, e.ProviderCode, e.PinnedAccount)
+		}
 	}
 	h.wantAttempts("b", "c")
 }
@@ -1840,7 +1842,7 @@ func TestCoolingErrorNeverSaysZero(t *testing.T) {
 	h.runOK("m")
 
 	for _, wait := range []time.Duration{0, -time.Second} {
-		e := coolingError("m", wait, nil)
+		e := coolingError("m", wait, nil, false)
 		if !strings.HasSuffix(e.Message, "try again in 1s") || e.RetryAfterMS != 1000 {
 			t.Errorf("wait %v: %q, retry_after_ms %d; want try again in 1s and 1000", wait, e.Message, e.RetryAfterMS)
 		}

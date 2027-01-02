@@ -46,6 +46,7 @@ type sharedUsage struct {
 	ChainStep     int          `json:"chain_step,omitempty"`
 	ChainModel    string       `json:"chain_model,omitempty"`
 	Why           string       `json:"why,omitempty"`
+	PinnedAccount string       `json:"pinned_account,omitempty"`
 	Attempts      int          `json:"attempts,omitempty"`
 	KeyID         string       `json:"key_id,omitempty"`
 	Label         string       `json:"label,omitempty"`
@@ -61,6 +62,7 @@ type sharedUsage struct {
 	CostUSD       *float64     `json:"cost_usd,omitempty"`
 	CostMissing   string       `json:"cost_missing,omitempty"`
 	CostSource    string       `json:"cost_source,omitempty"`
+	CostEstimated bool         `json:"cost_estimated,omitempty"`
 }
 
 func (c *Core) shareUsage(e usage.Event) {
@@ -80,9 +82,9 @@ func (c *Core) shareUsage(e usage.Event) {
 		}
 		s := sharedUsage{SpendID: e.SpendID, PaidExtra: e.PaidExtra, ServiceTier: e.ServiceTier, CostReason: e.CostReason, ID: e.ID, Timestamp: c.node.AtHome(e.Timestamp), Endpoint: e.Endpoint, Stream: e.Stream, Model: e.Model, UpstreamModel: e.UpstreamModel,
 			ServedModel: e.ServedModel, Provider: e.Provider, Account: e.PublicID, AccountName: e.AccountName, AccountKind: e.AccountKind, ChainStep: e.ChainStep, ChainModel: e.ChainModel,
-			Why: e.Why, Attempts: e.Attempts, KeyID: e.KeyID, Label: e.Label, Package: e.Package, Failed: e.Failed, Status: e.Status,
+			Why: e.Why, PinnedAccount: e.PinnedAccount, Attempts: e.Attempts, KeyID: e.KeyID, Label: e.Label, Package: e.Package, Failed: e.Failed, Status: e.Status,
 			ErrorCode: e.ErrorCode, Error: e.Error, RetryAt: e.RetryAt, LatencyMS: e.LatencyMS, TTFTMS: e.TTFTMS, Tokens: e.Tokens, CostUSD: e.CostUSD, CostMissing: e.CostMissing,
-			CostSource: e.CostSource, ReplyNote: e.ReplyNote}
+			CostSource: e.CostSource, CostEstimated: e.Price != nil && e.CostUSD != nil && e.CostSource == "", ReplyNote: e.ReplyNote}
 		raw, err := json.Marshal(s)
 		if err != nil {
 			log.Printf("error: link: a usage record for your home: %v", err)
@@ -166,10 +168,10 @@ func (s sharedUsage) event(now time.Time) (usage.Event, error) {
 	}
 	return usage.Event{SpendID: sharedText(s.SpendID), PaidExtra: s.PaidExtra, ServiceTier: sharedText(s.ServiceTier), CostReason: sharedText(s.CostReason), ID: sharedText(s.ID), Timestamp: s.Timestamp.UTC(), Endpoint: sharedText(s.Endpoint), Stream: s.Stream, Model: sharedText(s.Model),
 		UpstreamModel: sharedText(s.UpstreamModel), ServedModel: sharedText(s.ServedModel), Provider: sharedText(s.Provider), Account: sharedText(s.Account),
-		AccountName: sharedText(s.AccountName), AccountKind: sharedText(s.AccountKind), ChainStep: s.ChainStep, ChainModel: sharedText(s.ChainModel), Why: sharedText(s.Why),
+		AccountName: sharedText(s.AccountName), AccountKind: sharedText(s.AccountKind), ChainStep: s.ChainStep, ChainModel: sharedText(s.ChainModel), Why: sharedText(s.Why), PinnedAccount: sharedText(s.PinnedAccount),
 		Attempts: s.Attempts, KeyID: sharedText(s.KeyID), Label: sharedText(s.Label), Package: sharedText(s.Package), Failed: s.Failed,
 		Status: s.Status, ErrorCode: sharedText(s.ErrorCode), Error: usage.ErrorText(s.Error), RetryAt: s.RetryAt, LatencyMS: s.LatencyMS, TTFTMS: s.TTFTMS, Tokens: s.Tokens, CostUSD: s.CostUSD,
-		CostMissing: sharedText(s.CostMissing), CostSource: sharedText(s.CostSource), ReplyNote: s.ReplyNote}, nil
+		CostMissing: sharedText(s.CostMissing), CostSource: sharedText(s.CostSource), CostEstimated: s.CostEstimated, ReplyNote: s.ReplyNote}, nil
 }
 
 func impossibleTokens(t usage.Tokens) bool {

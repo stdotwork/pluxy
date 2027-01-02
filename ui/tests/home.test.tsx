@@ -1647,7 +1647,13 @@ describe("the page", () => {
         { ...good, accounts: pending.promise },
         { ...good, accounts },
       ],
-      { quota: ok(quota), settings: () => ok({}), packages: [], keys: [], traffic: { computers: [] } },
+      {
+        quota: ok(reported(100)),
+        settings: () => ok({}),
+        packages: [],
+        keys: [],
+        traffic: { computers: [] },
+      },
     );
     await act(async () => void page.hub.refresh());
     await advance(50);

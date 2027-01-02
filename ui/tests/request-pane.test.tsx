@@ -63,6 +63,30 @@ function Pane(props: {
   );
 }
 
+test("the cost source is visible without hovering, including for paid extra usage", () => {
+  const cost = (fields: Partial<UsageEvent>) =>
+    plain(renderToString(<Pane e={event({ cost_usd: 0.0018, ...fields })} />));
+  const price = { model: "opus-5", input: 3, output: 15, source: "models.dev" };
+  expect(cost({ price })).toContain("Estimated cost$0.0018");
+  expect(cost({ device: "studio", cost_estimated: true })).toContain("Estimated cost$0.0018");
+  expect(cost({ device: "studio" })).toContain("source unknown");
+  expect(cost({ cost_usd: 0, cost_estimated: true })).toContain("Estimated cost$0.00");
+  expect(cost({ cost_usd: undefined, account_kind: "api_key" })).toContain("Cost—not recorded");
+  expect(cost({ price, account_kind: "oauth", paid_extra: true })).toContain(
+    "Estimated cost$0.0018Extra usage",
+  );
+  expect(cost({ price, account_kind: "oauth" })).toContain("At API prices$0.0018subscription");
+  expect(cost({ cost_source: "upstream" })).toContain("Reported cost$0.0018");
+});
+
+test("a total without token breakdown or a missing reading does not mean zero tokens", () => {
+  const detail = (tokens: UsageEvent["tokens"]) => plain(renderToString(<Pane e={event({ tokens })} />));
+  expect(detail({ total_tokens: 42 })).toContain("Tokens42Cost—not recorded");
+  expect(detail({})).toContain("Cost—not recorded");
+  expect(detail({ total_tokens: 0 })).toContain("Cost—no tokens");
+  expect(detail({ input_tokens: 0, output_tokens: 0 })).toContain("Cost—no tokens");
+});
+
 function Lines(props: {
   events?: UsageEvent[];
   running?: ActiveRequest[];
@@ -304,13 +328,14 @@ const linked = new Map([
   ["computer-id", "Study laptop"],
   ["another-id", "Desktop"],
 ]);
-const reasons = (...events: UsageEvent[]) =>
+const reasons = (...events: UsageEvent[]) => renderReasons(events, false);
+const renderReasons = (events: UsageEvent[], capped: boolean) =>
   renderToString(
     <RequestCauses
       causes={causesOf(events)}
       linked={linked}
       counted={events.length}
-      capped={false}
+      capped={capped}
       now={NOW}
       accountName={nameOf}
       modelName={nameOf}
@@ -427,6 +452,88 @@ test("a group with failures on other computers does not send everyone to this co
 const inHours = (hours: number) => new Date(Date.now() + hours * 3_600_000).toISOString();
 const untried = (fields: Partial<UsageEvent>) =>
   event({ failed: true, status: 503, account: undefined, tokens: {}, error: "from core", ...fields });
+
+test("a model missing from the pinned account does not lead to model setup", () => {
+  const e = untried({ status: 404, error_code: "not_found", pinned_account: "acc_a" });
+  const pane = renderToString(<Pane e={e} />);
+  expect(plain(pane)).toContain("pinned to Alpha");
+  expect(plain(pane)).toContain("change the pin");
+  expect(plain(pane)).not.toMatch(/No account serves|Tried Alpha|Add a model/);
+  const other = { ...e, pinned_account: undefined };
+  for (const events of [[e], [e, other], [other, e]]) {
+    const summary = reasons(...events);
+    expect(plain(summary)).toContain("pin");
+    expect(summary).not.toMatch(/#\/models|unavailable here/);
+  }
+});
+
+test("pin advice belongs to the cause that counted the pinned requests", () => {
+  const quota = untried({ status: 429, error_code: "quota", pinned_account: "acc_private" });
+  const tried = {
+    ...quota,
+    seq: 2,
+    account: "acc_a",
+    tried: [{ account: "acc_a", provider: "pluxy/claude", result: "quota" }],
+    pinned_account: "acc_a",
+  };
+  const missing = untried({ seq: 3, status: 404, error_code: "not_found" });
+  const summary = reasons(quota, tried, missing);
+  const advice = (html: string, group: string) =>
+    plain(html.split(`data-reason="${group}"`)[1]?.split("</button>")[0] ?? "");
+  expect(advice(summary, "quota")).toContain("change the pin in your tool or session");
+  expect(advice(summary, "quota")).not.toContain("add another account");
+  expect(advice(summary, "not_found")).toContain("Check which models");
+  expect(summary).toContain('href="#/models"');
+  expect(summary).not.toContain("acc_private");
+
+  const pinned = { ...missing, pinned_account: "acc_private" };
+  const other = reasons({ ...quota, pinned_account: undefined }, pinned);
+  expect(advice(other, "not_found")).toMatch(/could not serve the model.*change the pin/i);
+  expect(advice(other, "quota")).toContain("add another account");
+  expect(other).not.toMatch(/acc_private|#\/models/);
+});
+
+test("mixed causes keep general advice alongside the pin instructions in either order", () => {
+  for (const [code, status, general] of [
+    ["quota", 429, "reset"],
+    ["not_found", 404, "available models"],
+  ] as const) {
+    const older = untried({ status, error_code: code });
+    const pinned = { ...older, seq: 2, pinned_account: "acc_a" };
+    for (const events of [
+      [older, pinned],
+      [pinned, older],
+    ]) {
+      const text = plain(reasons(...events));
+      expect(text).toContain("For pinned requests");
+      expect(text).toContain("change the pin");
+      expect(text).toContain(general);
+    }
+    expect(plain(reasons(older))).not.toContain("pin");
+  }
+});
+
+test("a capped summary limits pin claims to the requests counted", () => {
+  const quota = untried({ status: 429, error_code: "quota", pinned_account: "acc_private" });
+  const text = plain(renderReasons([quota, { ...quota, seq: 2 }], true));
+  expect(text).toContain("Each request counted here was pinned");
+  expect(text).toContain("Counted over the last 2 failed requests");
+});
+
+test("a pin limits a request even when no account was tried", () => {
+  const e = untried({
+    status: 429,
+    error_code: "quota",
+    pinned_account: "acc_a",
+    left_out: [{ account: "acc_a", state: "exhausted", until: inHours(1) }],
+  });
+  const html = renderToString(<Pane e={e} />);
+  expect(plain(html)).toContain("pinned to Alpha");
+  expect(plain(html)).toContain("change the pin");
+  expect(plain(html)).toContain("Alpha: limit used up");
+  expect(plain(html)).not.toContain("No account could take it");
+  expect(plain(html)).not.toContain("Tried Alpha");
+});
 
 test("a request no account could take lists the first one back first, and says who that is", () => {
   const html = renderToString(

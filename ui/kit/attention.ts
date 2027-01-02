@@ -50,6 +50,7 @@ export function useNeedsYou(api: Api, events: EventHub, active: boolean): number
 }
 
 export function useDeviceSummary(api: Api, events: EventHub, active: boolean) {
+  const [change, setChange] = useState(0);
   const [hasDevices, setHasDevices] = useState(false);
   const retry = useRef(false);
   const [count, setCount] = useState(0);
@@ -72,14 +73,17 @@ export function useDeviceSummary(api: Api, events: EventHub, active: boolean) {
       return setCount(0);
     }
     void read();
+  }, [active, change, read]);
+  useEffect(() => {
+    if (!active) return;
     return events.subscribe(
       [DEVICE_ASKED, DEVICES_CHANGED],
       (signal) => {
-        if (retry.current || !deviceUsageArrived(signal)) void read();
+        if (retry.current || !deviceUsageArrived(signal)) setChange(++asked.current);
       },
       setFollowing,
     );
-  }, [active, events, read]);
+  }, [active, events]);
   usePoll(read, POLL_MS, active && !following);
   return { asking: count, hasDevices };
 }

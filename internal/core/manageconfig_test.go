@@ -853,6 +853,54 @@ func TestSettingsBaseHash(t *testing.T) {
 		}
 	})
 
+	t.Run("a stale manifest ID cannot redirect model rules to another extension", func(t *testing.T) {
+		setTestHome(t)
+		c := startRulesCore(t).core
+		path := c.opts.ConfigPath
+		writeTestFile(t, path, `{"extension":{"manifest":"replacement.json"}}`)
+		before := diskHash(t, path)
+		rec := manageCall(t, c.Management(), http.MethodPatch, "/settings", `{"extensions":{"coretest/echo":{"excluded_models":["m"]}}}`)
+		if rec.Code != http.StatusConflict || diskHash(t, path) != before {
+			t.Fatalf("PATCH with a replaced manifest: %d %s", rec.Code, rec.Body)
+		}
+	})
+
+	for name, rules := range map[string]string{
+		"alias":                    `"acme/router":{"model_alias":[{"name":"m","alias":"new"}]}`,
+		"reset":                    `"acme/router":null`,
+		"package becomes manifest": `"acme/other":{"excluded_models":["new"]}`,
+	} {
+		t.Run("replacing a manifest in place/"+name, func(t *testing.T) {
+			setTestHome(t)
+			manifest := filepath.Join(askingFolder(t), "pluxy-extension.json")
+			cfg := strings.TrimSuffix(initial, "}") + fmt.Sprintf(`,"extension":{"manifest":%q,"excluded_models":["original"]}}`, manifest)
+			c, path := startCoreWith(t, cfg)
+			h := c.Management()
+			before := readSettings(t, h)
+			revision := activeRev(t, h)
+			if c.Config().Extension.ID != "acme/router" || before.Hash != diskHash(t, path) {
+				t.Fatal("initial manifest or hash missing")
+			}
+			raw, err := os.ReadFile(manifest)
+			if err != nil {
+				t.Fatal(err)
+			}
+			writeTestFile(t, manifest, strings.Replace(string(raw), "acme/router", "acme/other", 1))
+			patch := func(rules string) *httptest.ResponseRecorder {
+				return manageCall(t, h, http.MethodPatch, "/settings", fmt.Sprintf(`{"base_hash":%q,"extensions":{%s}}`, before.Hash, rules))
+			}
+			if rec := patch(rules); rec.Code != http.StatusConflict || activeRev(t, h) != revision || diskHash(t, path) != before.Hash {
+				t.Fatalf("PATCH %s returned %d with manifest %q, want a conflict with the original revision and file", rules, rec.Code, c.Config().Extension.ID)
+			}
+			if err := c.Reload("load replacement manifest"); err != nil {
+				t.Fatal(err)
+			}
+			if rec := patch(`"acme/other":{"excluded_models":["new"]}`); rec.Code != http.StatusOK || c.Config().Extension.ID != "acme/other" || !slices.Equal(c.Config().Extension.ExcludedModels, []string{"new"}) {
+				t.Fatalf("PATCH after reload: %d %s", rec.Code, rec.Body)
+			}
+		})
+	}
+
 	t.Run("patch with matching base_hash saves and returns new hash", func(t *testing.T) {
 		h, path := startManagementCore(t, initial)
 		before := readSettings(t, h)

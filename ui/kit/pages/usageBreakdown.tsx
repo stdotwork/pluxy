@@ -3,7 +3,7 @@ import type { UsageGroup } from "../api";
 import { Button } from "../base";
 import { Icon } from "../icons";
 import { timeTaken } from "../parts";
-import { exactMoney, money } from "../parts/cost";
+import { exactMoney } from "../parts/cost";
 import { keepPlace, scrollParent } from "../scroll";
 import { strings } from "../strings";
 import { TableFrame, useKit } from "../ui";
@@ -154,14 +154,14 @@ function Failures({
 
 function PerUse({ group }: { group: UsageGroup }) {
   const paid = group.cost_usd ?? 0;
-  if (paid > 0) return <span title={exactMoney(paid)}>{money(paid)}</span>;
+  if (paid > 0) return <span title={exactMoney(paid)}>{figure(paid, "perUse")}</span>;
   return unpricedOnly(group) ? <span class="usage-soft">{t("noPrice")}</span> : <>—</>;
 }
 
 function InPlan({ group }: { group: UsageGroup }) {
   const covered = group.subscription_cost_usd ?? 0;
   if (covered === 0) return <>—</>;
-  return <span title={t("covered", { amount: exactMoney(covered) })}>{money(covered)}</span>;
+  return <span title={t("covered", { amount: exactMoney(covered) })}>{figure(covered, "inPlan")}</span>;
 }
 
 interface Origin {

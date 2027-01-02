@@ -107,16 +107,36 @@ func runGlance(x *invocation) error {
 		if len(r.Pools) == 0 {
 			return
 		}
-		rows := [][]string{{"PROVIDER", "ACCOUNTS", "LIMIT", "LEFT", "RESETS"}}
+		rows := [][]string{{"PROVIDER", "ACCOUNTS", "LIMIT", "LEFT", "NEXT RESET"}}
+		var averaged, grouped bool
 		for _, p := range r.Pools {
 			for _, l := range p.Limits {
 				resets := "-"
 				if l.ResetsAt > 0 {
 					resets = time.Unix(l.ResetsAt, 0).Local().Format(time.DateTime)
 				}
-				rows = append(rows, []string{p.Title, strconv.Itoa(p.Accounts), l.Label, fmt.Sprintf("%d%% left", l.LeftPercent), resets})
+				accounts := strconv.Itoa(p.Accounts)
+				switch {
+				case l.ReportingAccounts == 0:
+					accounts = "? of " + accounts
+				case l.ReportingAccounts < p.Accounts:
+					accounts = fmt.Sprintf("%d of %d", l.ReportingAccounts, p.Accounts)
+				}
+				averaged = averaged || l.ReportingAccounts > 1
+				label := l.Label
+				if l.ModelGroupAccounts > 0 {
+					label += "*"
+					grouped = true
+				}
+				rows = append(rows, []string{p.Title, accounts, label, fmt.Sprintf("%d%% left", l.LeftPercent), resets})
 			}
 		}
 		x.table(rows)
+		if averaged {
+			x.printf("Each account reporting a limit counts equally in the average.\n")
+		}
+		if grouped {
+			x.printf("* For accounts with model-specific limits only, the model group with the least left counts.\n")
+		}
 	})
 }

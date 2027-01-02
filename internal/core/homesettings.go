@@ -40,10 +40,18 @@ func homeOwnedSetting(name string) bool {
 
 func homeOwnedOf(cfg *server.Config) homeOwned {
 	out := homeOwned{Routing: cfg.Routing, Extensions: map[string]homeModelRules{}}
-	for id, x := range cfg.Extensions {
+	add := func(id string, x server.ExtensionConfig) {
 		if len(x.ModelAlias) > 0 || len(x.ExcludedModels) > 0 {
 			out.Extensions[id] = homeModelRules{ModelAlias: x.ModelAlias, ExcludedModels: x.ExcludedModels}
 		}
+	}
+	for id, x := range cfg.Extensions {
+		if id != cfg.Extension.ID {
+			add(id, x)
+		}
+	}
+	if id := cfg.Extension.ID; id != "" {
+		add(id, cfg.Extension)
 	}
 	return out
 }
@@ -74,8 +82,17 @@ func parseHomeOwned(raw json.RawMessage) (homeOwned, error) {
 	return o, nil
 }
 
+func (o homeOwned) routingJSON() ([]byte, error) {
+	o.Stops = nil
+	return json.Marshal(o)
+}
+
 func (o homeOwned) apply(cfg *server.Config) {
 	cfg.Routing = o.Routing
+	if id := cfg.Extension.ID; id != "" {
+		r := o.Extensions[id]
+		cfg.Extension.ModelAlias, cfg.Extension.ExcludedModels = r.ModelAlias, r.ExcludedModels
+	}
 	extensions := make(map[string]server.ExtensionConfig, len(cfg.Extensions)+len(o.Extensions))
 	for id, x := range cfg.Extensions {
 		x.ModelAlias, x.ExcludedModels = nil, nil
@@ -148,8 +165,7 @@ func (c *Core) storeHomeSettings(s link.HomeSettings, rev link.RoutingRevision) 
 			return false
 		}
 		stops = o.Stops
-		o.Stops = nil
-		b, err := json.Marshal(o)
+		b, err := o.routingJSON()
 		if err != nil {
 			log.Printf("error: link: your home's routing cannot be written: %v", err)
 			return false
@@ -165,6 +181,23 @@ func (c *Core) storeHomeSettings(s link.HomeSettings, rev link.RoutingRevision) 
 	}
 	c.overlay.Store(next)
 	return was != nil || next != nil
+}
+
+func (c *Core) matchesRestoredRouting(raw json.RawMessage) bool {
+	active, restored := c.cur.Load(), c.overlay.Load()
+	if active == nil || active.routingRevision != 0 || restored == nil || restored.revision != 0 {
+		return false
+	}
+	want, err := parseHomeOwned(raw)
+	if err != nil {
+		return false
+	}
+	b, err := want.routingJSON()
+	if err != nil || !bytes.Equal(b, restored.raw) {
+		return false
+	}
+	got, err := homeOwnedOf(active.Config).routingJSON()
+	return err == nil && bytes.Equal(b, got)
 }
 
 func (c *Core) homeSettingsChanged(s link.HomeSettings, rev link.RoutingRevision) bool {
@@ -230,7 +263,8 @@ func refuseHomeSettingsEdit(home string, before, after *server.Config) error {
 	if err != nil {
 		return err
 	}
-	if bytes.Equal(was, now) {
+	if bytes.Equal(was, now) && slices.Equal(before.Extension.ModelAlias, after.Extension.ModelAlias) &&
+		slices.Equal(before.Extension.ExcludedModels, after.Extension.ExcludedModels) {
 		return nil
 	}
 	return &editError{http.StatusConflict, "conflict", fmt.Sprintf("routing, fallback chains and model names are managed on your home %s while this pluxy is linked to it: change them there", home)}

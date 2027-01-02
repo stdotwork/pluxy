@@ -9,7 +9,8 @@ import { all, type FakeNode, mountIn, restoreDom } from "./fakeDom";
 afterEach(restoreDom);
 
 const NOW = Date.parse("2026-12-01T12:00:00Z");
-const attr = (node: FakeNode, name: string) => node.attributes.find((a) => a.name === name)?.value;
+const attr = (node: FakeNode | undefined, name: string) =>
+  node?.attributes.find((a) => a.name === name)?.value;
 
 const event = (seq: number, minutesAgo: number, more: Partial<UsageEvent> = {}): UsageEvent => ({
   seq,
@@ -52,6 +53,48 @@ async function table(events: UsageEvent[], more: { expanded?: number; priced?: b
     });
   return { ...page, show, rows, opened, toggled };
 }
+
+test("a paid run marks estimates even when the newest amount came from the provider", async () => {
+  const page = await table(
+    [
+      event(2, 0, { account_kind: "api_key", cost_source: "upstream" }),
+      event(1, 1, {
+        account_kind: "api_key",
+        price: { model: "opus", source: "config", input: 3, output: 15 },
+      }),
+    ],
+    { expanded: 1 },
+  );
+  expect(page.rows().map((row) => row.text.at(-1))).toEqual(["≈ $0.20", "$0.10", "≈ $0.10"]);
+});
+
+test("a linked estimate needs no rates and older costs have an unknown source", async () => {
+  const device = { device: "studio", account_kind: "api_key" };
+  const page = await table([
+    event(2, 0, { ...device, cost_estimated: true }),
+    event(1, 1, { ...device, model: "older" }),
+  ]);
+  expect(page.rows().map((row) => row.text.at(-1))).toEqual(["≈ $0.10", "? $0.10"]);
+});
+
+test("one unknown cost in a group stays distinct from provider reports", async () => {
+  const paid = { account_kind: "api_key" };
+  const page = await table([event(2, 0, { ...paid, cost_source: "upstream" }), event(1, 1, paid)], {
+    expanded: 1,
+  });
+  expect(page.rows().map((row) => row.text.at(-1))).toEqual(["? $0.20", "$0.10", "? $0.10"]);
+  const group = page.rows()[0];
+  expect(group && attr(all(group.tr, "td").at(-1), "aria-label")).toContain("source unknown");
+});
+
+test("a group with a token total and missing costs says the cost was not recorded", async () => {
+  const page = await table([
+    event(2, 0, { cost_usd: undefined }),
+    event(1, 1, { cost_usd: undefined, tokens: {} }),
+  ]);
+  const row = page.rows()[0];
+  expect(row && attr(all(row.tr, "td").at(-1), "aria-label")).toContain("not recorded");
+});
 
 test("request durations round up to a whole minute without displaying 60 seconds", async () => {
   const times = [1_000, 60_000, 119_499, 119_500, 120_000];

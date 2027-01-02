@@ -53,6 +53,20 @@ fn text<'a>(v: &'a Value, key: &str) -> Option<&'a str> {
         .filter(|s| !s.is_empty())
 }
 
+pub(crate) struct Contributors {
+    pub reporting: u64,
+    pub grouped: u64,
+    pub total: u64,
+}
+
+pub(crate) fn contributors(pool: &Value, limit: &Value) -> Contributors {
+    Contributors {
+        reporting: limit["reporting_accounts"].as_u64().unwrap_or_default(),
+        grouped: limit["model_group_accounts"].as_u64().unwrap_or_default(),
+        total: pool["accounts"].as_u64().unwrap_or_default(),
+    }
+}
+
 fn signed_out(account: &Value) -> bool {
     account.get("disabled").and_then(Value::as_bool) != Some(true)
         && account
@@ -185,7 +199,7 @@ impl Seen {
         }
         [
             told("quota", "#/accounts", limits, |n| {
-                format!("{n} limits are nearly used up")
+                format!("{n} low quota readings")
             }),
             told("failing", "#/", failing.unwrap_or_default(), |n| {
                 format!("{n} providers are not answering")
@@ -232,20 +246,29 @@ impl Seen {
                 if level <= before {
                     continue;
                 }
-                let label = text(limit, "label").unwrap_or("limit").to_lowercase();
+                let counts = contributors(pool, limit);
+                let label = text(limit, "label").unwrap_or("quota limit");
+                let group = match counts.grouped {
+                    0 => "",
+                    n if n == counts.reporting => " (lowest model group)",
+                    _ => " (includes model groups)",
+                };
+                let left = left.max(0);
+                let reading = match counts.reporting {
+                    0 => format!("The latest reading shows {left}% left."),
+                    1 => format!("1 account reports {left}% left."),
+                    n => format!("{n} accounts report {left}% left on average."),
+                };
                 let resets = limit
                     .get("resets_at")
                     .and_then(Value::as_i64)
                     .filter(|t| *t > 0)
-                    .map(|t| format!(" Resets {}.", clock(t)))
+                    .map(|t| format!(" Next reset {}.", clock(t)))
                     .unwrap_or_default();
                 new.push(Named {
                     id: key,
-                    title: match level {
-                        Some(Level::Out) => format!("{title} is used up"),
-                        _ => format!("{title} is nearly used up"),
-                    },
-                    body: format!("{}% of the {label} left.{resets}", left.max(0)),
+                    title: format!("{title} · {label}{group}"),
+                    body: format!("{reading}{resets}"),
                 });
             }
         }
@@ -263,7 +286,7 @@ mod tests {
         json!({
             "needs_you": 0,
             "pools": [{"extension": "pluxy/claude", "title": "Claude", "accounts": 2,
-                "limits": [{"id": "five_hour", "label": "5-hour limit", "left_percent": left, "resets_at": 60}]}],
+                "limits": [{"id": "five_hour", "label": "5-hour limit", "reporting_accounts": 2, "left_percent": left, "resets_at": 60}]}],
             "link_requests": asks.iter().map(|n| json!({"id": n, "name": n})).collect::<Vec<_>>(),
         })
     }
@@ -320,17 +343,55 @@ mod tests {
         assert!(told(40).is_empty());
         assert_eq!(
             told(9),
-            ["Claude is nearly used up | 9% of the 5-hour limit left. Resets at 60."]
+            ["Claude · 5-hour limit | 2 accounts report 9% left on average. Next reset at 60."]
         );
         assert!(told(12).is_empty());
         assert!(told(8).is_empty());
         assert_eq!(
             told(0),
-            ["Claude is used up | 0% of the 5-hour limit left. Resets at 60."]
+            ["Claude · 5-hour limit | 2 accounts report 0% left on average. Next reset at 60."]
         );
         assert!(told(1).is_empty());
         assert!(told(100).is_empty());
         assert_eq!(told(5).len(), 1);
+    }
+
+    #[test]
+    fn a_quota_alert_describes_only_the_readings_it_has() {
+        let alert = |total, reports, groups| {
+            let mut seen = Seen::default();
+            let mut data = glance(45, &[]);
+            let pool = &mut data["pools"][0];
+            pool["accounts"] = json!(total);
+            let limit = &mut pool["limits"][0];
+            limit["id"] = json!("window_18000");
+            if reports > 0 {
+                limit["reporting_accounts"] = json!(reports);
+            } else {
+                limit.as_object_mut().unwrap().remove("reporting_accounts");
+            }
+            if groups > 0 {
+                limit["model_group_accounts"] = json!(groups);
+            }
+            read(&mut seen, &data, None, None);
+            data["pools"][0]["limits"][0]["left_percent"] = json!(0);
+            read(&mut seen, &data, None, None)
+        };
+        let one = ["Claude · 5-hour limit | 1 account reports 0% left. Next reset at 60."];
+        assert_eq!(alert(1, 1, 0), one);
+        assert_eq!(alert(2, 1, 0), one);
+        assert_eq!(
+            alert(2, 0, 0),
+            ["Claude · 5-hour limit | The latest reading shows 0% left. Next reset at 60."]
+        );
+        assert_eq!(
+            alert(2, 2, 1),
+            ["Claude · 5-hour limit (includes model groups) | 2 accounts report 0% left on average. Next reset at 60."]
+        );
+        assert_eq!(
+            alert(1, 1, 1),
+            ["Claude · 5-hour limit (lowest model group) | 1 account reports 0% left. Next reset at 60."]
+        );
     }
 
     #[test]

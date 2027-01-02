@@ -70,8 +70,9 @@ export const PROVIDER_LATE_IN_A_ROW = 6;
 const PLUXY_WAIT_MS = 4_000;
 const LOOK_EVERY_MS = 30_000;
 
+const QUOTA_PREFIX = "pluxy.quota.";
 const kept = new Map<string, Windows>();
-const owners = new Map<string, Pick<Account, "extension">>();
+const owners = new Map<string, { key: string; persist: boolean; missed?: number }>();
 type WindowRead = "changed" | "read" | "failed" | "unreached" | "refused" | "late" | "left";
 
 interface Reading {
@@ -101,14 +102,41 @@ export function expireWindows() {
 
 export const windowsGeneration = (id: string) => owners.get(id) ?? generation;
 
-function observeProvider({ id, extension }: Account) {
+function observeProvider({ id, extension, public_id, created_at, settings_identity }: Account) {
+  const key = QUOTA_PREFIX + JSON.stringify([public_id, extension, settings_identity ?? created_at]);
   const previous = owners.get(id);
-  if (previous && previous.extension === extension) return;
+  if (previous?.key === key) return previous;
   if (previous) dropWindow(id);
-  owners.set(id, { extension });
+  let missed: number | undefined;
+  try {
+    if (public_id) missed = Number(sessionStorage.getItem(key)) || undefined;
+  } catch {}
+  const owner = { key, persist: !!public_id, missed };
+  owners.set(id, owner);
+  return owner;
+}
+
+function markMiss(id: string, at?: number) {
+  const owner = owners.get(id);
+  if (!owner || owner.missed === at) return;
+  owner.missed = at;
+  if (!owner.persist) return;
+  try {
+    if (at) sessionStorage.setItem(owner.key, String(at));
+    else sessionStorage.removeItem(owner.key);
+  } catch {}
+}
+
+export function missedReading(a: Account) {
+  const { missed } = observeProvider(a);
+  if (!missed || !a.quota) return false;
+  if (!(Date.parse(a.quota.fetched_at) > missed)) return true;
+  markMiss(a.id);
+  return false;
 }
 
 function dropWindow(id: string) {
+  markMiss(id);
   owners.delete(id);
   kept.delete(id);
   asked.delete(id);
@@ -118,7 +146,17 @@ function dropWindow(id: string) {
   reading.delete(id);
 }
 
+const quotaSessionListeners = new Set<() => void>();
+
 export function useQuotaMembership(allAccounts: readonly Account[] | undefined) {
+  const [, bump] = useState(0);
+  useLayoutEffect(() => {
+    const redraw = () => bump((n) => n + 1);
+    quotaSessionListeners.add(redraw);
+    return () => {
+      quotaSessionListeners.delete(redraw);
+    };
+  }, []);
   useLayoutEffect(() => {
     if (!allAccounts || !owners.size) return;
     const present = new Set(allAccounts.map((a) => a.id));
@@ -134,6 +172,15 @@ export function forgetWindows() {
   checking.clear();
   slow.clear();
   asked.clear();
+  try {
+    for (const key of Object.keys(sessionStorage))
+      if (key.startsWith(QUOTA_PREFIX)) sessionStorage.removeItem(key);
+  } catch {}
+}
+
+export function endQuotaSession() {
+  forgetWindows();
+  for (const redraw of quotaSessionListeners) redraw();
 }
 
 export function forgetWindow(id: string) {
@@ -141,10 +188,21 @@ export function forgetWindow(id: string) {
   asked.add(id);
 }
 
+function saveWindow(id: string, next: Windows) {
+  const missed = owners.get(id)?.missed;
+  if (missed && next.state === "read" && (next.fetchedAt ?? 0) <= missed) {
+    if (!kept.has(id)) kept.set(id, { ...next, missed: { at: missed } });
+    return false;
+  }
+  markMiss(id);
+  kept.set(id, next);
+  return true;
+}
+
 export function keepWindow(id: string, r: Reply<QuotaReply>) {
   const next = windowsOf(r, Date.now());
   if (next.state === "failed") return missWindow(id, next.error);
-  kept.set(id, next);
+  saveWindow(id, next);
   asked.delete(id);
 }
 
@@ -170,9 +228,9 @@ function readWindow(id: string, ask: AskQuota): Reading {
       const failed = next.state === "failed";
       const read = !failed ? "read" : r.status === 0 ? "unreached" : "failed";
       if (replaced && (failed || (kept.get(id)?.at ?? 0) > began)) return read;
-      if (failed) missWindow(id, next.error);
-      else kept.set(id, next);
       asked.delete(id);
+      if (failed) missWindow(id, next.error);
+      else if (!saveWindow(id, next)) return "failed";
       if (!failed) slow.delete(id);
       return read;
     });
@@ -185,8 +243,10 @@ function missWindow(id: string, error?: string) {
   const now = Date.now();
   const have = kept.get(id);
   asked.delete(id);
-  if (have?.state === "read" && !pastReset(have, now)) kept.set(id, { ...have, missed: { at: now, error } });
-  else kept.set(id, { state: "failed", limits: [], error, at: now });
+  if (have?.state === "read") markMiss(id, have.fetchedAt);
+  if (have?.state === "read" && !pastReset(have, now)) {
+    kept.set(id, { ...have, missed: { at: now, error } });
+  } else kept.set(id, { state: "failed", limits: [], error, at: now });
 }
 
 async function readWindowWithin(id: string, ask: AskQuota): Promise<WindowRead> {
@@ -339,8 +399,7 @@ function takeListedQuota(account: Account, started: number, now: number): boolea
   if (account.no_quota || asked.has(id) || reading.has(id) || quotaMiss(have)) return false;
   const next = windowsOf({ status: 200, body: quota }, now);
   if (!next.fetchedAt || next.fetchedAt < (have?.fetchedAt ?? 0)) return false;
-  kept.set(id, next);
-  return true;
+  return saveWindow(id, next);
 }
 
 export function useWindows(
@@ -370,19 +429,20 @@ export function useWindows(
     if (a.no_quota && !asked.has(a.id) && !reading.has(a.id)) {
       const have = kept.get(a.id);
       if (!have?.unsupported || !windowsFresh(have, Date.now()))
-        kept.set(a.id, { state: "none", limits: [], at: Date.now(), unsupported: true });
+        saveWindow(a.id, { state: "none", limits: [], at: Date.now(), unsupported: true });
       continue;
     }
     if (!a.quota || asked.has(a.id)) continue;
     const at = Date.parse(a.quota.fetched_at);
     const have = kept.get(a.id);
-    if (!Number.isNaN(at) && (!have || (have.at ?? 0) < at))
-      kept.set(a.id, windowsOf({ status: 200, body: a.quota }, at));
+    const previous = have?.missed ? have.fetchedAt : have?.at;
+    if (!Number.isNaN(at) && (!have || (previous ?? 0) < at))
+      saveWindow(a.id, windowsOf({ status: 200, body: a.quota }, at));
   }
   const ids = wanted.map((a) => a.id);
   const providers = useRef(new Map<string, string | undefined>());
   providers.current = new Map(wanted.map((a) => [a.id, a.extension]));
-  const key = JSON.stringify([...providers.current]);
+  const key = JSON.stringify([generation, ...providers.current]);
   const readEach = useCallback(
     async (due: string[], wanting: () => boolean, progress?: () => void): Promise<string[]> => {
       if (!due.length) return [];

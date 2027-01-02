@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"net"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -29,64 +28,7 @@ func listenFake(mode string) {
 	case "listen-noattach":
 		ops = []string{protocol.OpGenerate}
 	}
-	exitWhenStdinCloses()
-	socket := os.Getenv(protocol.EnvSocket)
-	ln, err := net.Listen("unix", socket)
-	if err != nil {
-		os.Exit(1)
-	}
-	fmt.Print(protocol.HandshakeLine(protocol.Version, socket))
-	for {
-		conn, err := ln.Accept()
-		if err != nil {
-			return
-		}
-		go func() {
-			var call protocol.Call
-			if protocol.ReadFrame(conn, &call) != nil {
-				return
-			}
-			switch call.Op {
-			case protocol.OpDescribe:
-				_ = protocol.WriteFrame(conn, protocol.Reply{Event: llm.Event{Type: protocol.TypeDescribeResult}, Info: &protocol.Info{
-					ID: os.Getenv(protocol.EnvExtensionID), Version: "0.0.0", Protocol: protocol.Version, ProtocolMinor: minor, Operations: ops}})
-				conn.Close()
-			case protocol.OpAttach:
-				_ = protocol.WriteFrame(conn, protocol.AttachFrame{Type: protocol.TypeAttachReady})
-				listenConn(conn)
-			}
-		}()
-	}
-}
-
-func listenConn(conn net.Conn) {
-	if b, err := os.ReadFile("calls.json"); err == nil {
-		var calls []protocol.AttachFrame
-		_ = json.Unmarshal(b, &calls)
-		for _, f := range calls {
-			_ = protocol.WriteFrame(conn, f)
-		}
-	}
-	if _, err := os.Stat("stall"); err == nil {
-		for {
-			if _, err := os.Stat("go"); err == nil {
-				break
-			}
-			time.Sleep(5 * time.Millisecond)
-		}
-	}
-	lf, _ := os.OpenFile("frames.log", os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
-	defer lf.Close()
-	frames := protocol.NewFrameReader(conn)
-	for {
-		var f protocol.AttachFrame
-		if frames.Read(&f) != nil {
-			fmt.Fprintln(lf, "closed")
-			return
-		}
-		b, _ := json.Marshal(f)
-		fmt.Fprintf(lf, "%s\n", b)
-	}
+	testenv.ServeListener(minor, ops)
 }
 
 type fakeHostCall struct {
@@ -104,14 +46,14 @@ type fakeHostCalls struct {
 	answering json.RawMessage
 }
 
-func (f *fakeHostCalls) Listen(pkg string, types []string) Feed {
+func (f *fakeHostCalls) Listen(pkg string, minor int, types []string) Feed {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.listens = append(f.listens, types)
 	return fakeFeed{f.feed}
 }
 
-func (f *fakeHostCalls) Call(ctx context.Context, pkg, method string, params json.RawMessage) (json.RawMessage, *llm.Error) {
+func (f *fakeHostCalls) Call(ctx context.Context, pkg string, minor int, method string, params json.RawMessage) (json.RawMessage, *llm.Error) {
 	f.mu.Lock()
 	f.calls = append(f.calls, fakeHostCall{pkg, method, params})
 	release, deaf := f.release, f.deaf
@@ -208,29 +150,12 @@ func hostCall(id, method string, params any) protocol.AttachFrame {
 	return protocol.AttachFrame{Type: protocol.TypeHost, ID: id, Method: method, Params: raw}
 }
 
-func readFrames(t *testing.T, dir string) []protocol.AttachFrame {
-	t.Helper()
-	b, _ := os.ReadFile(filepath.Join(dir, "frames.log"))
-	var out []protocol.AttachFrame
-	for line := range strings.SplitSeq(wholeLines(b), "\n") {
-		if line == "" || line == "closed" {
-			continue
-		}
-		var f protocol.AttachFrame
-		if err := json.Unmarshal([]byte(line), &f); err != nil {
-			t.Fatalf("frames.log line %q: %v", line, err)
-		}
-		out = append(out, f)
-	}
-	return out
-}
-
 func waitResults(t *testing.T, dir string, n int) map[string]protocol.AttachFrame {
 	t.Helper()
 	deadline := time.Now().Add(10 * time.Second)
 	for {
 		results := map[string]protocol.AttachFrame{}
-		for _, f := range readFrames(t, dir) {
+		for _, f := range testenv.ListenerFrames(t, dir) {
 			if f.Type == protocol.TypeHostResult {
 				results[f.ID] = f
 			}
@@ -269,7 +194,7 @@ func TestListenerGetsEventsInOrderWithWhatItLostCounted(t *testing.T) {
 	var events []protocol.Event
 	for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(10 * time.Millisecond) {
 		events = events[:0]
-		for _, f := range readFrames(t, dir) {
+		for _, f := range testenv.ListenerFrames(t, dir) {
 			if f.Type != protocol.TypeEvent || f.Event == nil || !strings.HasPrefix(f.ID, "c-") {
 				t.Fatalf("frame %+v, want only event frames with core's ids", f)
 			}
@@ -392,7 +317,7 @@ func TestAProgramBelowMinor42SendingHostFramesIsSkipped(t *testing.T) {
 	if got := fake.recorded(); len(got) != 0 {
 		t.Errorf("core was called with %+v by a program below minor %d", got, protocol.HostMinor)
 	}
-	if frames := readFrames(t, dir); len(frames) != 0 {
+	if frames := testenv.ListenerFrames(t, dir); len(frames) != 0 {
 		t.Errorf("the program was sent %+v, want nothing", frames)
 	}
 	if len(fake.listens) != 0 {

@@ -2,7 +2,7 @@ import type { ComponentChildren } from "preact";
 import type { ClientKey, Package, UsageEvent } from "../api";
 import { Icon } from "../icons";
 import { ProviderMark, ResultMark, requestSource, timeTaken } from "../parts";
-import { exactMoney, money, type RequestCost, requestCost } from "../parts/cost";
+import { estimatedCost, exactMoney, money, noTokens, type RequestCost, requestCost } from "../parts/cost";
 import { usePrivacy } from "../privacy";
 import { failureWord } from "../states";
 import { strings } from "../strings";
@@ -21,14 +21,20 @@ const t = strings("requests.table", {
   took: "Took",
   tokens: "Tokens",
   cost: "Cost",
-  costNote: "Grey: covered by your subscription, at API prices. —: pluxy knows no price for that model.",
+  costNote:
+    "Grey means covered by your subscription at API prices. ≈ marks estimates, ? an unknown cost source and — a missing cost.",
   none: "None",
   noneTook: "No account took it",
   noValue: "—",
   noPrice: "No price: pluxy knows no price for this model",
   noTokens: "No tokens reported",
   covered: "{amount} at API prices, covered by your subscription",
-  charged: "{amount}, paid per use",
+  reported: "{amount}, reported by the provider",
+  unknownSource: "{amount}, cost source unknown",
+  estimated: "{amount}, includes estimates",
+  missingCost: "Cost not recorded",
+  unknown: "? {amount}",
+  about: "≈ {amount}",
   firstToken: "First token after {time}",
   average: "avg {time}",
   times: "×{count}",
@@ -153,33 +159,43 @@ function AskedCells(props: {
   );
 }
 
-function CostText(props: { cost: RequestCost }) {
-  const { cost } = props;
+function CostCell({ cost, events }: { cost: RequestCost; events: readonly UsageEvent[] }) {
+  let label: string;
+  let value: ComponentChildren;
   switch (cost.kind) {
-    case "charged":
-      return <span title={t("charged", { amount: exactMoney(cost.usd) })}>{money(cost.usd)}</span>;
+    case "charged": {
+      const unknown = events.some((e) => e.cost_usd !== undefined && !e.cost_source && !estimatedCost(e));
+      const estimated = events.some(estimatedCost);
+      const amount = money(cost.usd);
+      label = t(unknown ? "unknownSource" : estimated ? "estimated" : "reported", {
+        amount: exactMoney(cost.usd),
+      });
+      value = unknown ? t("unknown", { amount }) : estimated ? t("about", { amount }) : amount;
+      break;
+    }
     case "subscription":
-      return (
-        <span
-          class="req-cost-covered"
-          data-cost="subscription"
-          title={t("covered", { amount: exactMoney(cost.usd) })}
-        >
+      label = t("covered", { amount: exactMoney(cost.usd) });
+      value = (
+        <span class="req-cost-covered" data-cost="subscription">
           {money(cost.usd)}
         </span>
       );
+      break;
     case "unpriced":
     case "none":
-      return (
-        <span class="req-none" title={t(cost.kind === "unpriced" ? "noPrice" : "noTokens")}>
-          {t("noValue")}
-        </span>
-      );
+      label = t(cost.kind === "unpriced" ? "noPrice" : events.every(noTokens) ? "noTokens" : "missingCost");
+      value = <span class="req-none">{t("noValue")}</span>;
+      break;
     default: {
       const _exhaustive: never = cost;
       return _exhaustive;
     }
   }
+  return (
+    <td class="num req-cost" title={label} aria-label={label}>
+      {value}
+    </td>
+  );
 }
 
 function FigureCells(props: { events: readonly UsageEvent[]; priced: boolean }) {
@@ -203,11 +219,7 @@ function FigureCells(props: { events: readonly UsageEvent[]; priced: boolean }) 
           shortCount(tokens)
         )}
       </td>
-      {props.priced && (
-        <td class="num req-cost">
-          <CostText cost={cost} />
-        </td>
-      )}
+      {props.priced && <CostCell cost={cost} events={events} />}
     </>
   );
 }

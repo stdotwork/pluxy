@@ -59,7 +59,7 @@ const t = strings("accountPanel", {
   spanWeek: "7 days",
   used: "What used it",
   requests: { one: "{count} request in 7 days", other: "{count} requests in 7 days" },
-  spent: "{requests} · {cost}",
+  spent: "{requests} · ≈ {cost}",
   noRequests: "No requests in the last 7 days.",
   usedFailed: "Could not read what used it.",
   tryAgain: "Try again",

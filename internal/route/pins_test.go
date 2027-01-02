@@ -64,7 +64,7 @@ func TestSessionPinToAnAccountOutOfQuotaFailsAndNamesThePin(t *testing.T) {
 
 	h.attempts = nil
 	_, last = h.whys(sessionReq("m", "s1"))
-	if last.Error == nil || !strings.Contains(last.Error.Message, "unpin_session") {
+	if last.Error == nil || last.Error.PinnedAccount != h.public("b") || !strings.Contains(last.Error.Message, "unpin_session") {
 		t.Errorf("second request: %+v, want the pin named while b is out", last)
 	}
 	h.wantAttempts()
@@ -89,6 +89,9 @@ func TestSessionPinLeavesModelsItsAccountDoesNotServe(t *testing.T) {
 	whys, last := h.whys(sessionReq("m2", "s1"))
 	if last.Type != llm.EventFinish || len(whys) != 1 || !strings.HasPrefix(whys[0], "a:") || whys[0] == "a:"+WhyPinned {
 		t.Errorf("model b does not serve: attempts %v, last %+v; want a, not pinned, served", whys, last)
+	}
+	if e := lastError(t, h.run(sessionReq("missing", "s1"))); e.Code != llm.CodeNotFound || e.PinnedAccount != "" {
+		t.Errorf("unrelated session pin on an unknown model: %q, pin %q", e.Code, e.PinnedAccount)
 	}
 	whys, _ = h.whys(sessionReq("m1", "s1"))
 	if len(whys) != 1 || whys[0] != "b:"+WhyPinned {
@@ -313,6 +316,11 @@ func TestSessionPinIsSetAsideForARequestItsAccountsProviderCannotTake(t *testing
 	if whys, last := h.whys(req); last.Type != llm.EventFinish || len(whys) != 1 || whys[0] == "a:"+WhyPinned || !strings.HasPrefix(whys[0], "a:") {
 		t.Errorf("attempts %v, last %+v; want a, not pinned, served", whys, last)
 	}
+	req.Pin = "b"
+	whys, last := h.whys(req)
+	if e := last.Error; len(whys) != 0 || e == nil || e.PinnedAccount != h.public("b") || !strings.Contains(e.Message, req.Only) {
+		t.Errorf("explicit pin to an incompatible provider: attempts %v, error %+v", whys, e)
+	}
 }
 
 func TestSessionPinCheckEndsACancelledRequest(t *testing.T) {
@@ -333,5 +341,41 @@ func TestSessionPinCheckEndsACancelledRequest(t *testing.T) {
 	defer s.Close()
 	if ev := s.Next(); len(whys) != 0 || ev.Error == nil || ev.Error.Code != llm.CodeCancelled {
 		t.Errorf("attempts %v, first event %+v; want no attempt and a cancelled error", whys, ev)
+	}
+}
+
+func TestExplicitPinOnCancelledModelLookup(t *testing.T) {
+	h := newHarness(t, Config{}, modelAccounts()...)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	req := h.req("big")
+	req.Pin = "small-1"
+	s := h.r.Generate(ctx, req)
+	defer s.Close()
+	if e := s.Next().Error; e == nil || e.Code != llm.CodeCancelled || e.PinnedAccount != h.public("small-1") {
+		t.Errorf("cancelled request: %+v", e)
+	}
+	h.wantAttempts()
+}
+
+func TestPinnedCooldownScope(t *testing.T) {
+	for _, mode := range []string{QuotaUsageLimit, QuotaRetryable} {
+		h := newHarness(t, Config{QuotaResponseMode: mode},
+			Account{ID: "work", Models: []ModelEntry{{Name: "m"}}},
+			Account{ID: "side", Models: []ModelEntry{{Name: "other"}}})
+		h.r.PinSession("s", "side")
+		h.on("work", quotaOut(time.Hour))
+		req := sessionReq("m", "s")
+		h.run(req)
+		e := lastError(t, h.run(req))
+		if e.PinnedAccount != "" || !strings.Contains(strings.ToLower(e.Message), "every account") || strings.Contains(e.Message, "pinned") {
+			t.Errorf("%s: irrelevant session pin: %s", mode, e.Message)
+		}
+		req.Pin = "work"
+		e = lastError(t, h.run(req))
+		if e.PinnedAccount != h.public("work") || !strings.Contains(e.Message, "pinned account") || strings.Contains(strings.ToLower(e.Message), "every account") || e.Status != 429 || e.RetryAfterMS != time.Hour.Milliseconds() {
+			t.Errorf("%s: pinned cooldown: %+v", mode, e)
+		}
+		h.wantAttempts("work")
 	}
 }

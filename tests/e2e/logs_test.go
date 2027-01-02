@@ -84,24 +84,30 @@ func TestLogFiles(t *testing.T) {
 				t.Fatalf("main.log: %v", err)
 			}
 
-			if code, _, _ := chatReply(t, c.base, clientKey, false, "X-Pluxy-Account", "nobody"); code != http.StatusNotFound {
-				t.Fatalf("pinned to no account: %d", code)
+			unknownPin := func(pin string) string {
+				t.Helper()
+				code, trace, body := chatReply(t, c.base, clientKey, false, "X-Pluxy-Account", pin)
+				if code != http.StatusNotFound || trace == "" || strings.Contains(body, pin) {
+					t.Fatalf("unknown account: %d, trace %q, body %s", code, trace, body)
+				}
+				return trace
 			}
-			l := waitLog(t, c, "", "does not exist or does not serve model")
+			first := unknownPin("nobody")
+			l := waitLog(t, c, "", first)
 			for _, line := range l.Lines {
 				if !logLine.MatchString(line) {
 					t.Errorf("line not in today's format: %q", line)
 				}
 			}
 			raw, _ := os.ReadFile(filepath.Join(c.logsDir(), "main.log"))
-			wantNoSecrets(t, "main.log", string(raw), clientKey, secondClientKey, upstreamKey, managementKey)
+			wantNoSecrets(t, "main.log", string(raw), clientKey, secondClientKey, upstreamKey, managementKey, "nobody")
 
 			if again := c.logs(t, "?after="+strconv.FormatFloat(l.Latest, 'f', 3, 64)); again.Latest < l.Latest || slices.ContainsFunc(again.Lines, func(s string) bool { return !newerThan(t, s, l.Latest) }) {
 				t.Fatalf("after latest: %+v", again)
 			}
-			chatReply(t, c.base, clientKey, false, "X-Pluxy-Account", "nobody-else")
-			newer := waitLog(t, c, "?after="+strconv.FormatFloat(l.Latest, 'f', 3, 64), "nobody-else")
-			if slices.ContainsFunc(newer.Lines, func(s string) bool { return strings.Contains(s, `"nobody"`) }) {
+			second := unknownPin("nobody-else")
+			newer := waitLog(t, c, "?after="+strconv.FormatFloat(l.Latest, 'f', 3, 64), second)
+			if slices.ContainsFunc(newer.Lines, func(s string) bool { return strings.Contains(s, first) }) {
 				t.Fatalf("after returned an older line: %v", newer.Lines)
 			}
 			if one, all, ok := newestAlone(t, c); !ok {
@@ -123,8 +129,7 @@ func TestLogFiles(t *testing.T) {
 			if after := c.logs(t, ""); after.Count != 0 {
 				t.Fatalf("after clear: %v", after.Lines)
 			}
-			chatReply(t, c.base, clientKey, false, "X-Pluxy-Account", "third")
-			waitLog(t, c, "", "third")
+			waitLog(t, c, "", unknownPin("third"))
 
 			c.expect(t, http.StatusOK, http.MethodPatch, "/settings", `{"logs": {"to_file": false}}`)
 			if code, _ := c.call(t, http.MethodGet, "/logs", nil); code != http.StatusConflict {

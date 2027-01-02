@@ -303,6 +303,7 @@ type UsageRecord struct {
 	ChainModel    string        `json:"chain_model,omitempty"`
 	ReplyNote     string        `json:"reply_note,omitempty"`
 	Why           string        `json:"why,omitempty"`
+	PinnedAccount string        `json:"pinned_account,omitempty"`
 	Attempts      int           `json:"attempts,omitempty"`
 	Tried         []llm.Tried   `json:"tried,omitempty"`
 	LeftOut       []llm.LeftOut `json:"left_out,omitempty"`
@@ -322,6 +323,7 @@ type UsageRecord struct {
 	CostUSD       *float64      `json:"cost_usd,omitempty"`
 	CostMissing   string        `json:"cost_missing,omitempty"`
 	CostSource    string        `json:"cost_source,omitempty"`
+	CostEstimated bool          `json:"cost_estimated,omitempty"`
 	Price         *UsagePrice   `json:"price,omitempty"`
 }
 

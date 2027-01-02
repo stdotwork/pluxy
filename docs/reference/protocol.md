@@ -1,6 +1,6 @@
 # Extension protocol
 
-Version 0.75. This page is the contract between pluxy core and the programs that packages bring:
+Version 0.77. This page is the contract between pluxy core and the programs that packages bring:
 every frame core sends, and what a program must answer. pluxy has no release yet, so the page
 describes the current version only ([Versioning](#versioning)).
 
@@ -152,7 +152,7 @@ after 30 seconds and a `login` after 15 minutes.
 ### `describe`
 
 ```json
-{"type": "describe.result", "info": {"id": "acme/openai-gateway", "version": "0.1.0", "protocol": 0, "protocol_minor": 72, "operations": ["generate", "models"]}}
+{"type": "describe.result", "info": {"id": "acme/openai-gateway", "version": "0.1.0", "protocol": 0, "protocol_minor": 77, "operations": ["generate", "models"]}}
 ```
 
 | `info` field | Meaning |
@@ -1406,12 +1406,18 @@ may come in any order. A program may have 16 calls waiting, and each has a time 
 | `quota.get` | `quota.read` | `account` (optional) | `readings`: the last one core holds of each account, with `account`, `public_id`, `label`, `provider`, `fetched_at`, `source` (`check` or `reply`) and `quota` |
 | `quota.refresh` | `quota.read` | `account` | One reading, read from the provider now |
 | `quota.history` | `quota.read` | `account`; `since`, `until` (Unix seconds) | `readings`, oldest first |
-| `usage.query` | `usage.read` | `since`, `until` (RFC 3339), `model`, `provider`, `account`, `key_id`, `failed`, `after`, `limit` (100 by default, at most 1000) | `events`, one usage record for each request (`protocol.UsageRecord` in `sdk/protocol/host.go`, including optional `chain_model`, `reply_note` (`empty` or `reasoning_only`), `paid_extra`, `service_tier`, `cost_reason` and the applied price’s `multiplier`, `tools_usd` and `media_usd`), `next` and `more` |
+| `usage.query` | `usage.read` | `since`, `until` (RFC 3339), `model`, `provider`, `account`, `key_id`, `failed`, `after`, `limit` (100 by default, at most 1000) | `events`, one usage record for each request (`protocol.UsageRecord` in `sdk/protocol/host.go`, including optional `paid_extra`, `service_tier`, `cost_reason` and the applied price’s `multiplier`, `tools_usd` and `media_usd`), `next` and `more` |
 | `notify` | `notify` | `title` (one line, at most 120 characters), `body` (at most 1000), `tone` (`info`, `good`, `warn`, `bad`), `account` | `id` |
 | `generate` | `generate` | `request` (a [request](#the-request)), `account` (optional, to use only that one) | `account`, `provider`, `model`, `text`, `finish` and `usage` |
 | `routing.reset` | `routing.write` | `account` | `cleared`: how many cooldowns core lifted. It does not turn an account on |
 | `events.emit` | none | `event` (1 to 64 characters from `a-z`, `0-9`, `_` and `-`, starting with a letter), `data` (any JSON, at most 64 KiB) | `{}` |
 
+- **Usage records** in both `usage.query` and `request.finished` have four more optional fields
+  from minor version 77. Core omits them for programs that report an earlier version.
+  - `chain_model` names the model on the selected chain step when it differs from the requested name.
+  - `pinned_account` gives the public ID of the account a failed request was pinned to.
+  - `reply_note` can be `empty` or `reasoning_only` for a successful native Chat Completions reply.
+  - `cost_estimated` marks a cost that a linked computer estimated and sent without its rates.
 - **State** is the package's own. Core writes it to disk before it answers, keeps it across upgrades
   and while the package is off, and deletes it with the package. A key is at most 256 bytes, a value
   1 MiB, and a package's whole state 64 MiB in 10,000 keys.
@@ -1458,7 +1464,7 @@ its own:
 
 ## Versioning
 
-The version is `major.minor`, now 0.76. The major version is in the handshake, and core and the
+The version is `major.minor`, now 0.77. The major version is in the handshake, and core and the
 program MUST share it: core refuses a program that speaks none of its own. Changes that keep every
 program working (new optional fields, operations, frames, event types and enum values) raise the
 minor version, so skip what you do not know.

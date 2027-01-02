@@ -29,7 +29,13 @@ func (s *search) start() llm.Event {
 }
 
 func (c *call) findTargets(accounts []*Account) *llm.Event {
-	failed := func(e *llm.Error) *llm.Event { ev := errorEvent(e); return &ev }
+	failed := func(e *llm.Error) *llm.Event {
+		if c.pinAcct == nil {
+			e.PinnedAccount, _, _ = c.pinForError(accounts)
+		}
+		ev := errorEvent(e)
+		return &ev
+	}
 	missed := func() *llm.Event { ev := c.missPin(); return &ev }
 	r, model := c.r, c.req.LLM.Model
 	if c.pinnedTo != "" {
@@ -108,40 +114,54 @@ func (c *call) findTargets(accounts []*Account) *llm.Event {
 	return nil
 }
 
+func (c *call) pinForError(accounts []*Account) (string, *Account, *WaitingAccount) {
+	if c.req.Pin != "" {
+		if i := slices.IndexFunc(accounts, c.pinned); i >= 0 {
+			return c.r.state.PublicID(accounts[i].ID), accounts[i], nil
+		}
+		for _, w := range c.r.waitingFor(c.req.Caller) {
+			if w.ID == c.req.Pin || c.r.state.PublicID(w.ID) == c.req.Pin {
+				return c.r.state.PublicID(w.ID), nil, &w
+			}
+		}
+	}
+	return "", nil, nil
+}
+
 func (c *call) noTarget(accounts []*Account) *llm.Error {
 	r, model := c.r, c.req.LLM.Model
 	var msg string
-	waiting := r.waitingFor(c.req.Caller)
+	pin, pinned, waiting := c.pinForError(accounts)
 	switch {
 	case len(c.held) != 0:
-		msg = heldMessage(c.held, model, c.req.Pin)
+		msg = heldMessage(c.held, model, pin)
 		if c.req.Only != "" {
 			msg += "; " + c.req.Only
 		}
 		if slices.ContainsFunc(c.held, func(t target) bool { return t.a.Held == HealthWaitingForHome }) {
 			return WaitingForHomeError(msg)
 		}
-	case c.req.Pin != "" && slices.ContainsFunc(quotaOnly(accounts), c.pinned):
-		return &llm.Error{Code: llm.CodeNotFound, ProviderCode: "account_quota_only",
-			Message: fmt.Sprintf("account %q only shows its quota: pluxy sends it no requests", c.req.Pin)}
+	case pinned != nil && pinned.QuotaOnly:
+		return &llm.Error{Code: llm.CodeNotFound, ProviderCode: "account_quota_only", PinnedAccount: pin,
+			Message: fmt.Sprintf("account %q only shows its quota: pluxy sends it no requests", pin)}
+	case pinned != nil:
+		msg = fmt.Sprintf("pinned account %q does not serve model %q", pin, model)
+		if c.req.Only != "" && !c.req.takes(pinned) {
+			msg = fmt.Sprintf("pinned account %q cannot take this request: %s", pin, c.req.Only)
+		}
+		return &llm.Error{Code: llm.CodeNotFound, ProviderCode: "model_not_found", Message: msg, PinnedAccount: pin}
+	case waiting != nil:
+		return &llm.Error{Code: llm.CodeNotFound, ProviderCode: "model_not_found", PinnedAccount: pin,
+			Message: fmt.Sprintf("account %q cannot serve model %q: %s", pin, model, waitingWhy(*waiting))}
 	case c.req.Pin != "":
-		msg = fmt.Sprintf("account %q does not exist or does not serve model %q", c.req.Pin, model)
-		if !slices.ContainsFunc(accounts, c.pinned) {
-			if w, ok := pinnedWaiting(waiting, c.req.Pin, r.state); ok {
-				return &llm.Error{Code: llm.CodeNotFound, ProviderCode: "model_not_found",
-					Message: fmt.Sprintf("account %q cannot serve model %q: %s", c.req.Pin, model, waitingWhy(w))}
-			}
-			return &llm.Error{Code: llm.CodeNotFound, Message: msg, ProviderCode: ProviderAccountNotFound}
-		}
-		if c.req.Only != "" && slices.ContainsFunc(accounts, func(a *Account) bool { return c.pinned(a) && !c.req.takes(a) }) {
-			msg = fmt.Sprintf("account %q cannot take this request: %s", c.req.Pin, c.req.Only)
-		}
+		return &llm.Error{Code: llm.CodeNotFound, ProviderCode: ProviderAccountNotFound,
+			Message: fmt.Sprintf("the requested account does not exist or does not serve model %q", model)}
 	case c.req.Only != "" && model != "":
 		msg = fmt.Sprintf("no account that can take this request serves model %q: %s", model, c.req.Only)
 	case c.req.Only != "":
 		msg = "no account can take this request: " + c.req.Only
 	default:
-		msg = r.notServed(c.ctx, c.req.Caller, model, c.leftOut, waiting)
+		msg = r.notServed(c.ctx, c.req.Caller, model, c.leftOut, r.waitingFor(c.req.Caller))
 	}
 	return &llm.Error{Code: llm.CodeNotFound, Message: msg, ProviderCode: "model_not_found"}
 }
@@ -360,7 +380,7 @@ func (s *search) run() llm.Event {
 			model := c.req.LLM.Model
 			if busy {
 				return errorEvent(&llm.Error{Code: llm.CodeRateLimit, Status: 429, ProviderCode: "accounts_busy",
-					Message: fmt.Sprintf("every account for model %q is at its concurrency limit", model)})
+					Message: fmt.Sprintf("%s for model %q is at its concurrency limit", accountScope(c.req.Pin != ""), model)})
 			}
 			if stopped != "" {
 				return errorEvent(&llm.Error{Code: llm.CodeRateLimit, Status: 429, ProviderCode: "spend_limit", Message: stopped})
@@ -387,7 +407,7 @@ func (s *search) run() llm.Event {
 			if s.last != nil {
 				return errorEvent(s.last)
 			}
-			return errorEvent(cmp.Or(c.modelRefused(soonest, now), coolingError(c.req.LLM.Model, wait, nextReason)))
+			return errorEvent(cmp.Or(c.modelRefused(soonest, now), coolingError(c.req.LLM.Model, wait, nextReason, c.req.Pin != "")))
 		}
 		wait += min(time.Duration(r.rand()*float64(wait/4)), 2*time.Second, budget-wait)
 		if wait > 0 {

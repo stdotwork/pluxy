@@ -154,7 +154,9 @@ back:
 - After a restart, or once the file no longer holds the secret, a placeholder is a 409: read the
   config again.
 
-**Settings** are named by their key in `config.json` and nested the same way. `GET /settings/schema`
+**Settings** are named by their key in `config.json` and nested the same way. For an extension loaded
+with `extension.manifest`, read and change its model aliases and exclusions through `extensions.<id>`.
+Core uses the rules in `extension` for that ID. `GET /settings/schema`
 gives every setting's type, range, default and meaning, and whether it needs a restart, so a client
 can build its form from it. [config.md](config.md) describes them for people.
 
@@ -375,6 +377,13 @@ Served by `internal/manage/manage.go`, `managestop.go`, `manageglance.go` and `s
 | `GET /events`, `GET /notifications` | The [event stream](#events), and the last notifications packages raised |
 | `GET /update`, `POST /update/check`, `POST /update`, `POST /update/rollback` | [Update pluxy](../user/install.md#update-pluxy) itself |
 
+In `GET /glance`, each pool’s `accounts` counts accounts with a reading for any limit. Each
+limit’s `reporting_accounts` counts those with a reading for that limit. Their percentages count
+equally in `left_percent`. The first upcoming reset that restores any quota gives `resets_at`.
+When an account reports only model-specific limits, pluxy uses the group with the least quota left
+for each window. `model_group_accounts` counts those accounts for that limit and is omitted when
+zero. Older cores omit both counts, so the number of contributors and their model groups are unknown.
+
 ### Config and keys
 
 Served by `manageconfig.go`, `confighistory.go`, `managelistedkeys.go` and `trust.go`, and by
@@ -435,6 +444,15 @@ Served by `manageroute.go`, `managechains.go`, `manageusage.go`, `managelogs.go`
 In a usage event, `chain_step` counts from 1. The optional `chain_model` names the model on
 that step when it differs from the requested name. `upstream_model` is the name selected for
 the provider and `served_model` is the name the provider reported, when available.
+
+On a failed request, `pinned_account` gives the public ID of the account the pin restricted
+routing to. If the account was already out of quota, the event can have `pinned_account`
+with no `account` or `tried` because pluxy sent nothing upstream.
+
+For a recorded `cost_usd`, `cost_source: "upstream"` means the provider reported the amount.
+When pluxy calculated it, a local record includes `price` and a linked device sends
+`cost_estimated: true` without the rates. Older records can omit all three fields. In that
+case the source is unknown.
 
 For a successful native Chat Completions reply, `reply_note` can be `empty` or `reasoning_only`.
 An absent note makes no claim about the contents of the reply.
@@ -526,4 +544,6 @@ Treat a missing field as unknown, including on older cores.
 - `routing_sync.state` is `unknown`, `applying`, `applied`, `rejected`, `incompatible` (unsupported
   format) or `failed` (could not apply). The optional `routing_sync.last_applied_at` records the
   last time this device successfully applied home routing on this link since startup. It excludes
-  settings restored from disk and can remain present after a later failure.
+  settings restored from disk and can remain present after a later failure. After a restart,
+  `applied` without a timestamp means the device confirmed that its active routing matched the
+  settings it received from home.

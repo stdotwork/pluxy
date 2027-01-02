@@ -1010,7 +1010,7 @@ function RequestHistory() {
   const causes = useMemo(() => {
     const groups = causesOf(seen ?? []);
     if (filters.reason && !groups.some((c) => c.group === filters.reason))
-      groups.push({ group: filters.reason, count: 0, accounts: [], models: [] });
+      groups.push({ group: filters.reason, count: 0, pinned: 0, accounts: [], models: [] });
     return groups;
   }, [seen, filters.reason]);
   const recordedName = (id: string, stored?: string) => p.id(stored) || naming.byId(id);

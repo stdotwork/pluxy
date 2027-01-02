@@ -1079,6 +1079,9 @@ func linkHealthFacts(s management.LinkStatus, when func(time.Time) string) [][2]
 			routing = "applying here"
 		case management.RoutingApplied:
 			routing = "applied here"
+			if r.LastAppliedAt == nil {
+				routing = "confirmed here"
+			}
 		case management.RoutingRejected:
 			routing = "rejected here"
 		case management.RoutingIncompatible:

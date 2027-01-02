@@ -46,6 +46,7 @@ func TestLinkStatusSeparatesHomeContactFromLocalUsageAndRouting(t *testing.T) {
 		name, connection, fields, usage, routing string
 	}{
 		{"offline", "offline", `,"usage_pending":2,"routing_sync":{"state":"applied","last_applied_at":"2026-12-24T14:02:08Z"}`, "2 records awaiting home confirmation", "applied here"},
+		{"confirmed after restart", "online", `,"routing_sync":{"state":"applied"}`, "pending count unknown", "confirmed here"},
 		{"new failure", "online", `,"usage_pending":1,"routing_sync":{"state":"failed","last_applied_at":"2026-12-24T14:02:08Z"}`, "1 record awaiting home confirmation", "failed to apply here"},
 		{"empty", "online", `,"usage_pending":0,"routing_sync":{"state":"applying"}`, "0 records awaiting home confirmation", "applying here"},
 		{"unreadable", "online", `,"routing_sync":{"state":"rejected"}`, "pending count unknown", "rejected here"},

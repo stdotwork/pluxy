@@ -44,6 +44,7 @@ import {
 } from "../kit/pages/devices.helpers";
 import { MAX_BACKUP_BYTES, readBackup } from "../kit/pages/homeFlow";
 import { PrivacyContext, PrivacyState, privacyMasks } from "../kit/privacy";
+import { withSharedReads } from "../kit/sharedReads";
 import { clockText } from "../kit/time";
 import { type Kit, KitContext } from "../kit/ui";
 import { all, button, type FakeNode, mountIn, restoreDom, settle } from "./fakeDom";
@@ -435,7 +436,7 @@ function world(opts: {
   const kit = {
     toasts,
     host,
-    api: api(host),
+    api: api(withSharedReads(host)),
     privacy: new PrivacyState(false, () => {}),
     unauthorized: () => {},
     extensionsChanged: () => {},
@@ -513,6 +514,67 @@ test("the Devices badge follows link requests without rereading the list for usa
   w.state.devices = home(laptop);
   await w.emit("devices.changed", {});
   expect(m.text()).toBe("0");
+});
+
+test("one device change refreshes the badge and the page with a single current list", async () => {
+  const first = Promise.withResolvers<number>();
+  let hold = false;
+  const w = world({
+    devices: home(laptop),
+    devicesRead: () => (hold ? first.promise : undefined),
+  });
+  function Frame() {
+    const { asking } = useDeviceSummary(w.api, w.events, true);
+    return (
+      <>
+        <span>{asking} waiting</span>
+        <DevicesPage />
+      </>
+    );
+  }
+  const m = await w.mountTree(<Frame />);
+  const initial = w.reads("/devices");
+  hold = true;
+  w.state.devices = home({ ...laptop, name: "old name" });
+  await w.emit("devices.changed");
+  expect(w.reads("/devices") - initial).toBe(1);
+  hold = false;
+  w.state.devices = { ...home({ ...laptop, name: "new name" }), requests: [request] };
+  await w.emit("device.asked");
+  expect(w.reads("/devices") - initial).toBe(2);
+  expect(m.text()).toContain("1 waiting");
+  expect(m.text()).toContain("new name");
+  first.resolve(200);
+  await settle();
+  expect(m.text()).toContain("1 waiting");
+  expect(m.text()).toContain("new name");
+});
+
+test("switching cores keeps a late link request off the current badge", async () => {
+  const first = Promise.withResolvers<number>();
+  const old = world({
+    devices: { ...standalone(), requests: [request] },
+    devicesRead: () => first.promise,
+  });
+  const next = world({ devices: standalone() });
+  function Badge() {
+    const [core, setCore] = useState(old);
+    const { asking } = useDeviceSummary(core.api, core.events, true);
+    return (
+      <button type="button" onClick={() => setCore(next)}>
+        {asking}
+      </button>
+    );
+  }
+  const m = await old.mountTree(<Badge />);
+  await old.click(button(m.root, "0"));
+  expect(next.reads("/devices")).toBe(1);
+  first.resolve(200);
+  await settle();
+  expect(m.text()).toBe("0");
+  next.state.devices = { ...standalone(), requests: [request] };
+  await next.emit("device.asked");
+  expect(m.text()).toBe("1");
 });
 
 for (const signedOut of [false, true]) {
@@ -4234,7 +4296,7 @@ test("Home separates local readiness, usage and routing from contact, even after
   expect(text()).toContain("Home routingNot reported");
   w.state.link = { ...linked, routing_sync: { state: "applied" } };
   await w.emit("link.changed");
-  expect(text()).toContain("Applied this session");
+  expect(text()).toContain("Confirmed this session");
   expect(times()).not.toContain(last);
 });
 

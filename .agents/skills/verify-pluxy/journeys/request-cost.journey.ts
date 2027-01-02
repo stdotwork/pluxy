@@ -43,7 +43,7 @@ export default async function (j: Journey) {
       const detail = page.locator('[data-part="detail"]');
       await expect(detail).toBeVisible();
       j.note(`${label} detail text: ${(await detail.innerText()).replace(/\s+/g, " ")}`);
-      await expect(detail.getByText("Cost", { exact: true })).toBeVisible();
+      await expect(detail.getByText(label === "unpriced" ? "Cost" : "Estimated cost", { exact: true })).toBeVisible();
       if (label !== "unpriced") await expect(detail.getByText(/^first\stoken /)).toBeVisible();
       else await expect(detail.getByText("price unknown", { exact: true })).toBeVisible();
     });

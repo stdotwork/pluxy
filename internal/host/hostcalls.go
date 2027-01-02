@@ -19,8 +19,8 @@ type Feed interface {
 }
 
 type HostCalls interface {
-	Listen(pkg string, types []string) Feed
-	Call(ctx context.Context, pkg string, method string, params json.RawMessage) (json.RawMessage, *llm.Error)
+	Listen(pkg string, minor int, types []string) Feed
+	Call(ctx context.Context, pkg string, minor int, method string, params json.RawMessage) (json.RawMessage, *llm.Error)
 }
 
 const (
@@ -40,7 +40,7 @@ func (e *Extension) listen() {
 	if len(types) == 0 || e.opts.Host == nil || e.attach == nil {
 		return
 	}
-	feed := e.opts.Host.Listen(e.manifest.ID, types)
+	feed := e.opts.Host.Listen(e.manifest.ID, e.info.ProtocolMinor, types)
 	a := e.attach
 	go func() {
 		defer feed.Close()
@@ -150,7 +150,7 @@ func (a *attachment) serveHostCall(method string, params json.RawMessage, limit 
 	defer cancel()
 	answered := make(chan hostAnswer, 1)
 	go func() {
-		result, err := e.opts.Host.Call(ctx, e.manifest.ID, method, params)
+		result, err := e.opts.Host.Call(ctx, e.manifest.ID, e.info.ProtocolMinor, method, params)
 		answered <- hostAnswer{result, err}
 	}()
 	late := &llm.Error{Code: llm.CodeUnavailable, Message: fmt.Sprintf(unansweredCallNote, limit)}

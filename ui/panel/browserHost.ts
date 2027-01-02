@@ -1,6 +1,7 @@
 import { type CoreEvent, isCoreEvent } from "../kit/events";
 import type { CallOptions, Feature, Host, Method, Reply, ReplyError, StreamEnd } from "../kit/host";
 import { isLoopbackHost } from "../kit/loopback";
+import { endQuotaSession } from "../kit/parts/hooks";
 import { ndjsonParser } from "./ndjson";
 import { API, CATCH_UP_AFTER_MS, forgetEarly, hasEarly, KEY, type PanelResponse, takeEarly } from "./places";
 import { sseParser } from "./sse";
@@ -9,6 +10,7 @@ const ROTATE = "/management-key/rotate";
 const ROTATION_WAIT_MS = 10_000;
 export const HIDDEN_STREAM_MS = 5_000;
 const SESSIONS = "/panel/sessions";
+const QUOTA_SESSION = "pluxy.quotaSession";
 const PREFS = "pluxy.";
 const REPLACED_AGAIN = {
   code: "key_replaced",
@@ -80,6 +82,23 @@ export function browserHost(options?: {
   write(session, "pluxy.key", null);
   let key = read(session, KEY) ?? read(local, KEY);
   let remember = read(session, KEY) === null && read(local, KEY) !== null;
+
+  let quotaSession = read(session, QUOTA_SESSION);
+  function resetQuotaSession(next: string | null) {
+    endQuotaSession();
+    quotaSession = next;
+    write(session, QUOTA_SESSION, next);
+  }
+  function followRememberedSession() {
+    const current = read(local, QUOTA_SESSION) ?? "remembered";
+    if (current !== quotaSession) resetQuotaSession(current);
+  }
+  if (!key) resetQuotaSession(null);
+  else if (remember) followRememberedSession();
+  window.addEventListener("pageshow", (event) => {
+    if (event.persisted && remember) followRememberedSession();
+  });
+
   let rejectedKey: string | undefined;
   let rotatedKey: string | undefined;
   let keyChanges = 0;
@@ -93,6 +112,7 @@ export function browserHost(options?: {
   }
   window.addEventListener("storage", (event) => {
     if (event.storageArea === local && event.key === KEY) storedKeyWrites++;
+    if (remember && event.storageArea === local && event.key === QUOTA_SESSION) followRememberedSession();
     if (remember && event.storageArea === local && event.key === KEY && event.newValue) {
       if (event.newValue !== rejectedKey) rejectedKey = undefined;
       useKey(event.newValue);
@@ -507,6 +527,9 @@ export function browserHost(options?: {
       const issued = givenKey(r.body);
       if (!issued) return "Could not start a panel session.";
       keep(issued);
+      const scope = remember ? crypto.getRandomValues(new Uint32Array(4)).join("-") : null;
+      resetQuotaSession(scope);
+      write(local, QUOTA_SESSION, scope);
       return undefined;
     },
     async signInWithCode(code) {
@@ -528,9 +551,11 @@ export function browserHost(options?: {
       useKey(given);
       rejectedKey = undefined;
       write(session, KEY, given);
+      resetQuotaSession(null);
       return undefined;
     },
     signOut() {
+      resetQuotaSession(null);
       const failed = rejectedKey ?? key;
       if (failed && !rejectedKey) void send("DELETE", `${SESSIONS}/current`, undefined, failed);
       key = null;
@@ -538,7 +563,10 @@ export function browserHost(options?: {
       rejectedKey = undefined;
       rotatedKey = undefined;
       if (read(session, KEY) === failed) write(session, KEY, null);
-      if (read(local, KEY) === failed) write(local, KEY, null);
+      if (read(local, KEY) === failed) {
+        write(local, KEY, null);
+        write(local, QUOTA_SESSION, null);
+      }
     },
     prefs: {
       get: (name) => read(local, PREFS + name),

@@ -349,7 +349,7 @@ func (s session) asked(req *protocol.RouteModelRequest) {
 	}
 }
 
-func (r *Router) servedTargets(targets []string, accounts []*Account, served map[string][]string) ([]string, string) {
+func (r *Router) servedTargets(targets []string, accounts []*Account, served map[string][]string, pinned bool) ([]string, string) {
 	var kept []string
 	why, unserved := "", ""
 	for _, t := range targets {
@@ -367,7 +367,11 @@ func (r *Router) servedTargets(targets []string, accounts []*Account, served map
 		}
 	}
 	if why == "" && len(kept) == 0 {
-		why = fmt.Sprintf("it named %q, which no account serves", unserved)
+		if pinned {
+			why = fmt.Sprintf("it named %q, which the pinned account cannot serve", unserved)
+		} else {
+			why = fmt.Sprintf("it named %q, which no account serves", unserved)
+		}
 	}
 	if why != "" {
 		return nil, why
@@ -407,7 +411,7 @@ func (c *call) virtualSteps(vm VirtualModel, accounts, unpinned []*Account, serv
 	if err != nil {
 		why = err.Error()
 	} else {
-		targets, why = r.servedTargets(targets, accounts, served)
+		targets, why = r.servedTargets(targets, accounts, served, c.req.Pin != "")
 	}
 	fb := vm.FallbackModel()
 	if c.pinAcct != nil {
@@ -447,7 +451,7 @@ func (c *call) virtualSteps(vm VirtualModel, accounts, unpinned []*Account, serv
 func (c *call) unpinnedChoice(fb string, unpinned []*Account) []Step {
 	if c.answer.err == nil {
 		served := c.r.servedAfter(c.ctx, useView, unpinned, c.creds, c.r.catalogFunc())
-		if kept, _ := c.r.servedTargets(c.answer.targets, unpinned, served); len(kept) > 0 {
+		if kept, _ := c.r.servedTargets(c.answer.targets, unpinned, served, false); len(kept) > 0 {
 			return modelSteps(kept)
 		}
 	}
@@ -478,11 +482,11 @@ func (r *Router) previewVirtual(ctx context.Context, vm VirtualModel, model stri
 	}
 	targets, err := vm.PreviewTargets(ctx, req)
 	if err == nil {
-		if kept, _ := r.servedTargets(targets, accounts, served); len(kept) > 0 {
+		if kept, _ := r.servedTargets(targets, accounts, served, false); len(kept) > 0 {
 			return modelSteps(kept), false
 		}
 		if sessionPinned {
-			if kept, _ := r.servedTargets(targets, routed, served); len(kept) > 0 {
+			if kept, _ := r.servedTargets(targets, routed, served, false); len(kept) > 0 {
 				return nil, false
 			}
 		}

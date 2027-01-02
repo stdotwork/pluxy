@@ -1,5 +1,6 @@
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
-import { join } from "node:path";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
 import { expect, type Locator, type Page, type Request, test } from "@playwright/test";
 
@@ -151,6 +152,20 @@ export async function openPanel(page: Page, core: Core, path = "/panel/") {
 }
 
 export const setupFocus = (page: Page) => page.locator('[data-part="setup-focus"]');
+
+export async function signInLink(core: Core): Promise<string> {
+  const localKey = readFileSync(join(dirname(core.config), "state", "local-management-key"), "utf8").trim();
+  const r = await fetch(`${core.base}/v0/management/panel/codes`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${localKey}` },
+  });
+  expect(r.status).toBe(200);
+  const body: unknown = await r.json();
+  if (!body || typeof body !== "object" || !("code" in body) || typeof body.code !== "string")
+    throw new Error("No panel sign-in code");
+  const { code } = body;
+  return `${core.base}/panel/#sign-in=${code}`;
+}
 
 export async function signIn(page: Page, core: Core) {
   await page.getByLabel("Management key").fill(core.key);

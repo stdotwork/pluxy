@@ -1,6 +1,15 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import type { QuotaReply } from "../kit/api/quota";
-import { accountPanel, accountRow, goTo, openAccount, openPanel, signIn, useCore } from "./support";
+import {
+  accountPanel,
+  accountRow,
+  goTo,
+  openAccount,
+  openPanel,
+  signIn,
+  signInLink,
+  useCore,
+} from "./support";
 
 const core = useCore({ pool: true });
 
@@ -201,11 +210,7 @@ test.describe("account actions on a phone", () => {
   });
 });
 
-test("a failed quota check marks the last reading in Accounts and Overview until a retry succeeds", async ({
-  page,
-}) => {
-  await openPanel(page, core);
-  await signIn(page, core);
+async function missMain(page: Page) {
   await goTo(page, "Accounts");
   const row = page.locator('[data-part="account-row"]').filter({ hasText: "Main" });
   const meter = row.getByRole("meter").first();
@@ -223,6 +228,18 @@ test("a failed quota check marks the last reading in Accounts and Overview until
   await check.click();
   const warning = row.locator('[data-part="quota-missed"]');
   await expect(warning).toContainText("Not refreshed, read");
+  return { warning, meter, check };
+}
+
+test("a failed quota check marks the last reading in Accounts and Overview until a retry succeeds", async ({
+  page,
+}) => {
+  await openPanel(page, core);
+  await signIn(page, core);
+  const { warning, meter, check } = await missMain(page);
+  const missed = await warning.innerText();
+  await page.reload();
+  await expect(warning).toHaveText(missed);
   await expect(meter).toHaveAttribute("aria-valuenow", "88");
   await goTo(page, "Overview");
   const tile = page.locator('[data-part="home-account"]').filter({ hasText: "Main" });
@@ -237,6 +254,158 @@ test("a failed quota check marks the last reading in Accounts and Overview until
   await expect(warning).toHaveCount(0);
   await expect(meter).toHaveAttribute("aria-valuenow", "88");
 });
+
+for (const tab of ["open", "away"])
+  test(`a new remembered sign-in clears the quota warning in a tab that was ${tab}`, async ({
+    page,
+    context,
+  }) => {
+    await openPanel(page, core);
+    await page.getByLabel("Remember on this device").check();
+    await signIn(page, core);
+    const { warning, meter } = await missMain(page);
+    await page.reload();
+    await expect(warning).toBeVisible();
+    if (tab === "away") await page.goto("about:blank");
+    const other = await context.newPage();
+    await openPanel(other, core);
+    await goTo(other, "General");
+    await other.getByRole("button", { name: "Sign out", exact: true }).click();
+    await other.getByRole("button", { name: "Yes, sign out", exact: true }).click();
+    await other.getByLabel("Remember on this device").check();
+    await signIn(other, core);
+    if (tab === "away") await openPanel(page, core, "/panel/#/accounts");
+    await expect(meter).toHaveAttribute("aria-valuenow", "88");
+    await expect(warning).toHaveCount(0);
+  });
+
+test("a fresh sign-in link forgets the previous quota warning", async ({ page }) => {
+  await openPanel(page, core);
+  await signIn(page, core);
+  const { warning, meter } = await missMain(page);
+  await page.goto("about:blank");
+  await page.goto(await signInLink(core));
+  await goTo(page, "Accounts");
+  await expect(meter).toHaveAttribute("aria-valuenow", "88");
+  await expect(warning).toHaveCount(0);
+});
+
+test("a remembered sign-in leaves another tab's own quota warning alone", async ({ page, context }) => {
+  await openPanel(page, core);
+  await signIn(page, core);
+  const { warning } = await missMain(page);
+  const other = await context.newPage();
+  await openPanel(other, core);
+  await other.getByLabel("Remember on this device").check();
+  await signIn(other, core);
+  await expect(warning).toBeVisible();
+  await page.reload();
+  await expect(warning).toBeVisible();
+});
+
+async function missHome(page: Page, check: "manual" | "automatic") {
+  const now = Math.floor(Date.now() / 1000);
+  const homeQuota = await core.mgmt<QuotaReply>("GET", "/accounts/home-max/quota");
+  expect(homeQuota.status).toBe(200);
+  expect((await core.mgmt("GET", "/accounts/work-max/quota")).status).toBe(200);
+  await page.route("**/v0/management/accounts", async (route) => {
+    const response = await route.fetch();
+    const list: { accounts: { id: string; quota?: QuotaReply }[] } = await response.json();
+    for (const a of list.accounts) {
+      if (!a.quota || (a.id !== "home-max" && a.id !== "work-max")) continue;
+      a.quota.estimated_depletion = check === "automatic" ? { weekly: now + 600 } : { five_hour: now + 600 };
+      if (check === "automatic" && a.id === "home-max" && a.quota.fetched_at === homeQuota.body.fetched_at) {
+        a.quota.fetched_at = new Date((now - 600) * 1000).toISOString();
+        for (const limit of a.quota.quota.limits) if (limit.id === "five_hour") limit.resets_at = now - 240;
+      }
+    }
+    await route.fulfill({ response, json: list });
+  });
+  await openPanel(page, core, "/panel/#/usage");
+  await signIn(page, core);
+  const pace = page.locator('[data-part="usage-pace"]');
+  const home = pace.getByRole("link", { name: /Home/ });
+  const work = pace.getByRole("link", { name: /Work/ });
+  await expect(home).toBeVisible();
+  await page.route(
+    check === "automatic" ? "**/accounts/home-max/quota?max_age=120s" : "**/accounts/home-max/quota",
+    (route) => route.fulfill({ status: 502, json: { error: { code: "unavailable", message: "Offline" } } }),
+    { times: 1 },
+  );
+  await home.click();
+  const detail = accountPanel(page);
+  if (check === "manual") {
+    await expect(detail).toContainText("Estimate");
+    await detail.getByRole("button", { name: "Check quota for Home" }).click();
+    await expect(detail).toContainText("Not refreshed, read");
+  } else {
+    await expect(detail).toContainText("Couldn't read its quota.");
+    await expect(detail.getByRole("meter")).toHaveCount(0);
+  }
+  await expect(detail).not.toContainText("Estimate");
+  await page.goBack();
+  await expect(work).toBeVisible();
+  await expect(home).toHaveCount(0);
+  return { home, work };
+}
+
+test("Usage labels a retained forecast when the account list fails to refresh", async ({ page }) => {
+  const { home, work } = await missHome(page, "manual");
+  const card = page.locator('[data-part="usage-pace"]');
+  await page.route("**/v0/management/accounts", (route) => route.fulfill({ status: 502 }), { times: 1 });
+  await page
+    .getByRole("button", { name: /^Refresh\b/ })
+    .first()
+    .click();
+  await expect(card).toContainText("These estimates use earlier readings.");
+  await expect(work).toBeVisible();
+  await expect(home).toHaveCount(0);
+  await page.getByRole("button", { name: "Try again", exact: true }).click();
+  await expect(card).not.toContainText("These estimates use earlier readings.");
+  await expect(work).toBeVisible();
+  await expect(home).toHaveCount(0);
+});
+
+for (const check of ["manual", "automatic"] as const)
+  test(`Usage excludes a failed ${check} check through Back and reload until a new reading`, async ({
+    page,
+  }) => {
+    const { home, work } = await missHome(page, check);
+    await page.reload();
+    await expect(work).toBeVisible();
+    await expect(home).toHaveCount(0);
+    const { status } = await core.mgmt("GET", "/accounts/home-max/quota");
+    expect(status).toBe(200);
+    await page.reload();
+    await expect(home).toBeVisible();
+  });
+
+for (const end of ["sign out", "session expiry"])
+  test(`${end} after reloading Requests forgets the failed quota check`, async ({ page }) => {
+    const { home } = await missHome(page, "manual");
+    await goTo(page, "Requests");
+    const markers = () =>
+      page.evaluate(() => Object.keys(sessionStorage).filter((key) => key.startsWith("pluxy.quota.")));
+    expect(await markers()).toHaveLength(1);
+    await page.evaluate(() => sessionStorage.setItem("pluxy.other", "keep"));
+    if (end === "session expiry")
+      await page.route("**/v0/management/status", (route) =>
+        route.fulfill({ status: 401, json: { error: { code: "unauthorized", message: "Not signed in" } } }),
+      );
+    await page.reload();
+    if (end === "sign out") {
+      await goTo(page, "General");
+      await page.getByRole("button", { name: "Sign out", exact: true }).click();
+      await page.getByRole("button", { name: "Yes, sign out", exact: true }).click();
+    }
+    await expect(page.getByLabel("Management key")).toBeVisible();
+    await page.unroute("**/v0/management/status");
+    expect(await markers()).toHaveLength(0);
+    expect(await page.evaluate(() => sessionStorage.getItem("pluxy.other"))).toBe("keep");
+    await signIn(page, core);
+    await goTo(page, "Usage");
+    await expect(home).toBeVisible();
+  });
 
 async function holdMain(page: Page, result: "cached" | "new" | "failed") {
   const { body } = await core.mgmt<QuotaReply>("GET", "/accounts/codex-pro/quota");

@@ -80,6 +80,9 @@ func pieceValue(p management.Piece) string {
 		return "error: " + cmpOr(p.Error.Message, p.Error.Code)
 	}
 	text := pieceDataSummary(p.Shape, p.Data)
+	if p.Source == "quota.pool" && text != "-" {
+		text = "Average usage by account and next reset · " + text
+	}
 	if p.Stale {
 		if p.Error != nil {
 			text += " (stale: " + cmpOr(p.Error.Message, p.Error.Code) + ")"

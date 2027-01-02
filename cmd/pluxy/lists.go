@@ -165,7 +165,7 @@ func usageLines(u management.UsageReply, by string, groups []usage.Group, since 
 	}
 	head = head.say(quiet, " · ").with(span{text: shortCount(u.Tokens.Input) + " tokens in, " + shortCount(u.Tokens.Output) + " out"})
 	out := head.wrap(width)
-	money := text(usd(u.CostUSD) + " spent on API keys. Subscriptions covered work worth " + usd(u.SubscriptionCostUSD) + " at API prices.")
+	money := text("Estimated cost " + usd(u.CostUSD) + " paid per use. Subscriptions covered work worth " + usd(u.SubscriptionCostUSD) + " at API prices.")
 	if u.Unpriced > 0 {
 		money = money.say(quiet, fmt.Sprintf(" %s no known price.", countOf(int(u.Unpriced), "request has", "requests have")))
 	}
@@ -182,7 +182,7 @@ func usageLines(u management.UsageReply, by string, groups []usage.Group, since 
 		bar = 6
 	}
 	cols := []column{{head: groupTitles[by], min: 14}, {drop: 5}, {head: "Requests", right: true}, {head: "Failed", right: true, drop: 1}, {head: "In", right: true, drop: 3}, {head: "Out", right: true, drop: 3},
-		{head: "Spent", right: true}, {head: "Covered", right: true, drop: 2}, {head: "First reply", right: true, drop: 4}}
+		{head: "Cost", right: true}, {head: "Covered", right: true, drop: 2}, {head: "First reply", right: true, drop: 4}}
 	var rows [][]line
 	for _, g := range groups {
 		name, provider := g.Name, g.Provider

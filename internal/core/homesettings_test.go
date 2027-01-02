@@ -355,6 +355,17 @@ func TestRoutingSyncIgnoresCachedRouting(t *testing.T) {
 	if got := linkOf(t, device).RoutingSync; got == nil || got.State != "unknown" || got.LastAppliedAt != nil {
 		t.Fatalf("GET /link after starting with cached settings: %+v", got)
 	}
+	changed := json.RawMessage(`{"routing":{},"extensions":{"acme/one":{"excluded_models":["m-a"]}}}`)
+	device.takeHomeSettings(link.HomeSettings{Config: changed})
+	if device.matchesRestoredRouting(changed) {
+		t.Fatal("the saved model exclusions were confirmed before publication")
+	}
+	if err := device.Reload("publish the model exclusions"); err != nil {
+		t.Fatal(err)
+	}
+	if !device.matchesRestoredRouting(changed) {
+		t.Fatal("the published model exclusions did not match")
+	}
 }
 
 func TestRoutingSyncTracksTheOverlayPreparedForPublication(t *testing.T) {
@@ -457,5 +468,111 @@ func TestRoutingSyncFirstPublicationWhileNewerRoutingFails(t *testing.T) {
 	got := linkOf(t, device).RoutingSync
 	if got.LastAppliedAt == nil || !slices.Equal(chainNames(chainsOf(t, device)), []string{"smart"}) {
 		t.Fatalf("first home route is active but its publication is missing: %+v", got)
+	}
+}
+
+func TestRestartedDeviceConfirmsUnchangedRouting(t *testing.T) {
+	setTestHome(t)
+	home, _ := startCoreWith(t, homeConfig)
+	device, _ := startCoreWith(t, deviceConfig)
+	linkCores(t, home, device)
+	waitFor(t, "first application", func() bool {
+		return linkOf(t, device).RoutingSync.LastAppliedAt != nil
+	})
+	device.Stop()
+	waitFor(t, "device offline", func() bool {
+		return !devicesOf(t, home).Devices[0].Online
+	})
+	restarted, err := Start(device.opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(restarted.Stop)
+	var report *management.DeviceStatus
+	waitFor(t, "a fresh routing receipt", func() bool {
+		report = devicesOf(t, home).Devices[0].Status
+		return report != nil && report.RoutingCurrent != nil && *report.RoutingCurrent
+	})
+	if got := restarted.Status().Active.Revision; got != 1 {
+		t.Fatalf("unchanged routing triggered another config revision: %d", got)
+	}
+	if got := settingsOf(t, restarted); got.Routing.Strategy != "fill-first" || len(got.Extensions["acme/one"].ModelAlias) != 1 {
+		t.Fatal("the device did not restore the home's strategy and model names")
+	}
+	s := linkOf(t, restarted).RoutingSync
+	if report.RoutingState != "applied" || s.State != "applied" || s.LastAppliedAt != nil {
+		t.Fatalf("after reconnect, active strategy %q, home reports %q, device reports %+v", settingsOf(t, restarted).Routing.Strategy, report.RoutingState, s)
+	}
+}
+
+func TestHomeRoutingUsesModelRulesFromTheManifestExtension(t *testing.T) {
+	setTestHome(t)
+	withAlias := func(alias string) *rulesCore {
+		return startEchoCore(t, func(doc map[string]any) {
+			x := doc["extension"].(map[string]any)
+			x["model_alias"] = []route.ModelAlias{{Name: "m", Alias: alias}}
+			if alias == "shared" {
+				x["excluded_models"] = []string{"limited"}
+				doc["extensions"] = map[string]any{echoFakeID: map[string]any{"excluded_models": []string{"m"}}}
+			}
+		})
+	}
+	home, device := withAlias("shared"), withAlias("local")
+	if home.chatModel("shared") != http.StatusOK || home.chatModel("limited") != http.StatusNotFound ||
+		device.chatModel("local") != http.StatusOK {
+		t.Fatal("unexpected model rules before linking")
+	}
+	if got := settingsOf(t, home.core).Extensions[echoFakeID]; len(got.ModelAlias) != 1 || got.ModelAlias[0].Alias != "shared" || !slices.Equal(got.ExcludedModels, []string{"limited"}) {
+		t.Fatalf("home reports the wrong manifest rules: %+v", got)
+	}
+	linkCores(t, home.core, device.core)
+	check := func(d *rulesCore) {
+		t.Helper()
+		waitFor(t, "device confirms home routing", func() bool {
+			return linkOf(t, d.core).RoutingSync.State == "applied"
+		})
+		if shared, local, limited := d.chatModel("shared"), d.chatModel("local"), d.chatModel("limited"); shared != http.StatusOK || local != http.StatusNotFound || limited != http.StatusNotFound {
+			t.Errorf("device confirmed home routing but shared=%d local=%d limited=%d", shared, local, limited)
+		}
+	}
+	check(device)
+	device.core.Stop()
+	restarted, err := Start(device.core.opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(restarted.Stop)
+	again := &rulesCore{t: t, core: restarted, handler: server.NewHandler(restarted, restarted.Bindings())}
+	check(again)
+	if rec := editConfigJSON(t, restarted, func(m map[string]any) {
+		delete(m["extension"].(map[string]any), "model_alias")
+	}); rec.Code != http.StatusConflict {
+		t.Fatalf("editing managed manifest rules on the device returned %d", rec.Code)
+	}
+	if rec := manageCall(t, home.core.Management(), http.MethodPatch, "/settings", `{"extensions":{"coretest/echo":{"model_alias":[{"name":"m","alias":"renamed"}],"excluded_models":[]}}}`); rec.Code != http.StatusOK {
+		t.Fatal(rec.Code, rec.Body)
+	}
+	if home.chatModel("renamed") != http.StatusOK || len(home.core.Config().Extension.ExcludedModels) != 0 {
+		t.Fatal("the manifest still uses its previous model rules")
+	}
+	waitFor(t, "device serves the new alias", func() bool { return again.chatModel("renamed") == http.StatusOK })
+	if rec := manageCall(t, home.core.Management(), http.MethodPatch, "/settings", `{"extensions":{"coretest/echo":null}}`); rec.Code != http.StatusOK {
+		t.Fatal(rec.Code, rec.Body)
+	}
+	if home.chatModel("m") != http.StatusOK || home.chatModel("renamed") != http.StatusNotFound {
+		t.Fatal("resetting model rules left the manifest alias active")
+	}
+	waitFor(t, "device uses default names", func() bool {
+		return again.chatModel("m") == http.StatusOK
+	})
+	if rec := manageCall(t, restarted.Management(), http.MethodDelete, "/link", ""); rec.Code != http.StatusOK {
+		t.Fatal(rec.Code, rec.Body)
+	}
+	waitFor(t, "local manifest alias returns", func() bool { return again.chatModel("local") == http.StatusOK })
+	if got := home.core.Config().Extensions[echoFakeID].ExcludedModels; !slices.Equal(got, []string{"m"}) {
+		t.Fatalf("editing the manifest rules changed the installed package rules: %v", got)
+	}
+	if _, ok := settingsOf(t, home.core).Extensions[echoFakeID]; ok {
+		t.Fatal("the installed package rules replaced the empty manifest rules")
 	}
 }

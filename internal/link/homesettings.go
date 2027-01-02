@@ -150,7 +150,16 @@ func (n *Node) OnSettings(take func(HomeSettings, RoutingRevision) bool) {
 	}
 }
 
+func (n *Node) CheckRestoredRouting(matches func(json.RawMessage) bool) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if n.link != nil && !n.settings.value.Empty() {
+		n.routing.matchesRestored = matches
+	}
+}
+
 type routingSync struct {
+	matchesRestored func(json.RawMessage) bool
 	latest, settled RoutingRevision
 	state, refusal  string
 	receipt         string
@@ -196,6 +205,10 @@ func (n *Node) receiveSettings(p *peer, l *homeLink, raw json.RawMessage) {
 		n.routing.refusal = management.RoutingRejected
 	default:
 		n.routing.refusal = ""
+		r := &n.routing
+		if r.state == "" && r.receipt != "" && r.matchesRestored != nil && r.matchesRestored(m.Config) {
+			r.state = management.RoutingApplied
+		}
 	}
 }
 

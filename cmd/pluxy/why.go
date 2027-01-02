@@ -41,7 +41,7 @@ func runWhy(x *invocation) error {
 	local := !fromDevice(e)
 	o := x.around(local, false)
 	var models []string
-	if local && e.ErrorCode == "not_found" {
+	if local && e.ErrorCode == "not_found" && e.PinnedAccount == "" {
 		var r management.ModelsReply
 		_, _ = x.client.Call(x.ctx, http.MethodGet, "/models", nil, nil, &r)
 		for _, m := range r.Models {
@@ -202,6 +202,10 @@ func (o *overview) whyLines(e usage.Event, models []string, width int) []line {
 		}
 		indented(text(step))
 	}
+	if e.PinnedAccount != "" {
+		name := cmp.Or(e.AccountName, o.accountNames([]string{e.PinnedAccount}))
+		indented(text("The request was pinned to " + name + ". No other account was eligible."))
+	}
 	if len(e.Tried) > 0 {
 		var rows [][]line
 		for i, t := range e.Tried {
@@ -226,7 +230,7 @@ func (o *overview) whyLines(e usage.Event, models []string, width int) []line {
 			rows = append(rows, []line{toned(quiet, "  "+itoa(i+1)), routeAccount(name, t.Account, t.Provider), ended, toned(quiet, took), toned(quiet, sent)})
 		}
 		out = append(out, fitGrid([]column{{}, {min: 12}, {min: 12}, {drop: 1}, {min: 10, drop: 2}}, rows, width)...)
-	} else if e.Failed || account == "" || fromDevice(e) && e.Attempts > 0 {
+	} else if e.PinnedAccount == "" && (e.Failed || account == "" || fromDevice(e) && e.Attempts > 0) {
 		indented(text(notTriedWords(e, models)))
 	}
 	if account != "" && (!e.Failed || e.Attempts > 0 || len(e.Tried) > 0) {
@@ -242,7 +246,7 @@ func (o *overview) whyLines(e usage.Event, models []string, width int) []line {
 		}
 		indented(text(strings.Join(parts, " · ")))
 	}
-	if said := chosenBecause(e, account); said != "" && account != "" {
+	if said := chosenBecause(e, account); said != "" && account != "" && e.PinnedAccount == "" {
 		section("Why " + account)
 		indented(text(said))
 	}
@@ -265,22 +269,21 @@ func (o *overview) whyLines(e usage.Event, models []string, width int) []line {
 			out = append(out, commandOrWords(p, width)...)
 		}
 	}
-	var spent []string
+	var metrics []string
 	if n := e.Tokens.Total; n != nil {
-		spent = append(spent, shortCount(*n)+" tokens")
+		metrics = append(metrics, shortCount(*n)+" tokens")
 	}
 	if e.TTFTMS != nil {
-		spent = append(spent, "first token after "+tookWords(*e.TTFTMS))
+		metrics = append(metrics, "first token after "+tookWords(*e.TTFTMS))
+	}
+	if len(metrics) > 0 || e.CostUSD != nil {
+		out = append(out, nil)
+	}
+	if len(metrics) > 0 {
+		indented(toned(quiet, strings.Join(metrics, " · ")))
 	}
 	if e.CostUSD != nil {
-		if e.Subscription() {
-			spent = append(spent, usd(*e.CostUSD)+" covered by the subscription")
-		} else {
-			spent = append(spent, usd(*e.CostUSD)+" spent")
-		}
-	}
-	if len(spent) > 0 {
-		out = append(append(out, nil), toned(quiet, "  "+strings.Join(spent, " · ")).cut(width))
+		indented(toned(quiet, costShown(e)))
 	}
 	return out
 }
@@ -407,7 +410,9 @@ func deviceNext(e usage.Event) []problem {
 		{title: "On your home, check what you share with that computer:", fix: home},
 		{title: "On the linked computer, check what it can use:", fix: []string{"link", "status"}},
 	}
-	if e.ErrorCode == "not_found" {
+	if e.PinnedAccount != "" && e.Model != "" {
+		out = append(out, routeAdvice(e))
+	} else if e.ErrorCode == "not_found" {
 		out = append(out, problem{fix: []string{"models"}, about: "lists the models available there"})
 	}
 	if server.IsTraceID(e.ID) {
@@ -435,7 +440,7 @@ func (o *overview) whyNext(e usage.Event, models []string) []problem {
 		}
 	}
 	switch {
-	case e.ErrorCode == "not_found":
+	case e.ErrorCode == "not_found" && e.PinnedAccount == "":
 		var all []named
 		for _, m := range models {
 			all = append(all, named{id: m})
@@ -450,12 +455,18 @@ func (o *overview) whyNext(e usage.Event, models []string) []problem {
 	case len(e.Tried) == 0 && (e.ErrorCode == "auth" || e.ErrorCode == "permission"):
 		out = append(out, problem{title: "Give the tool one of pluxy's client keys:", fix: []string{"keys"}, about: "lists them"}, problem{title: "Or let pluxy set the tool up:", fix: []string{"connect"}})
 	case e.ErrorCode == "quota" || e.ErrorCode == "rate_limit":
-		if e.RetryAt != nil && e.RetryAt.After(o.at) {
-			out = append(out, problem{title: "The first account is back " + clock(*e.RetryAt, o.at) + ", in " + shortSpan(e.RetryAt.Sub(o.at)) + "."})
+		who := "The first account"
+		if e.PinnedAccount != "" {
+			who = "The pinned account"
 		}
-		out = append(out, problem{fix: []string{"route", e.Model}, about: "shows which account would take it now"})
+		if e.RetryAt != nil && e.RetryAt.After(o.at) {
+			out = append(out, problem{title: who + " is back " + clock(*e.RetryAt, o.at) + ", in " + shortSpan(e.RetryAt.Sub(o.at)) + "."})
+		}
+		out = append(out, routeAdvice(e))
 	case e.Status == http.StatusRequestEntityTooLarge:
 		out = append(out, sizeAdvice(e))
+	case len(out) == 0 && e.Model != "" && e.PinnedAccount != "":
+		out = append(out, routeAdvice(e))
 	case len(out) == 0 && e.Model != "":
 		out = append(out, problem{title: "The provider failed, not your setup. Send it again; if it keeps failing:", fix: []string{"route", e.Model}, about: "shows which account would take it now"})
 	}
@@ -463,6 +474,13 @@ func (o *overview) whyNext(e usage.Event, models []string) []problem {
 		out = append(out, problem{fix: []string{"log", "request", e.ID}, about: "shows what was sent and answered"})
 	}
 	return out
+}
+
+func routeAdvice(e usage.Event) problem {
+	if e.PinnedAccount != "" {
+		return problem{title: "To allow another account, change the pin in your tool or session.", fix: []string{"route", e.Model, "--account", e.PinnedAccount}, about: "checks the pinned route now"}
+	}
+	return problem{fix: []string{"route", e.Model}, about: "shows which account would take it now"}
 }
 
 func closest(all []named, said string) string {

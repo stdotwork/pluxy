@@ -27,6 +27,7 @@ const t = strings("extensions.pieces", {
   stale: "Showing the last reading. {reason}",
   used: "{n}% used",
   usedOf: "{used} of {limit}",
+  pooled: "Each account reporting a limit counts equally in the average. Times show the next reset.",
   noQuota: "No quota readings yet.",
   checkAccounts: "Check accounts",
   nothing: "Nothing to show yet.",
@@ -438,6 +439,10 @@ export function PieceCard(props: {
 }) {
   const { piece } = props;
   const view = viewOf(piece);
+  const pooled =
+    view.kind === "ok" && piece.source === "quota.pool" && view.data.shape === "meters"
+      ? view.data.data.items
+      : undefined;
   const showFrom =
     props.showPackage !== false && piece.package_title !== "" && piece.package_title !== piece.title;
   const linkToPackage = props.home && !props.detail && view.kind !== "bad";
@@ -481,8 +486,9 @@ export function PieceCard(props: {
           </>
         )}
       </header>
+      {pooled && pooled.length > 0 && <p class="pc-note-line">{t("pooled")}</p>}
       {view.kind === "ok" &&
-        (piece.source === "quota.pool" && view.data.shape === "meters" && !view.data.data.items.length ? (
+        (pooled?.length === 0 ? (
           <p class="pc-nothing">
             {t("noQuota")} <a href="#/accounts">{t("checkAccounts")}</a>
           </p>

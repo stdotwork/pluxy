@@ -58,6 +58,19 @@ export function requestCost(
   return e.cost_missing === "no_price" ? { kind: "unpriced" } : { kind: "none" };
 }
 
+export const estimatedCost = (e: UsageEvent) =>
+  e.cost_usd !== undefined && !e.cost_source && (e.cost_estimated || !!e.price);
+
+export function noTokens(e: UsageEvent): boolean {
+  const tokens = e.tokens ?? {};
+  if (Object.values(tokens).some((n) => n > 0)) return false;
+  return (
+    e.cost_missing === "no_tokens" ||
+    tokens.total_tokens === 0 ||
+    (tokens.input_tokens === 0 && tokens.output_tokens === 0)
+  );
+}
+
 export function priceLine(e: Pick<UsageEvent, "price" | "cost_source">): string | undefined {
   if (e.price) return priceText(e.price);
   return e.cost_source === "upstream" ? t("reported") : undefined;

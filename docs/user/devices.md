@@ -575,7 +575,7 @@ limits and ignores them.
 | Setting | Owner on a device |
 | --- | --- |
 | `routing` (strategy, session affinity, retries, waits, cooldowns, timeouts, fallback chains) | Your home |
-| Model names: `extensions.<id>.model_alias` and `extensions.<id>.excluded_models` | Your home |
+| Model names and exclusions (`model_alias` and `excluded_models` in `extensions.<id>` or a direct `extension` manifest) | Your home |
 | Installed extensions, their versions, and which are turned on | Your home (extensions only the device has stay its own) |
 | `client_keys`, `quota_keys` | Both: your home's work beside the device's |
 | Everything else: `listen`, `tls`, `management_key`, `proxy_url`, `logs`, `usage`, `update`, `packages`, `tools`, `agent_keys`, `agent_pause`, prices, appearance | Device |
@@ -597,7 +597,8 @@ Claude Code on your home leaves it connected on the device.
 ### Usage
 
 The device sends your home one record per request with the model, account, tool key ID and label,
-tokens, cost, timing and outcome. The record leaves out prompts, replies, headers, key values
+tokens, cost, timing and outcome. The device marks estimated costs and keeps the rates on the device.
+The record leaves out prompts, replies, headers, key values
 and client addresses. While your home is offline, the device keeps
 up to 20,000 records to send when it reconnects. On your home, `pluxy usage --by device` and
 `pluxy usage events --device <name>` read them. Request logs stay on the device.
@@ -647,7 +648,9 @@ connection is `online`, usage records may be waiting and routing changes can fai
   may still be incomplete. The count is unknown if the device can't read it or runs an older core.
 - **Home routing** tells you whether this device applied your home's routing settings.
   **Last applied here** shows the last success on this link since pluxy started. You can see
-  that time even if a newer change failed or your home is now offline.
+  that time even if a newer change failed or your home is now offline. After a restart,
+  **confirmed here** means your saved routing matched what your home sent when you reconnected.
+  The device shows no new application time because it was already using those settings.
 
 ## When your home's address changes
 

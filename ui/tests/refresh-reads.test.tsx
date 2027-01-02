@@ -172,7 +172,7 @@ const unreadOf = (hub: RefreshHub) => {
 test("a quota read that fails keeps its numbers, says when they are from, and names its account", async () => {
   const list = accounts(3);
   const probe = windowsPage(list);
-  const fetchedAt = "2025-07-10T09:15:00.000Z";
+  let fetchedAt = "2025-07-10T09:15:00.000Z";
   let broken = false;
   const page = await mountPage(
     (path) => (broken && path.includes("/a1/") ? down : quota(10, fetchedAt)),
@@ -186,6 +186,10 @@ test("a quota read that fails keeps its numbers, says when they are from, and na
   expect(probe.used("a1")).toBe(10);
   expect(list.map((a) => quotaMiss(probe.window(a.id)) !== undefined)).toEqual([false, true, false]);
   broken = false;
+  await page.refresh();
+  expect(unreadOf(page.hub)).toEqual(["quota a1"]);
+  expect(quotaMiss(probe.window("a1"))?.readAt).toBe(Date.parse(fetchedAt));
+  fetchedAt = "2025-07-10T09:16:00.000Z";
   await page.refresh();
   expect(unreadOf(page.hub)).toEqual([]);
   expect(quotaMiss(probe.window("a1"))).toBeUndefined();

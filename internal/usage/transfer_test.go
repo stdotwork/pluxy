@@ -206,6 +206,7 @@ func TestImportSkipsARecordRepeatedInTheSameImportAndIgnoresAccountNameAndSeq(t 
 	e := transferEvent(transferDay(-1, 9), "m1", "api", i64(5), 10, 10)
 	same := e
 	same.Seq = 99
+	same.PinnedAccount = "acc_12345678"
 	same.AccountName = "someone-else@example.test"
 	dst := openTransferStore(t, t.TempDir(), nil)
 	res, err := dst.Import([]Event{e, same})
@@ -284,6 +285,23 @@ func TestImportKeepsTheSourceOfAReportedCost(t *testing.T) {
 	}
 	got := decodeLines(t, exportLines(t, dst, Filter{}))
 	if len(got) != 1 || got[0].CostSource != SourceUpstream || got[0].CostUSD == nil || *got[0].CostUSD != 0.25 {
+		t.Errorf("exported %+v", got)
+	}
+}
+
+func TestImportKeepsALinkedEstimateAndRecognisesTheOlderRecord(t *testing.T) {
+	dst := openTransferStore(t, t.TempDir(), nil)
+	e := transferEvent(transferDay(-1, 9), "m1", "api", i64(5), 10, 10)
+	e.Device, e.CostEstimated, e.Price = "laptop", true, nil
+	if res, err := dst.Import([]Event{e}); err != nil || res.Imported != 1 {
+		t.Fatalf("import %+v, %v", res, err)
+	}
+	e.CostEstimated = false
+	if res, err := dst.Import([]Event{e}); err != nil || res.Duplicates != 1 {
+		t.Fatalf("import older record %+v, %v", res, err)
+	}
+	got := decodeLines(t, exportLines(t, dst, Filter{}))
+	if len(got) != 1 || !got[0].CostEstimated || got[0].CostSource != "" || got[0].Price != nil {
 		t.Errorf("exported %+v", got)
 	}
 }

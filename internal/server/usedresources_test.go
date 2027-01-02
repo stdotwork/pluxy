@@ -297,7 +297,7 @@ func TestGeminiResourceWithNoAccountThatServesGemini(t *testing.T) {
 		{"/v1beta/models/m:generateContent", `{"cachedContent":"cachedContents/c1","contents":[{"role":"user","parts":[{"text":"hi"}]}]}`, "",
 			`no account that can take this request serves model \"m\": ` + only + `use cachedContents/c1`},
 		{"/v1beta/models/m:generateContent", `{"cachedContent":"cachedContents/c1","contents":[{"role":"user","parts":[{"text":"hi"}]}]}`, "o1",
-			`account \"o1\" cannot take this request: ` + only + `use cachedContents/c1`},
+			`pinned account \"` + res.state.PublicID("o1") + `\" cannot take this request: ` + only + `use cachedContents/c1`},
 		{"/v1beta/models/m:countTokens", `{"contents":[{"parts":[{"fileData":{"fileUri":"https://generativelanguage.googleapis.com/v1beta/files/f1"}}]}]}`, "",
 			`no account that can take this request serves model \"m\": ` + only + `use files/f1`},
 		{"/v1beta/interactions", `{"model":"m","input":"and then?","previous_interaction_id":"i1"}`, "",

@@ -1,9 +1,10 @@
 import { useState } from "preact/hooks";
 import type { Account, UsageGroup } from "../api";
 import { Button, Meter } from "../base";
-import { leftPercent, useNow, windowName } from "../parts";
+import { leftPercent, missedReading, useNow, windowName } from "../parts";
 import { quotaPace } from "../parts/pace";
 import { strings } from "../strings";
+import type { Loaded } from "../ui";
 import { accountsHash } from "./accounts.helpers";
 import { KindMark, type NameOf } from "./usageNames";
 
@@ -12,15 +13,20 @@ const t = strings("usage.pace", {
   less: "Show fewer",
   title: "Will it last until reset?",
   help: "Estimates based on each account’s recent pace across all tools.",
+  stale: "Couldn’t refresh accounts. These estimates use earlier readings.",
 });
 
-export function UsagePace(props: { accounts?: Account[]; groups: UsageGroup[]; nameOf: NameOf }) {
+export function UsagePace(props: {
+  accounts: Loaded<{ accounts: Account[] }>;
+  groups: UsageGroup[];
+  nameOf: NameOf;
+}) {
   const now = useNow();
   const [expanded, setExpanded] = useState(false);
   const used = new Set(props.groups.map((g) => g.name));
-  const rows = (props.accounts ?? [])
+  const rows = (props.accounts.data?.accounts ?? [])
     .flatMap((a) => {
-      if (!used.has(a.id)) return [];
+      if (!used.has(a.id) || missedReading(a)) return [];
       return (a.quota?.quota.limits ?? []).flatMap((limit) => {
         const pace = quotaPace(a, limit, now);
         return pace ? [{ a, limit, pace }] : [];
@@ -33,7 +39,7 @@ export function UsagePace(props: { accounts?: Account[]; groups: UsageGroup[]; n
     <section class="usage-card" data-part="usage-pace">
       <header>
         <h2>{t("title")}</h2>
-        <p>{t("help")}</p>
+        <p>{t(props.accounts.phase === "failed" ? "stale" : "help")}</p>
       </header>
       <ul class="usage-paid-rows usage-pace">
         {visible.map(({ a, limit, pace }) => {

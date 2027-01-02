@@ -46,6 +46,8 @@ const t = strings("activity", {
   onlyAtStep: "{account} was the only account for step {step}.",
   failedOne: "{account} failed: {word}.",
   failedEvery: "Every account pluxy tried failed.",
+  pinned:
+    "This request was pinned to {account}. To allow another account, change the pin in your tool or session.",
   noAccount: "No account could take it.",
   noAccountBack: "No account could take it. {account} is back first, {when}.",
   paused:
@@ -438,6 +440,7 @@ export function whyOf(e: UsageEvent, name: (account: string) => string, now = Da
     return story;
   }
   story.note = notes.join(", ") || undefined;
+  if (e.pinned_account) say(t("pinned", { account: name(e.pinned_account) }));
   const paused = e.error_code === "provider_paused";
   const leftOut = [...(e.left_out ?? [])].sort(leftOutOrder(now));
   if (tried.length > 0 && e.error_code !== "cancelled") story.given = e.error;
@@ -456,6 +459,8 @@ export function whyOf(e: UsageEvent, name: (account: string) => string, now = Da
     if (e.error_code !== "cancelled") story.given = e.error;
   } else if (paused) {
     say(t("paused"));
+  } else if (e.pinned_account) {
+    if (!leftOut.length) story.given = e.error;
   } else if (leftOut.length > 0) {
     const timed = leftOut.filter((l) => backAt(l, now) !== undefined);
     const until = timed[0] && backAt(timed[0], now);
@@ -482,7 +487,7 @@ export function whyOf(e: UsageEvent, name: (account: string) => string, now = Da
   const last = tried[tried.length - 1];
   const signedOut = leftOut.filter((l) => l.state === "needs_login").map((l) => l.account);
   const account = e.account || last?.account;
-  if (account && (last || e.attempts)) story.reason = reasonOf(e, name(account));
+  if (!e.pinned_account && account && (last || e.attempts)) story.reason = reasonOf(e, name(account));
   if (last) story.next = { kind: "account", account: last.account };
   else if (signedOut.length > 0) story.next = { kind: "signIn", accounts: signedOut };
   return story;
