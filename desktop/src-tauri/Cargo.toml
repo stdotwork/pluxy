@@ -40,7 +40,7 @@ path = "examples/program_fixture/main.rs"
 
 [build-dependencies]
 serde_json = "1"
-json-patch = "5"
+json-patch = "6"
 sha2 = { version = "=0.11.3", default-features = false }
 tauri-utils = { version = "=2.10.4", default-features = false }
 tauri-build = { version = "=2.7.6", features = [] }
@@ -65,7 +65,7 @@ pulldown-cmark-escape = "0.11"
 # Release archives of packages installed on this device (src/device.rs) and of the app's own
 # core (src/cores.rs): gzip-compressed tar.
 flate2 = "=1.1.11"
-tar = { version = "=0.4.46", default-features = false }
+tar = { version = "=0.4.47", default-features = false }
 # The macOS login item, a LaunchAgent property list (src/startup.rs). Already in the tree through
 # tauri-utils.
 plist = "1"
@@ -202,13 +202,13 @@ gtk = "0.18"
 webkit2gtk = "=2.0.2"
 # The Secret Service client keyring uses, to tell a closed unlock prompt from a missing keyring
 # (src/kept_key.rs). Its version is keyring's.
-dbus-secret-service = "=4.2.0"
+dbus-secret-service = "=4.2.1"
 # The tray as a StatusNotifierItem of its own, not through libappindicator, which drops the
 # tooltip. The version is the one tauri uses.
 tray-icon = { version = "=0.25.1", default-features = false, features = ["ksni"] }
 
 [dev-dependencies]
-json-patch = "5"
+json-patch = "6"
 tauri-utils = { version = "=2.10.4", default-features = false }
 
 # GTK's D-Bus layer, for the native test's probe (examples/session_probe.rs) only.
