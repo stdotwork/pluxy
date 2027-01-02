@@ -95,6 +95,17 @@ test("Side tabs stack on wide screens and stay in a row on phones", async ({ pag
     await page.setViewportSize({ width: 390, height: 844 });
     await expect(views).toHaveAttribute("aria-orientation", "horizontal");
     expect(await top(second)).toBe(await top(first));
+    await expect(second).toBeFocused();
+
+    await page.setViewportSize({ width: 1100, height: 800 });
+    await expect(views).toHaveAttribute("aria-orientation", "vertical");
+    await expect(second).toBeFocused();
+
+    const usage = nav(page).getByRole("link", { name: "Usage", exact: true });
+    await usage.focus();
+    await page.setViewportSize({ width: 1099, height: 800 });
+    await expect(views).toHaveAttribute("aria-orientation", "horizontal");
+    await expect(usage).toBeFocused();
   } finally {
     await core.mgmt("PATCH", "/appearance", { layout: { tabs: null } });
   }

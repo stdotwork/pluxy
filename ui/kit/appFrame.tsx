@@ -317,7 +317,13 @@ export function AppFrame(props: {
   const narrow = useMedia(NARROW);
   const crowded = useMedia(CROWDED);
   const side = !crowded && themes.resolved.layout.tabs === "side";
-  const tabs = props.head.tabs && <Tabs {...props.head.tabs} vertical={side} />;
+  // Moving the tabs between the header and main replaces their buttons.
+  const selectedTab = useRef<HTMLButtonElement>(null);
+  const held = selectedTab.current && selectedTab.current === document.activeElement;
+  useLayoutEffect(() => {
+    if (held && document.activeElement === document.body) selectedTab.current?.focus({ preventScroll: true });
+  }, [side]);
+  const tabs = props.head.tabs && <Tabs {...props.head.tabs} vertical={side} selectedRef={selectedTab} />;
   const shown = phone ? "phone" : narrow ? "rail" : themes.resolved.layout.nav;
   const icons = shown === "rail" || (shown === "top" && crowded);
   const resizable = shown === "sidebar";
