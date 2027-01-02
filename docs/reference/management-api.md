@@ -432,6 +432,13 @@ Served by `manageroute.go`, `managechains.go`, `manageusage.go`, `managelogs.go`
 | `GET /usage/events?before=<seq>` | Single requests, newest first, from memory and then from the day files, back to `usage.keep_days`. `before=0` starts at the newest; `next` is the `before` of the next page while `more` is true. Requests brought in by an import are counted in `/usage` and left out here. `weekday` (0 is Sunday) and `hour`, in `zone` or UTC, keep the requests of that hour of the week. `min_wait_ms` keeps the requests that waited at least that long for their first word, or for the whole reply when core does not know when that came. An attempt in `tried` has `start_ms`, how long after the request arrived it began, and `took_ms` |
 | `GET`, `DELETE /logs`; `GET /request-error-logs`, `/request-error-logs/{name}`, `/request-log-by-id/{id}` | Core's log, and the logs of requests that [failed at an account](../user/usage.md#find-a-request) |
 
+In a usage event, `chain_step` counts from 1. The optional `chain_model` names the model on
+that step when it differs from the requested name. `upstream_model` is the name selected for
+the provider and `served_model` is the name the provider reported, when available.
+
+For a successful native Chat Completions reply, `reply_note` can be `empty` or `reasoning_only`.
+An absent note makes no claim about the contents of the reply.
+
 ### Packages
 
 Served by `internal/manage/manage.go`, `updates.go`, `ui.go`, `managepieces.go`, `managethemes.go`
