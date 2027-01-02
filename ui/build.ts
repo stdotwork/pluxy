@@ -38,7 +38,7 @@ if (!built.success) failed(built.logs);
 function writeText(path: string, text: string | Buffer) {
   const bytes = Buffer.from(text);
   if (minify && shouldPack(path, bytes.length)) {
-    writeFileSync(`${path}.gz`, Bun.gzipSync(bytes, { level: 9 }));
+    writeFileSync(`${path}.gz`, Bun.gzipSync(bytes, { library: "libdeflate", level: 12 }));
   } else {
     writeFileSync(path, bytes);
   }
