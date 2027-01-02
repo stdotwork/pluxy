@@ -32,7 +32,12 @@ type ImportResult struct {
 
 type importJob struct {
 	events []Event
-	done   chan error
+	done   chan importWriteResult
+}
+
+type importWriteResult struct {
+	tooOld int
+	err    error
 }
 
 func (s *Store) Export(f Filter, w io.Writer) error {
@@ -207,16 +212,18 @@ func (s *Store) Import(events []Event) (ImportResult, error) {
 	}
 	s.mu.Unlock()
 
-	job := importJob{events: fresh, done: make(chan error, 1)}
+	job := importJob{events: fresh, done: make(chan importWriteResult, 1)}
 	select {
 	case s.importCh <- job:
 	case <-s.done:
 		return res, ErrStoreClosed
 	}
-	if err := <-job.done; err != nil {
-		return res, err
+	written := <-job.done
+	if written.err != nil {
+		return res, written.err
 	}
-	res.Imported = len(fresh)
+	res.TooOld += written.tooOld
+	res.Imported = len(fresh) - written.tooOld
 	return res, nil
 }
 
@@ -247,14 +254,25 @@ func (s *Store) writeImport(w *dayWriter, job importJob) {
 	prune := w.prune
 	w.prune = nil
 	defer func() { w.prune = prune }()
-	var first error
+	var result importWriteResult
+	var previous string
+	var tooOld bool
 	for _, e := range job.events {
+		day := e.Timestamp.UTC().Format(dayLayout)
+		if day != previous {
+			previous = day
+			tooOld = day < s.rawCutoff(s.now()) || s.onlySummary(day)
+		}
+		if tooOld {
+			result.tooOld++
+			continue
+		}
 		if err := s.writeEvent(w, e); err != nil {
 			s.countWriteError(e, err)
-			first = cmp.Or(first, err)
+			result.err = cmp.Or(result.err, err)
 		}
 	}
-	job.done <- first
+	job.done <- result
 }
 
 func recordKey(e Event) [sha256.Size]byte {
