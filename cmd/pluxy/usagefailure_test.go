@@ -92,7 +92,7 @@ func TestUsageEventsLastIsTheNewestFirstAndTakesTheFilters(t *testing.T) {
 
 func TestUsageDistinguishesComputersThatReusedAName(t *testing.T) {
 	const id1 = "aaaaaa12345678901234567890123456"
-	const id2 = "bbbbbb12345678901234567890123456"
+	const id2 = "aaaaaa22345678901234567890123456"
 	for _, tc := range []struct {
 		path string
 		args []string
@@ -102,10 +102,10 @@ func TestUsageDistinguishesComputersThatReusedAName(t *testing.T) {
 		{"/usage/events", []string{"usage", "events"}, `{"enabled":true,"events":[{"seq":1,"device":"` + id1 + `","device_name":"Lab"},{"seq":2,"device":"` + id2 + `","device_name":"Lab"},{"seq":3,"device":"cc","device_name":"Office"},{"seq":4,"device":"cc","device_name":"Office"}]}`},
 	} {
 		srv, calls := fakeConfigCore(t, map[string]string{"GET " + tc.path: tc.body, "GET /client-keys": `{"keys":[]}`})
-		for _, width := range []int{0, 120} {
+		for _, width := range []int{0, 60, 80, 120} {
 			onTerminal(t, width)
 			out, errOut, code := runLogs(srv, width > 0, tc.args...)
-			if code != 0 || !strings.Contains(out, "aaaaaa") || !strings.Contains(out, "bbbbbb") || strings.Count(out, "Lab") != 2 || strings.Contains(out, "Office (") {
+			if code != 0 || !strings.Contains(out, "aaaaaa1") || !strings.Contains(out, "aaaaaa2") || strings.Count(out, "Lab") != 2 || strings.Contains(out, "Office (") || strings.Contains(out, "cc · Office") {
 				t.Errorf("%s width=%d exit=%d, err=%s\n%s", tc.path, width, code, errOut, out)
 			}
 		}

@@ -156,7 +156,6 @@ function distinguish(shown: Map<string, string>, maskImported = false) {
   let serial = 0;
   for (const [id, name] of shown) {
     if (id === HERE || id === HOME || (counts.get(name) ?? 0) < 2) continue;
-    // Imported history may contain a name in place of a core ID.
     const suffix = maskImported && !/^[0-9a-f]{32}$/.test(id) ? ++serial : id.slice(0, 6);
     let label = `${name} · ${suffix}`;
     while (used.has(label)) label = `${name} · ${suffix} (${++serial})`;
@@ -176,8 +175,6 @@ export function activityComputerNames(
   p: Privacy,
   history?: { homeId?: string; before?: readonly UsageGroup[]; events?: readonly UsageEvent[] },
 ) {
-  // A name can be reused after unlinking. Only the current device list can
-  // identify which computer still owns it, even when history says otherwise.
   const names = new Map<string, string>();
   for (const d of devices ?? []) names.set(d.id, p.id(d.name));
   function recorded(id: string, label?: string) {

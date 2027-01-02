@@ -22,29 +22,33 @@ import (
 	"github.com/stdotwork/pluxy/management"
 )
 
-// Device names can be reused after unlinking. A usage reply identifies the
-// computers involved, but cannot tell which (if any) is still linked.
-type usageDeviceNames map[string]string
+type usageDeviceNames map[string]map[string]bool
 
 func (names usageDeviceNames) record(id, name string) {
 	if id == "" || name == "" {
 		return
 	}
-	if first, seen := names[name]; seen && first != id {
-		names[name] = ""
-	} else {
-		names[name] = id
+	if names[name] == nil {
+		names[name] = make(map[string]bool)
 	}
+	names[name][id] = true
 }
 
 func (names usageDeviceNames) label(id, name string, compact bool) string {
-	if id == "" || name == "" || names[name] == id {
+	ids := names[name]
+	if id == "" || len(ids) < 2 {
 		return name
 	}
-	if compact && len(id) == 32 {
-		id = id[:6]
+	if !compact || len(id) != 32 {
+		return accountShown(id, name)
 	}
-	return accountShown(id, name)
+	n := 6
+	for other := range ids {
+		for other != id && n < len(id) && strings.HasPrefix(other, id[:n]) {
+			n++
+		}
+	}
+	return id[:n] + " · " + name
 }
 
 func runUsage(x *invocation) error {
