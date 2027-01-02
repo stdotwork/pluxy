@@ -705,10 +705,11 @@ test("Guest access opens only that visit and Usage distinguishes guests with the
   await page.getByRole("button", { name: "Guest access" }).click();
   const dialog = page.getByRole("dialog", { name: "Guest access" });
   for (const { id, count } of visits) {
-    const link = dialog.locator(`a[href="#/usage?key=${id}"]`);
+    const link = dialog.locator(`a[href$="key=${id}"]`);
     await expect(link).toHaveAccessibleName(new RegExp(`See usage for Priya .*${id.slice(0, 6)}`));
     await link.press("Enter");
     await expect(page.locator('[data-part="usage-chip"]')).toContainText(id.slice(0, 6));
+    expect(new URL(page.url()).hash).toContain("range=30d");
     await expect(usageTotal(page)).toHaveText(String(count));
     await page.goBack();
     await expect(link).toBeFocused();

@@ -67,8 +67,9 @@ plan and may cost money. There is no spending cap. For a shorter visit, choose *
 the key, then **Yes, end access**. That stops new requests here. Running requests can finish,
 and an offline linked computer may still accept the key until it reconnects or the key expires.
 
-Choose **See usage** beside a guest to check the requests made with that key. If two visits
-have the same name, match the short ID in **Guest access** with the one in **Usage**.
+Choose **See usage** beside a guest to see the last 30 days of requests made with that key.
+This includes the first evening of a week-long visit. If two visits have the same name,
+match the short ID in **Guest access** with the one in **Usage**.
 
 The list includes temporary keys with selected accounts created in **Tools** too. Use the name
 and masked key to tell them apart. See [A key for someone else](accounts.md#a-key-for-someone-else)

@@ -237,7 +237,7 @@ export function GuestAccess(props: {
                 <span>
                   <a
                     ref={k.id === returning.current ? link : undefined}
-                    href={busy ? undefined : `#/usage?key=${encodeURIComponent(k.id)}`}
+                    href={busy ? undefined : `#/usage?range=30d&key=${encodeURIComponent(k.id)}`}
                     aria-label={t("usageFor", { name: name || p.id(k.masked) })}
                     onClick={busy ? undefined : () => props.onUsage(k.id)}
                   >
