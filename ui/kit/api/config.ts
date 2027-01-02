@@ -8,6 +8,7 @@ export interface ClientKey {
   source?: "home";
   tools?: string[];
   ends_at?: string;
+  ended_at?: string;
   ended?: boolean;
   accounts?: string[];
 }

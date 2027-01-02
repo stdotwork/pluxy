@@ -1153,6 +1153,27 @@ test("a New key can stop working in a day", async () => {
   expect(Math.abs(Date.parse(body.ends_at) - before - 86_400_000)).toBeLessThan(5_000);
 });
 
+test("a key ended without a recorded time stays ended in the list and editor", async () => {
+  const ended = { ends_at: "1970-01-01T00:00:00Z", ended: true };
+  const recorded = "2025-06-02T14:15:16Z";
+  const w = world({
+    keys: [
+      { id: "k1", masked: "sk-***11", label: "sam", ...ended },
+      { id: "k2", masked: "sk-***22", label: "lin", ...ended, ended_at: recorded },
+    ],
+  });
+  const m = await w.mount(<ToolsPage />);
+  const row = keyRows(m.root)[0] as FakeNode;
+  expect(keyRows(m.root)[1]?.textContent).toContain(`Ended ${clockText(Date.parse(recorded), Date.now())}`);
+  expect(row.textContent).toContain("Ended");
+  expect(row.textContent).not.toMatch(/1969|1970/);
+  await openKeyMenu(row);
+  await press(buttonIn(row, "Give it more time…"));
+  expect(row.textContent).not.toMatch(/1969|1970/);
+  await submit(all(row, "form")[0] as FakeNode);
+  expect(w.calls.find((c) => c.method === "PATCH")?.body).toEqual({ accounts: null });
+});
+
 test("a key past its end says so and can be given more time", async () => {
   const w = world({
     keys: [

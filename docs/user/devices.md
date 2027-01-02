@@ -64,8 +64,8 @@ go through your pluxy. There is no need to link their computer or give them a pr
 
 Anyone holding the key can use the selected accounts until it expires. Usage counts against your
 plan and may cost money. There is no spending cap. For a shorter visit, choose **End access** beside
-the key. That stops new requests here. Running requests can finish, and an offline linked computer
-may still accept the key until it reconnects or the key expires.
+the key, then **Yes, end access**. That stops new requests here. Running requests can finish,
+and an offline linked computer may still accept the key until it reconnects or the key expires.
 
 Choose **See usage** beside a guest to check the requests made with that key. If two visits
 have the same name, match the short ID in **Guest access** with the one in **Usage**.

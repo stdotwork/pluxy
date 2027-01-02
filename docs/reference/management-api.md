@@ -228,7 +228,9 @@ a key you removed, or any key ID in a config that came from another computer. Th
 `POST /client-keys` and `PATCH /client-keys/{id}` take `ends_at`, an RFC 3339 time, and `accounts`, a list
 of account IDs. `null` takes either off. A new key's end cannot be in the past; to end a key now, patch
 `ends_at` to the present time. The key stays listed with `ended: true` and can be given a new end.
-`tools` on a key names the connected tools that send it.
+**End access** sets `ends_at` to `1970-01-01T00:00:00Z` to stop the key even on a computer whose clock
+is behind. For that value, use the optional `ended_at` in the key view for display. If it is absent,
+the end time is unknown. `tools` on a key names the connected tools that send it.
 
 ### Account health
 

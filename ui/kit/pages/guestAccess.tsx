@@ -5,7 +5,7 @@ import { Button, Select } from "../base";
 import { ProviderMark, requestKeyName, useNaming, useNow } from "../parts";
 import { usePrivacy } from "../privacy";
 import { strings } from "../strings";
-import { Notice, useKit, useLoad } from "../ui";
+import { ConfirmButton, Notice, useKit, useLoad } from "../ui";
 import { ConfigDialog } from "./configDialog";
 import { linkAddress } from "./devices.helpers";
 import { keyEndText } from "./keyLimits";
@@ -31,6 +31,8 @@ const t = strings("guestAccess", {
   usageFor: "See usage for {name}",
   done: "Done",
   end: "End access",
+  confirmEnd:
+    "End access for {name}? Running requests can finish. Offline linked computers may still accept the key until they reconnect or the key expires.",
   ended:
     "Access ended here. Running requests can finish. Offline computers get the change when they reconnect.",
   checkEnd: "Could not confirm the end of access. Review the key in Tools.",
@@ -243,9 +245,13 @@ export function GuestAccess(props: {
                   </a>
                 </span>
               </div>
-              <Button disabled={busy || keys.loading} size="small" onClick={() => end(k.id)}>
+              <ConfirmButton
+                disabled={busy || keys.loading}
+                question={t("confirmEnd", { name: name || p.id(k.masked) })}
+                onConfirm={() => end(k.id)}
+              >
                 {t("end")}
-              </Button>
+              </ConfirmButton>
             </div>
           );
         })}

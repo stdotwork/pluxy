@@ -37,6 +37,12 @@ export default async function (j: Journey) {
   });
   await step("ended", async () => {
     await dialog.getByRole("button", { name: "End access" }).click();
+    await expect(dialog).toContainText("Running requests can finish");
+    await expect(dialog).toContainText("Offline linked computers");
+    await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+    expect(await request("fake-model")).toBe(200);
+    await dialog.getByRole("button", { name: "End access" }).click();
+    await dialog.getByRole("button", { name: "Yes, end access" }).click();
     await expect(dialog).toContainText("Access ended");
     expect(await request("fake-model")).toBe(401);
   });
