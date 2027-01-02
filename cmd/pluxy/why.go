@@ -21,7 +21,7 @@ import (
 
 func init() {
 	commands = append(commands, command{words: "why", args: []string{"request"}, optional: true, readOnly: true,
-		routes:  []string{"GET /usage/events", "GET /requests", "GET /accounts", "GET /models"},
+		routes:  []string{"GET /usage/events", "GET /requests", "GET /accounts", "GET /models", "GET /link"},
 		summary: "what happened to a request, why that account answered or none did, and what to do; name it by its number or trace ID, or name a model for its last request (default: the last request that failed)",
 		run:     runWhy})
 }
@@ -43,9 +43,14 @@ func runWhy(x *invocation) error {
 	var models []string
 	if local && e.ErrorCode == "not_found" && e.PinnedAccount == "" {
 		var r management.ModelsReply
-		_, _ = x.client.Call(x.ctx, http.MethodGet, "/models", nil, nil, &r)
-		for _, m := range r.Models {
-			models = append(models, m.ID)
+		if _, err := x.client.Call(x.ctx, http.MethodGet, "/models", nil, nil, &r); err == nil {
+			models = make([]string, len(r.Models))
+			for i, m := range r.Models {
+				models[i] = m.ID
+			}
+			if len(models) == 0 {
+				x.checkModelLink(o)
+			}
 		}
 	}
 	s := x.screen()
@@ -315,7 +320,7 @@ func notTriedWords(e usage.Event, models []string) string {
 		return "No account on the linked computer served " + e.Model + "."
 	case e.Attempts > 0:
 		return "pluxy recorded " + plural(int64(e.Attempts), "attempt") + "."
-	case e.ErrorCode == "not_found" && slices.Contains(models, e.Model):
+	case e.ErrorCode == "not_found" && (models == nil || slices.Contains(models, e.Model)):
 		return "No account here served " + e.Model + " then."
 	case e.ErrorCode == "not_found":
 		return "No account here serves " + e.Model + "."
@@ -398,16 +403,19 @@ func sizeAdvice(e usage.Event) problem {
 	return problem{title: reason + " Start a new chat or send fewer attachments."}
 }
 
+func deviceAccessCommand(id string) []string {
+	if link.ValidCoreID(id) {
+		return []string{"device", "show", id}
+	}
+	return []string{"device", "list"}
+}
+
 func deviceNext(e usage.Event) []problem {
 	if e.Status == http.StatusRequestEntityTooLarge {
 		return []problem{sizeAdvice(e)}
 	}
-	home := []string{"device", "list"}
-	if link.ValidCoreID(e.Device) {
-		home = []string{"device", "show", e.Device}
-	}
 	out := []problem{
-		{title: "On your home, check what you share with that computer:", fix: home},
+		{title: "On your home, check what you share with that computer:", fix: deviceAccessCommand(e.Device)},
 		{title: "On the linked computer, check what it can use:", fix: []string{"link", "status"}},
 	}
 	if e.PinnedAccount != "" && e.Model != "" {
@@ -441,6 +449,14 @@ func (o *overview) whyNext(e usage.Event, models []string) []problem {
 	}
 	switch {
 	case e.ErrorCode == "not_found" && e.PinnedAccount == "":
+		if models == nil {
+			out = append(out, problem{title: "Could not check which models are available now. Try again.", fix: []string{"models"}})
+			break
+		}
+		if len(models) == 0 {
+			out = append(out, o.noModels())
+			break
+		}
 		var all []named
 		for _, m := range models {
 			all = append(all, named{id: m})

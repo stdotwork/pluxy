@@ -223,9 +223,6 @@ func money2(v float64) line {
 }
 
 func (o *overview) modelLines(r management.ModelsReply, width int) []line {
-	if len(r.Models) == 0 {
-		return []line{hint("No account serves a model yet. Add one: ", "pluxy setup")}
-	}
 	models := slices.Clone(r.Models)
 	slices.SortStableFunc(models, func(a, b route.ServedModel) int {
 		return cmp.Or(cmp.Compare(providerTitle(a.Extension), providerTitle(b.Extension)), cmp.Compare(a.ID, b.ID))
