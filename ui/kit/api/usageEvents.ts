@@ -27,6 +27,7 @@ export interface UsageEvent {
   device?: string;
   device_name?: string;
   failed: boolean;
+  reply_note?: "empty" | "reasoning_only";
   status?: number;
   error_code?: string;
   error?: string;

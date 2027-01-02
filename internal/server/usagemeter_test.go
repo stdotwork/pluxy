@@ -422,3 +422,43 @@ func TestMeterRecordsAPausedProviderAsItsOwnCode(t *testing.T) {
 		}
 	}
 }
+
+func TestChatReplyNotes(t *testing.T) {
+	start := llm.Event{Type: llm.EventResponseStart, Response: &llm.ResponseInfo{Model: "m1", Format: llm.FormatOpenAIChat}}
+	stop := llm.Event{Type: llm.EventFinish, Finish: &llm.Finish{Reason: llm.FinishStop, RawReason: "stop"}}
+	thinking := []llm.Event{
+		{Type: llm.EventItemStart, Item: &llm.ItemStart{Kind: llm.ItemReasoning}},
+		{Type: llm.EventReasoningDelta, Delta: "private thoughts"},
+		{Type: llm.EventItemEnd},
+	}
+	for _, tc := range []struct {
+		name  string
+		reply []llm.Event
+		want  string
+	}{
+		{"empty", []llm.Event{stop}, "empty"},
+		{"reasoning", append(thinking, stop), "reasoning_only"},
+		{"message", append(thinking,
+			llm.Event{Type: llm.EventItemStart, Index: 1, Item: &llm.ItemStart{Kind: llm.ItemMessage}},
+			llm.Event{Type: llm.EventTextDelta, Index: 1, Delta: "hi"},
+			llm.Event{Type: llm.EventItemEnd, Index: 1}, stop), ""},
+		{"tool", []llm.Event{{Type: llm.EventItemStart, Item: &llm.ItemStart{Kind: llm.ItemToolCall, CallID: "call", Name: "fn"}}, {Type: llm.EventItemEnd}, stop}, ""},
+		{"opaque", []llm.Event{thinking[0], thinking[1], {Type: llm.EventItemEnd, Opaque: &llm.Opaque{Format: "signature", Data: "private"}}, stop}, ""},
+		{"native", []llm.Event{{Type: llm.EventNative, Raw: json.RawMessage(`{"choices":[]}`)}, stop}, ""},
+		{"other finish", []llm.Event{{Type: llm.EventFinish, Finish: &llm.Finish{Reason: llm.FinishStop, RawReason: "tool_calls"}}}, ""},
+		{"candidate", []llm.Event{{Type: llm.EventCandidate, Candidate: &llm.CandidateEvent{Index: 1, Kind: llm.CandidateTextDelta, Delta: "second"}}, stop}, ""},
+		{"metadata", []llm.Event{{Type: llm.EventFinish, Finish: stop.Finish, Raw: json.RawMessage(`{"audio":{"id":"audio"}}`)}}, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := newKeepOpenCore(t, 0)
+			for _, body := range []string{heldChatBody, heldChatStreamBody} {
+				resp, _ := c.reply(t, "/v1/chat/completions", body, []llm.Event{start}, tc.reply)
+				ev := c.lastEvent(t)
+				b, _ := json.Marshal(ev)
+				if resp.StatusCode != 200 || ev.Failed || ev.Attempts != 1 || ev.ReplyNote != tc.want || strings.Contains(string(b), "private") {
+					t.Errorf("response %d, event %s, want success with note %q", resp.StatusCode, b, tc.want)
+				}
+			}
+		})
+	}
+}

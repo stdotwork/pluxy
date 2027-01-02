@@ -27,6 +27,7 @@ var errUsageNotSaved = errors.New("this home cannot save usage records now")
 var errLenderNotReady = errors.New("this home is still working out which accounts it lends")
 
 type sharedUsage struct {
+	ReplyNote     string       `json:"reply_note,omitempty"`
 	SpendID       string       `json:"spend_id,omitempty"`
 	PaidExtra     bool         `json:"paid_extra,omitempty"`
 	ServiceTier   string       `json:"service_tier,omitempty"`
@@ -81,7 +82,7 @@ func (c *Core) shareUsage(e usage.Event) {
 			ServedModel: e.ServedModel, Provider: e.Provider, Account: e.PublicID, AccountName: e.AccountName, AccountKind: e.AccountKind, ChainStep: e.ChainStep, ChainModel: e.ChainModel,
 			Why: e.Why, Attempts: e.Attempts, KeyID: e.KeyID, Label: e.Label, Package: e.Package, Failed: e.Failed, Status: e.Status,
 			ErrorCode: e.ErrorCode, Error: e.Error, RetryAt: e.RetryAt, LatencyMS: e.LatencyMS, TTFTMS: e.TTFTMS, Tokens: e.Tokens, CostUSD: e.CostUSD, CostMissing: e.CostMissing,
-			CostSource: e.CostSource}
+			CostSource: e.CostSource, ReplyNote: e.ReplyNote}
 		raw, err := json.Marshal(s)
 		if err != nil {
 			log.Printf("error: link: a usage record for your home: %v", err)
@@ -165,7 +166,7 @@ func (s sharedUsage) event(now time.Time) (usage.Event, error) {
 		AccountName: sharedText(s.AccountName), AccountKind: sharedText(s.AccountKind), ChainStep: s.ChainStep, ChainModel: sharedText(s.ChainModel), Why: sharedText(s.Why),
 		Attempts: s.Attempts, KeyID: sharedText(s.KeyID), Label: sharedText(s.Label), Package: sharedText(s.Package), Failed: s.Failed,
 		Status: s.Status, ErrorCode: sharedText(s.ErrorCode), Error: usage.ErrorText(s.Error), RetryAt: s.RetryAt, LatencyMS: s.LatencyMS, TTFTMS: s.TTFTMS, Tokens: s.Tokens, CostUSD: s.CostUSD,
-		CostMissing: sharedText(s.CostMissing), CostSource: sharedText(s.CostSource)}, nil
+		CostMissing: sharedText(s.CostMissing), CostSource: sharedText(s.CostSource), ReplyNote: sharedText(s.ReplyNote)}, nil
 }
 
 func impossibleTokens(t usage.Tokens) bool {
