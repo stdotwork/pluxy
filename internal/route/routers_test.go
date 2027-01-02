@@ -326,6 +326,35 @@ func TestVirtualModelFailureNamesThePackage(t *testing.T) {
 	}
 }
 
+func TestVirtualModelCannotUseAPinnedAccount(t *testing.T) {
+	h := newHarness(t, Config{}, modelAccounts()...)
+	v := &fakeVirtual{answer: func(protocol.RouteModelRequest) ([]string, json.RawMessage, error) {
+		return []string{"big"}, nil, nil
+	}}
+	h.r.UseRouters(&Routers{Models: map[string]VirtualModel{"auto": v}})
+	h.r.UseWaiting(waitingFor(WaitingAccount{ID: "waiting"}))
+	for _, tc := range []struct {
+		pin    string
+		caller Caller
+		want   string
+	}{
+		{"small-1", Caller{}, h.public("small-1")},
+		{h.public("small-1"), Caller{}, h.public("small-1")},
+		{"waiting", Caller{}, h.public("waiting")},
+		{"small-1", friendKey("big-1"), ""},
+		{"waiting", friendKey("big-1"), ""},
+		{"acc_1234abcd", Caller{}, ""},
+	} {
+		req := h.req("auto")
+		req.Pin, req.Caller = tc.pin, tc.caller
+		e := lastError(t, h.run(req))
+		if e.ProviderCode != routerFailed || e.PinnedAccount != tc.want || !strings.Contains(e.Message, `it named "big", which the pinned account cannot serve`) || strings.Contains(e.Message, tc.pin) {
+			t.Errorf("pin %q: error %q, pin %q, want %q", tc.pin, e.Message, e.PinnedAccount, tc.want)
+		}
+	}
+	h.wantAttempts()
+}
+
 func TestVirtualModelFallbackModel(t *testing.T) {
 	h := newHarness(t, Config{}, modelAccounts()...)
 	v := &fakeVirtual{fallback: "big", answer: func(protocol.RouteModelRequest) ([]string, json.RawMessage, error) {

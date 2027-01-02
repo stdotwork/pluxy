@@ -29,7 +29,13 @@ func (s *search) start() llm.Event {
 }
 
 func (c *call) findTargets(accounts []*Account) *llm.Event {
-	failed := func(e *llm.Error) *llm.Event { ev := errorEvent(e); return &ev }
+	failed := func(e *llm.Error) *llm.Event {
+		if c.pinAcct == nil {
+			e.PinnedAccount, _, _ = c.pinForError(accounts)
+		}
+		ev := errorEvent(e)
+		return &ev
+	}
 	missed := func() *llm.Event { ev := c.missPin(); return &ev }
 	r, model := c.r, c.req.LLM.Model
 	if c.pinnedTo != "" {
@@ -108,17 +114,24 @@ func (c *call) findTargets(accounts []*Account) *llm.Event {
 	return nil
 }
 
-func (c *call) noTarget(accounts []*Account) *llm.Error {
-	r, model := c.r, c.req.LLM.Model
-	var msg, pin string
-	var pinned *Account
+func (c *call) pinForError(accounts []*Account) (string, *Account, *WaitingAccount) {
 	if c.req.Pin != "" {
 		if i := slices.IndexFunc(accounts, c.pinned); i >= 0 {
-			pinned = accounts[i]
-			pin = r.state.PublicID(pinned.ID)
+			return c.r.state.PublicID(accounts[i].ID), accounts[i], nil
+		}
+		for _, w := range c.r.waitingFor(c.req.Caller) {
+			if w.ID == c.req.Pin || c.r.state.PublicID(w.ID) == c.req.Pin {
+				return c.r.state.PublicID(w.ID), nil, &w
+			}
 		}
 	}
-	waiting := r.waitingFor(c.req.Caller)
+	return "", nil, nil
+}
+
+func (c *call) noTarget(accounts []*Account) *llm.Error {
+	r, model := c.r, c.req.LLM.Model
+	var msg string
+	pin, pinned, waiting := c.pinForError(accounts)
 	switch {
 	case len(c.held) != 0:
 		msg = heldMessage(c.held, model, pin)
@@ -137,12 +150,10 @@ func (c *call) noTarget(accounts []*Account) *llm.Error {
 			msg = fmt.Sprintf("pinned account %q cannot take this request: %s", pin, c.req.Only)
 		}
 		return &llm.Error{Code: llm.CodeNotFound, ProviderCode: "model_not_found", Message: msg, PinnedAccount: pin}
+	case waiting != nil:
+		return &llm.Error{Code: llm.CodeNotFound, ProviderCode: "model_not_found", PinnedAccount: pin,
+			Message: fmt.Sprintf("account %q cannot serve model %q: %s", pin, model, waitingWhy(*waiting))}
 	case c.req.Pin != "":
-		if w, ok := pinnedWaiting(waiting, c.req.Pin, r.state); ok {
-			pin = r.state.PublicID(w.ID)
-			return &llm.Error{Code: llm.CodeNotFound, ProviderCode: "model_not_found", PinnedAccount: pin,
-				Message: fmt.Sprintf("account %q cannot serve model %q: %s", pin, model, waitingWhy(w))}
-		}
 		return &llm.Error{Code: llm.CodeNotFound, ProviderCode: ProviderAccountNotFound,
 			Message: fmt.Sprintf("the requested account does not exist or does not serve model %q", model)}
 	case c.req.Only != "" && model != "":
@@ -150,7 +161,7 @@ func (c *call) noTarget(accounts []*Account) *llm.Error {
 	case c.req.Only != "":
 		msg = "no account can take this request: " + c.req.Only
 	default:
-		msg = r.notServed(c.ctx, c.req.Caller, model, c.leftOut, waiting)
+		msg = r.notServed(c.ctx, c.req.Caller, model, c.leftOut, r.waitingFor(c.req.Caller))
 	}
 	return &llm.Error{Code: llm.CodeNotFound, Message: msg, ProviderCode: "model_not_found"}
 }

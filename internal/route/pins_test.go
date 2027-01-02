@@ -344,6 +344,20 @@ func TestSessionPinCheckEndsACancelledRequest(t *testing.T) {
 	}
 }
 
+func TestExplicitPinOnCancelledModelLookup(t *testing.T) {
+	h := newHarness(t, Config{}, modelAccounts()...)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	req := h.req("big")
+	req.Pin = "small-1"
+	s := h.r.Generate(ctx, req)
+	defer s.Close()
+	if e := s.Next().Error; e == nil || e.Code != llm.CodeCancelled || e.PinnedAccount != h.public("small-1") {
+		t.Errorf("cancelled request: %+v", e)
+	}
+	h.wantAttempts()
+}
+
 func TestPinnedCooldownScope(t *testing.T) {
 	for _, mode := range []string{QuotaUsageLimit, QuotaRetryable} {
 		h := newHarness(t, Config{QuotaResponseMode: mode},
