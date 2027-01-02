@@ -742,7 +742,7 @@ func (s *Store) summarize(f Filter, bucket time.Duration, buckets int, detail De
 	var daySummaries []*daySummaryFile
 	var today todayView
 	if dir != "" {
-		daySummaries = s.summaryDaysWithBoundaries(f, todayDay, readsToday && incompleteToday, boundaries)
+		daySummaries = s.summaryDaysWithBoundaries(f, todayDay, incompleteToday, boundaries)
 	}
 	if byHour {
 		if b := boundaries[todayDay]; b != nil {

@@ -154,12 +154,8 @@ func (s *Store) Import(events []Event) (ImportResult, error) {
 			return res, fmt.Errorf("%w: record %d %s", ErrInvalidRecord, i+1, err)
 		}
 	}
-	nowUTC := now.UTC()
-	today := nowUTC.Format(dayLayout)
-	cutoff := ""
-	if keep := int(s.keepDays.Load()); keep > 0 {
-		cutoff = time.Date(nowUTC.Year(), nowUTC.Month(), nowUTC.Day(), 0, 0, 0, 0, time.UTC).AddDate(0, 0, -(keep - 1)).Format(dayLayout)
-	}
+	today := now.UTC().Format(dayLayout)
+	cutoff := s.rawCutoff(now)
 	byDay := map[string][]Event{}
 	for _, e := range events {
 		day := e.Timestamp.UTC().Format(dayLayout)
