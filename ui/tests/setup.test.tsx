@@ -954,6 +954,70 @@ test("Tools lists only the installed tools and Connect asks core to connect one"
   expect(footLabels(m.root)).toEqual(["Back", "Check connection"]);
 });
 
+for (const outcome of ["connected", "refused", "partial"]) {
+  test(`Setup waits for Connect before offering recovery controls (${outcome})`, async () => {
+    const pending = Promise.withResolvers<{
+      status: number;
+      body?: object;
+      error?: { code: string; message: string };
+    }>();
+    const fresh = Promise.withResolvers<{ status: number; body: object }>();
+    let waiting = false;
+    const claude = client("claude-code", "Claude Code", { can_connect: true });
+    const codex = client("codex", "Codex", { can_connect: true });
+    const { w, m } = await mount({
+      ...READY,
+      clients: [claude, codex],
+      reply: ({ path }) => {
+        if (path.endsWith("/connect")) return pending.promise;
+        if (waiting && path === "/setup") return fresh.promise;
+      },
+    });
+    await goRail(m.root, "tools");
+    const row = () => must(rows(m.root, "tool-row")[0]);
+    await press(buttonIn(row(), "Connect"));
+    // Making the tool key changes config before the add-on writes the tool's settings.
+    w.state.setup.found.clients = [{ ...claude, connected_by_pluxy: true }, codex];
+    await w.emit("config.changed");
+    expect(row().textContent).not.toContain("Connect again");
+    expect(row().textContent).not.toContain("Disconnect");
+    expect(row().textContent).toContain("Connecting");
+    expect(row().textContent).not.toContain("Not connected");
+    expect(buttonIn(screen(m.root), "Connect all 2").disabled).toBe(true);
+    const success = outcome === "connected";
+    const now = success
+      ? { ...claude, state: CONNECTED.state, connected_by_pluxy: true }
+      : outcome === "partial"
+        ? { ...claude, connected_by_pluxy: true, settings_left: true }
+        : claude;
+    w.state.setup.found.clients = [now, codex];
+    waiting = true;
+    await act(async () =>
+      pending.resolve(
+        success
+          ? { status: 200, body: { client: now, files: [] } }
+          : { status: 422, error: { code: "refused", message: "Could not write settings." } },
+      ),
+    );
+    await flush();
+    expect(row().textContent).toContain("Connecting");
+    expect(row().textContent).not.toContain("Could not write settings.");
+    expect(hasButton(row(), "Connect again")).toBe(false);
+    expect(hasButton(row(), "Disconnect")).toBe(false);
+    await act(async () => fresh.resolve({ status: 200, body: w.state.setup }));
+    await flush();
+    if (success) {
+      expect(row().textContent).toContain("Connected");
+      expect(hasButton(row(), "Disconnect")).toBe(true);
+      expect(hasButton(row(), "Connect again")).toBe(false);
+    } else {
+      expect(row().textContent).toContain("Could not write settings.");
+      expect(hasButton(row(), outcome === "partial" ? "Connect again" : "Connect")).toBe(true);
+      expect(hasButton(row(), "Remove pluxy's settings")).toBe(outcome === "partial");
+    }
+  });
+}
+
 test("Tools says what connecting changes and that Disconnect puts it back, only where pluxy can connect a tool", async () => {
   const says = "Disconnect restores its previous settings.";
   const init = { accounts: [WORK], picks: [CLAUDE_RUNS], skipped: ["tools"] };
