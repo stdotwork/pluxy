@@ -9,9 +9,9 @@ import { Kept } from "../kept";
 import { TRACE_LOG_ADDRESS } from "../nav";
 import {
   accountStatus,
-  keyName,
   ProviderMark,
   providerName,
+  requestKeyName,
   requestSource,
   StaleNotice,
   StatePane,
@@ -86,7 +86,7 @@ import {
 } from "./requestsVisit";
 import { pageTitle } from "./titles";
 import { ToolMark } from "./toolMark";
-import { offlineBefore, useLocalComputer } from "./usageComputerData";
+import { offlineBefore, useLocalLink } from "./usageComputerData";
 import { UsageDelay } from "./usageComputers";
 import { restName } from "./usageLabels";
 import { DEVICE_USAGE_MS } from "./usageRead";
@@ -333,7 +333,8 @@ function RequestHistory() {
     filters.until ? Date.parse(filters.until) : undefined,
   ).filter((d) => !otherFilters || shown?.rows.some((e) => e.device === d.id));
   const deviceNames = activityComputerNames(currentDevices, summary.data?.devices, p);
-  const here = useLocalComputer(deviceNames.size > 0 || !!filters.device || (!!local && !nearby));
+  const link = useLocalLink(deviceNames.size > 0 || !!filters.device || !!local);
+  const here = link?.core_id;
   const computer = local ? here : opened?.device;
   const gone = answer !== undefined && answer.seq === undefined;
   const seek = opened || gone ? "" : want;
@@ -916,11 +917,11 @@ function RequestHistory() {
     .map((value) => ({ value, label: value }));
   const keyOptions = (keys.data?.keys ?? [])
     .map((k) => {
-      const label = keyName(k.id, keys.data?.keys, undefined, p.id) ?? k.id;
+      const label = requestKeyName(k.id, keys.data?.keys, undefined, p.id) ?? k.id;
       return {
         value: k.id,
         label,
-        mark: k.label?.trim() && !p.on ? <ToolMark id={slug(label)} name={label} /> : undefined,
+        mark: k.label?.trim() && !p.on ? <ToolMark id={slug(k.label)} name={k.label} /> : undefined,
       };
     })
     .sort((a, b) => a.label.localeCompare(b.label));
@@ -1259,6 +1260,7 @@ function RequestHistory() {
                 key={opened.seq}
                 event={opened}
                 linked={linked}
+                localName={link?.name}
                 name={naming.byId}
                 choiceName={choiceName}
                 idOf={idOf}

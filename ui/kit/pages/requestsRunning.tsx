@@ -32,8 +32,8 @@ export function SourceMark(props: {
       </span>
     );
   }
-  const labelled = !!(e.label?.trim() || props.keys?.find((k) => k.id === e.key_id)?.label?.trim());
-  if (!labelled || p.on) {
+  const label = e.label?.trim() || props.keys?.find((k) => k.id === e.key_id)?.label?.trim();
+  if (!label || p.on) {
     return (
       <span class="req-mark" data-mark="key" aria-hidden="true">
         <Icon name="key" size={12} />
@@ -42,7 +42,7 @@ export function SourceMark(props: {
   }
   return (
     <span class="req-mark" data-mark="tool">
-      <ToolMark id={slug(props.name)} name={props.name} />
+      <ToolMark id={slug(label)} name={props.name} />
     </span>
   );
 }

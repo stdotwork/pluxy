@@ -1288,6 +1288,7 @@
 
   .request-chips {
     display: flex;
+    overflow-wrap: anywhere;
     flex-wrap: wrap;
     align-items: center;
     gap: calc(var(--s) * 1.5) calc(var(--s) * 3);
@@ -1297,13 +1298,8 @@
   }
 
   .request-account-name {
-    min-width: 0;
-    max-width: 100%;
-    overflow: hidden;
     color: var(--px-color-text);
     font-weight: var(--px-font-weight-medium);
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
 
   .request-provider {

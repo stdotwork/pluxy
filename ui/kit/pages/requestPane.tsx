@@ -51,10 +51,10 @@ const t = strings("requests.pane", {
   notRecordedShort: "not recorded",
   back: "Back to the list",
   when: "Time",
-  from: "From",
-  fromPackage: "{name}, an extension",
-  account: "Account",
-  provider: "Provider",
+  from: "From {name}",
+  fromKey: "From key {id}",
+  local: "Ran on this pluxy server",
+  fromPackage: "From {name}, an extension",
   modelUsed: "Model used",
   path: "API route",
   tokenDetail: "Tokens",
@@ -145,6 +145,7 @@ export interface SignIn {
 export function RequestPane(props: {
   event: UsageEvent;
   linked?: ReadonlyMap<string, string>;
+  localName?: string;
   name: (account: string, stored?: string) => string;
   choiceName: (account: string) => string;
   idOf: (account: string) => string;
@@ -165,6 +166,7 @@ export function RequestPane(props: {
   const ref = useRef<HTMLElement>(null);
   const e = props.event;
   const computer = e.device && props.linked?.get(e.device);
+  const ranOn = props.trace === "remote" ? p.id(e.device_name) || computer : p.id(props.localName);
   const { host } = useKit();
   const localTrace = props.trace !== "remote" && e.id;
   const logMissing = localTrace && lastMissingLog.get(host) === localTrace;
@@ -245,6 +247,19 @@ export function RequestPane(props: {
         {model}
       </h2>
       <div class="request-chips">
+        {source?.kind === "package" ? (
+          <a href={extensionHref(source.id)}>{t("fromPackage", { name: source.name })}</a>
+        ) : source ? (
+          <span>{t("from", { name: source.name })}</span>
+        ) : e.key_id ? (
+          <span>{t("fromKey", { id: e.key_id.slice(0, 6) })}</span>
+        ) : null}
+        <span class="request-provider">
+          <Icon name="computer" size={14} />
+          {ranOn ? t("handled", { computer: ranOn }) : t(props.trace === "remote" ? "elsewhere" : "local")}
+        </span>
+      </div>
+      <div class="request-chips">
         {e.provider && (
           <span class="request-provider">
             <ProviderMark extension={e.provider} size="small" />
@@ -257,19 +272,11 @@ export function RequestPane(props: {
           </a>
         )}
       </div>
-      {props.trace === "remote" && (
+      {props.trace === "remote" && e.id && (
         <div class="request-remote">
-          <strong class="request-provider">
-            <Icon name="computer" size={16} />
-            {e.device_name ? t("handled", { computer: p.id(e.device_name) }) : t("elsewhere")}
-          </strong>
-          {e.id && (
-            <>
-              <span>{t("checkThere")}</span>
-              <TraceId id={e.id} />
-              <span>{t(logHint)}</span>
-            </>
-          )}
+          <span>{t("checkThere")}</span>
+          <TraceId id={e.id} />
+          <span>{t(logHint)}</span>
         </div>
       )}
       <div class="request-story" data-part="request-story">
@@ -393,16 +400,6 @@ export function RequestPane(props: {
       <Facts
         rows={[
           [t("when"), full],
-          [
-            t("from"),
-            source?.kind === "package" ? (
-              <a href={extensionHref(source.id)}>{t("fromPackage", { name: source.name })}</a>
-            ) : (
-              source?.name
-            ),
-          ],
-          [t("account"), e.account && <a href={accountHref(props.idOf(e.account))}>{account}</a>],
-          [t("provider"), e.provider && providerName(e.provider)],
           [
             t("modelUsed"),
             e.served_model && e.served_model !== e.model ? (
