@@ -1,5 +1,6 @@
 use crate::alerts::Alert;
 use crate::{open_window_at, WINDOW};
+use crate::{tray::Source, Destination};
 use gtk::gio::{self, DBusCallFlags, DBusConnection, DBusSignalFlags};
 use gtk::glib::{self, ToVariant, Variant};
 use gtk::prelude::GtkWindowExt;
@@ -14,7 +15,7 @@ const DAY: i64 = 24 * 60 * 60;
 #[derive(Default)]
 struct Shown {
     listening: bool,
-    by_kind: HashMap<&'static str, (u32, &'static str)>,
+    by_id: HashMap<u32, (&'static str, Destination)>,
     token: Option<(u32, String)>,
 }
 
@@ -30,27 +31,34 @@ pub(crate) fn clock(at: i64) -> String {
         .unwrap_or_default()
 }
 
-pub(crate) fn tell(app: &AppHandle, alerts: Vec<Alert>) {
-    let handle = app.clone();
-    let _ = app.run_on_main_thread(move || {
-        let seen = handle
-            .get_window(WINDOW)
-            .is_some_and(|w| w.is_focused().unwrap_or(false));
-        if seen {
-            return;
-        }
-        let Ok(bus) = gio::bus_get_sync(gio::BusType::Session, gio::Cancellable::NONE) else {
-            return;
-        };
-        listen(&handle, &bus);
-        for alert in alerts {
-            send(&bus, alert);
-        }
-    });
+// Called on the main thread after the tray has checked the poll's source.
+pub(crate) fn tell(handle: &AppHandle, source: &Source, alerts: Vec<Alert>) {
+    let seen = handle
+        .get_window(WINDOW)
+        .is_some_and(|w| w.is_focused().unwrap_or(false));
+    if seen {
+        return;
+    }
+    let Ok(bus) = gio::bus_get_sync(gio::BusType::Session, gio::Cancellable::NONE) else {
+        return;
+    };
+    listen(handle, &bus);
+    for alert in alerts {
+        let destination = source.destination(alert.page);
+        send(&bus, alert, destination);
+    }
 }
 
-fn send(bus: &DBusConnection, alert: Alert) {
-    let replaces = SHOWN.with_borrow(|s| s.by_kind.get(alert.kind).map_or(0, |(id, _)| *id));
+fn send(bus: &DBusConnection, alert: Alert, destination: Destination) {
+    // Reusing an ID from another connection could redirect an already queued click.
+    let replaces = SHOWN.with_borrow(|s| {
+        s.by_id
+            .iter()
+            .find(|(_, (kind, old))| {
+                *kind == alert.kind && old.connection == destination.connection
+            })
+            .map_or(0, |(id, _)| *id)
+    });
     let hints: HashMap<&str, Variant> = HashMap::from([("desktop-entry", "pluxy".to_variant())]);
     let call = (
         "pluxy",
@@ -75,7 +83,7 @@ fn send(bus: &DBusConnection, alert: Alert) {
         gio::Cancellable::NONE,
         move |reply| match reply.map(|r| r.get::<(u32,)>()) {
             Ok(Some((id,))) => SHOWN.with_borrow_mut(|s| {
-                s.by_kind.insert(alert.kind, (id, alert.page));
+                s.by_id.insert(id, (alert.kind, destination));
             }),
             Ok(None) => {}
             Err(e) => eprintln!("pluxy-app: a notification was not shown: {e}"),
@@ -102,6 +110,14 @@ fn listen(app: &AppHandle, bus: &DBusConnection) {
         "ActivationToken",
         Box::new(|args| SHOWN.with_borrow_mut(|s| s.token = args.get::<(u32, String)>())),
     );
+    on(
+        "NotificationClosed",
+        Box::new(|args| {
+            if let Some((id, _)) = args.get::<(u32, u32)>() {
+                SHOWN.with_borrow_mut(|s| s.by_id.remove(&id));
+            }
+        }),
+    );
     let app = app.clone();
     on(
         "ActionInvoked",
@@ -110,7 +126,7 @@ fn listen(app: &AppHandle, bus: &DBusConnection) {
                 return;
             };
             let (page, token) = SHOWN.with_borrow_mut(|s| {
-                let page = s.by_kind.values().find(|(i, _)| *i == id).map(|(_, p)| *p);
+                let page = s.by_id.get(&id).map(|(_, p)| p.clone());
                 (page, s.token.take().filter(|(i, _)| *i == id))
             });
             let Some(page) = page else {

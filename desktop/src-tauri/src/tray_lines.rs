@@ -14,12 +14,12 @@ pub(crate) struct Live {
 }
 
 impl Live {
-    pub(crate) fn read(glance: Option<&Value>, pieces: Option<&Value>) -> Live {
+    pub(crate) fn read(glance: Option<&Value>, pieces: Option<&Value>, hidden: bool) -> Live {
         Live {
             needs_you: glance.and_then(|g| g.get("needs_you")?.as_u64()),
             asking: glance
                 .and_then(|g| g.get("link_requests")?.as_array())
-                .and_then(|a| asking_line(a)),
+                .and_then(|a| asking_line(a, hidden)),
             pools: glance
                 .and_then(|g| g.get("pools")?.as_array())
                 .into_iter()
@@ -70,11 +70,15 @@ fn one_line(s: &str) -> String {
     cut
 }
 
-fn asking_line(requests: &[Value]) -> Option<String> {
+fn asking_line(requests: &[Value], hidden: bool) -> Option<String> {
     match requests {
         [] => None,
         [one] => {
-            let name = one.get("name").and_then(Value::as_str).map(str::trim);
+            let name = one
+                .get("name")
+                .and_then(Value::as_str)
+                .filter(|_| !hidden)
+                .map(str::trim);
             let name = name.filter(|n| !n.is_empty()).unwrap_or("A computer");
             Some(one_line(&format!("{name} wants to link")))
         }
@@ -165,7 +169,7 @@ mod tests {
 
     #[test]
     fn the_glance_becomes_a_needs_line_and_the_tightest_limit_of_each_pool() {
-        let live = Live::read(Some(&glance()), None);
+        let live = Live::read(Some(&glance()), None, false);
         assert_eq!(
             live.lines(),
             [
@@ -198,7 +202,7 @@ mod tests {
             {"title": "Chart", "shape": "chart", "data": {"value": 1}}
         ]});
         assert_eq!(
-            Live::read(None, Some(&pieces)).pieces,
+            Live::read(None, Some(&pieces), false).pieces,
             ["Removed today: 12", "Spend: 3.2 usd", "Cache: 97%"]
         );
     }
@@ -208,7 +212,7 @@ mod tests {
         let pieces = json!({"pieces": [
             {"title": format!("a\nb{}", "x".repeat(100)), "shape": "stat", "data": {"value": 1}}
         ]});
-        let line = &Live::read(None, Some(&pieces)).pieces[0];
+        let line = &Live::read(None, Some(&pieces), false).pieces[0];
         assert!(!line.contains('\n'));
         assert_eq!(line.chars().count(), MAX_LINE);
         assert!(line.ends_with('…'));
@@ -216,7 +220,7 @@ mod tests {
 
     #[test]
     fn the_tooltip_carries_the_state_needs_and_pools_within_the_windows_limit() {
-        let live = Live::read(Some(&glance()), None);
+        let live = Live::read(Some(&glance()), None, false);
         assert_eq!(
             tooltip("pluxy: Running", &live),
             "pluxy: Running\n2 accounts need you\nClaude: 41% left (Weekly)\nCodex: 100% left (five_hour)"
