@@ -726,7 +726,6 @@ func (c *Core) prepare(rev uint64, hash string, b []byte, prev *snapshot, pkgs p
 	}
 	cfg.UseSharedKeys(c.shared)
 	cfg.UseKeyFacts(server.KeyFacts{ID: c.keyID, Tools: c.toolsOfKey})
-	routingRevision := c.overlayHome(cfg)
 	if prev != nil {
 		cfg.NoteClientKeysMatchingHashedManagementKey()
 	}
@@ -738,8 +737,6 @@ func (c *Core) prepare(rev uint64, hash string, b []byte, prev *snapshot, pkgs p
 	}
 	c.keepTLS(cfg, prev)
 
-	next := &snapshot{revision: rev, hash: hash, routingRevision: routingRevision, fileTLS: fileTLS, fileListen: fileListen, pagesFollowListen: pagesFollow, exts: map[string]*host.Managed{}, loaded: map[string]string{}, pkgs: pkgs, failed: map[string]string{}}
-	want := map[string]extensionSpec{}
 	if cfg.Extension.Manifest != "" {
 		m, err := host.LoadManifest(cfg.Extension.Manifest)
 		if err != nil && !c.opts.SafeMode {
@@ -747,8 +744,13 @@ func (c *Core) prepare(rev uint64, hash string, b []byte, prev *snapshot, pkgs p
 		}
 		if err == nil {
 			cfg.Extension.ID = m.ID
-			want[m.ID] = extensionSpec{manifest: cfg.Extension.Manifest, cfg: cfg.Extension}
 		}
+	}
+	routingRevision := c.overlayHome(cfg)
+	next := &snapshot{revision: rev, hash: hash, routingRevision: routingRevision, fileTLS: fileTLS, fileListen: fileListen, pagesFollowListen: pagesFollow, exts: map[string]*host.Managed{}, loaded: map[string]string{}, pkgs: pkgs, failed: map[string]string{}}
+	want := map[string]extensionSpec{}
+	if id := cfg.Extension.ID; id != "" {
+		want[id] = extensionSpec{manifest: cfg.Extension.Manifest, cfg: cfg.Extension}
 	}
 	for _, in := range pkgs.Sorted() {
 		if !in.Enabled {

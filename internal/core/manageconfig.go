@@ -314,10 +314,7 @@ func settings(cfg *server.Config) settingsView {
 		prices = map[string]usage.Rates{}
 	}
 	modelNames := map[string]management.ModelNameRules{}
-	for id, x := range cfg.Extensions {
-		if len(x.ModelAlias) == 0 && len(x.ExcludedModels) == 0 {
-			continue
-		}
+	for id, x := range homeOwnedOf(cfg).Extensions {
 		modelNames[id] = management.ModelNameRules{
 			ModelAlias:     slices.Clone(x.ModelAlias),
 			ExcludedModels: slices.Clone(x.ExcludedModels),
@@ -926,6 +923,19 @@ func (c *Core) handleConfig(m *server.Management) {
 			d, err := configdoc.Parse(cur, c.isYAML())
 			if err != nil {
 				return nil, err
+			}
+			active := c.cur.Load()
+			for i, ch := range changes {
+				switch ch.Setting.Name {
+				case "extensions.<id>.model_alias", "extensions.<id>.excluded_models":
+					if ch.Path[1] != active.Config.Extension.ID {
+						continue
+					}
+					if hash := fileHash(cur); hash != active.hash {
+						return nil, c.staleSettings(active.hash, hash)
+					}
+					changes[i].Path = []string{"extension", ch.Path[2]}
+				}
 			}
 			if err := d.ApplySettings(changes); err != nil {
 				if errors.Is(err, configdoc.ErrYAMLConflict) {

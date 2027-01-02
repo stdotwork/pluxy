@@ -575,7 +575,7 @@ limits and ignores them.
 | Setting | Owner on a device |
 | --- | --- |
 | `routing` (strategy, session affinity, retries, waits, cooldowns, timeouts, fallback chains) | Your home |
-| Model names: `extensions.<id>.model_alias` and `extensions.<id>.excluded_models` | Your home |
+| Model names and exclusions (`model_alias` and `excluded_models` in `extensions.<id>` or a direct `extension` manifest) | Your home |
 | Installed extensions, their versions, and which are turned on | Your home (extensions only the device has stay its own) |
 | `client_keys`, `quota_keys` | Both: your home's work beside the device's |
 | Everything else: `listen`, `tls`, `management_key`, `proxy_url`, `logs`, `usage`, `update`, `packages`, `tools`, `agent_keys`, `agent_pause`, prices, appearance | Device |
