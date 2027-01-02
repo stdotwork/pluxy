@@ -75,6 +75,20 @@ func TestDeviceListShowsCompleteComputerNames(t *testing.T) {
 	}
 }
 
+func TestNarrowDeviceListFitsRoutingStatus(t *testing.T) {
+	current := true
+	d := management.Device{Name: "device-1", Online: true, Status: &management.DeviceStatus{
+		Current: &current, RoutingCurrent: &current, RoutingState: management.RoutingRejected,
+	}}
+	lines := (&overview{}).deviceLines(management.DevicesReply{Devices: []management.Device{d}}, 36)
+	mustContain(t, "device list", plainLines(lines), d.Name, "rejected")
+	for _, l := range lines {
+		if l.width() > 36 {
+			t.Errorf("line overflows 36 columns: %q", l.plain())
+		}
+	}
+}
+
 func TestLiveBorrowedAccountsStillScroll(t *testing.T) {
 	o := &overview{link: &management.LinkStatus{Name: "Laptop", Home: &management.LinkHome{Name: "Studio"}, Connection: management.ConnectionOnline}}
 	for _, name := range []string{"First", "Second", "Third", "Fourth"} {
@@ -129,7 +143,7 @@ func TestLiveDeviceSelectionShowsWrappedReport(t *testing.T) {
 				Accounts: []management.DeviceAccount{{ID: "chatgpt", State: "ready"}}},
 		})
 	}
-	for _, width := range []int{40, 48, 54, 60, 80, 120} {
+	for _, width := range []int{36, 40, 48, 54, 60, 80, 120} {
 		v := &live{seen: o}
 		v.press("d")
 		v.press("k")

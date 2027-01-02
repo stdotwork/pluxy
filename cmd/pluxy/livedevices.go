@@ -88,7 +88,7 @@ func (v *live) deviceFoot(width int) []line {
 	if v.deviceID != "" && !v.inDetail {
 		keys = toned(strong, "↑↓").say(quiet, " choose  ").say(strong, "enter").say(quiet, " details  ")
 		if width < 42 {
-			keys = toned(strong, "↑↓").say(quiet, " move  ").say(strong, "enter").say(quiet, " open  ")
+			keys = toned(strong, "↑↓  enter").say(quiet, " open  ")
 		}
 	} else if v.canScroll {
 		keys = toned(strong, "↑↓").say(quiet, " scroll  ")
@@ -103,7 +103,7 @@ func (v *live) deviceFoot(width int) []line {
 	case v.loading && v.manual:
 		state = toned(quiet, "Checking devices…")
 	case v.lost == nil && v.seen.hasDevices():
-		state = toned(quiet, "Checked at "+v.checked.Format("15:04:05")+" · updates every "+liveEvery.String())
+		state = toned(quiet, "Checked "+v.checked.Format("15:04:05")+" · updates every "+liveEvery.String())
 	}
 	return []line{state, keys}
 }
@@ -231,16 +231,21 @@ func (o *overview) deviceTable(width int, chosen string) []line {
 		}
 		name := deviceName(d, width)
 		if chosen != "" && chosen == d.ID {
-			name = toned(picked, chosenMark+" "+d.Name)
+			name = toned(picked, chosenMark+" ").say(picked, d.Name)
 		}
 		rows = append(rows, []line{name, o.deviceConnection(d, width), deviceReport(d), routing, text(hour), text(today)})
+	}
+	device, report, nameWidth := "Device", "Last report", 8
+	if width < 40 {
+		device, connection, report = "Name", "Now", "Report"
+		nameWidth, reportWidth = 5, 10
 	}
 	hour, today := "Last hour", "Requests today"
 	if width < 72 {
 		hour, today = "1h", "Today"
 	}
 	return fitGrid([]column{
-		{head: "Device", min: 8, middle: true}, {head: connection, min: 15, wraps: true}, {head: "Last report", min: reportWidth, wraps: true}, {head: "Routing"},
+		{head: device, min: nameWidth, middle: true}, {head: connection, min: 15, wraps: true}, {head: report, min: reportWidth, wraps: true}, {head: "Routing"},
 		{head: hour, right: true, drop: 2}, {head: today, right: true, drop: 1},
 	}, rows, width)
 }

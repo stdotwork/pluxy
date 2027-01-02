@@ -208,7 +208,7 @@ func (o *overview) deviceLines(r management.DevicesReply, width int) []line {
 			}
 		}
 		statusWidth := cols[1].min + cols[2].min + len("Routing") + cols[4].min + 4*columnGap
-		if cols[0].min > max(nameWidth, width-statusWidth) {
+		if width < 40 || cols[0].min > max(nameWidth, width-statusWidth) {
 			cols[1].head = "  Now"
 			cols[1].min += 2
 			var stacked [][]line
