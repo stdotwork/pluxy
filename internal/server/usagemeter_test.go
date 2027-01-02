@@ -11,6 +11,7 @@ import (
 
 	"github.com/stdotwork/pluxy/internal/route"
 	"github.com/stdotwork/pluxy/internal/usage"
+	"github.com/stdotwork/pluxy/sdk/format/openaichat"
 	"github.com/stdotwork/pluxy/sdk/llm"
 )
 
@@ -83,6 +84,26 @@ func TestMeterOneSuccessfulAttemptStoresNoTried(t *testing.T) {
 	b, _ := json.Marshal(e)
 	if e.Attempts != 1 || e.Tried != nil || strings.Contains(string(b), `"tried"`) {
 		t.Fatalf("event %s", b)
+	}
+}
+
+func TestMeterKeepsTheLastStepApartFromSentAndServedModels(t *testing.T) {
+	for _, fail := range []bool{false, true} {
+		m, s := meterFor(t)
+		m.ev.Model = "daily"
+		m.attempt(route.Attempt{Step: 1, ChainModel: "first", Model: "fast"}, "trace")
+		m.attemptFailed(llm.Tried{Result: "rate_limit", Model: "fast"})
+		m.attempt(route.Attempt{Step: 2, ChainModel: "reserve", Model: "slow"}, "trace")
+		if fail {
+			m.fail(&llm.Error{Code: llm.CodeUpstream}, 500)
+		} else {
+			m.response(llm.Event{Type: llm.EventResponseStart, Response: &llm.ResponseInfo{Model: "slow-2026"}})
+			m.finish(llm.Event{})
+		}
+		e := onlyEvent(t, s)
+		if e.Model != "daily" || e.ChainStep != 2 || e.ChainModel != "reserve" || e.UpstreamModel != "slow" || e.Failed != fail || (!fail && e.ServedModel != "slow-2026") {
+			t.Fatalf("recorded %+v", e)
+		}
 	}
 }
 
@@ -399,6 +420,82 @@ func TestMeterRecordsAPausedProviderAsItsOwnCode(t *testing.T) {
 		m.fail(c.err, 503)
 		if got := onlyEvent(t, s).ErrorCode; got != c.want {
 			t.Errorf("error_code for provider code %q = %q, want %q", c.err.ProviderCode, got, c.want)
+		}
+	}
+}
+
+func TestChatReplyNotes(t *testing.T) {
+	start := llm.Event{Type: llm.EventResponseStart, Response: &llm.ResponseInfo{Model: "m1", Format: llm.FormatOpenAIChat}}
+	stop := llm.Event{Type: llm.EventFinish, Finish: &llm.Finish{Reason: llm.FinishStop, RawReason: "stop"}}
+	thinking := []llm.Event{
+		{Type: llm.EventItemStart, Item: &llm.ItemStart{Kind: llm.ItemReasoning}},
+		{Type: llm.EventReasoningDelta, Delta: "private thoughts"},
+		{Type: llm.EventItemEnd},
+	}
+	for _, tc := range []struct {
+		name  string
+		reply []llm.Event
+		want  string
+	}{
+		{"empty", []llm.Event{stop}, "empty"},
+		{"reasoning", append(thinking, stop), "reasoning_only"},
+		{"message", append(thinking,
+			llm.Event{Type: llm.EventItemStart, Index: 1, Item: &llm.ItemStart{Kind: llm.ItemMessage}},
+			llm.Event{Type: llm.EventTextDelta, Index: 1, Delta: "hi"},
+			llm.Event{Type: llm.EventItemEnd, Index: 1}, stop), ""},
+		{"tool", []llm.Event{{Type: llm.EventItemStart, Item: &llm.ItemStart{Kind: llm.ItemToolCall, CallID: "call", Name: "fn"}}, {Type: llm.EventItemEnd}, stop}, ""},
+		{"opaque", []llm.Event{thinking[0], thinking[1], {Type: llm.EventItemEnd, Opaque: &llm.Opaque{Format: "signature", Data: "private"}}, stop}, ""},
+		{"native", []llm.Event{{Type: llm.EventNative, Raw: json.RawMessage(`{"choices":[]}`)}, stop}, ""},
+		{"other finish", []llm.Event{{Type: llm.EventFinish, Finish: &llm.Finish{Reason: llm.FinishStop, RawReason: "tool_calls"}}}, ""},
+		{"candidate", []llm.Event{{Type: llm.EventCandidate, Candidate: &llm.CandidateEvent{Index: 1, Kind: llm.CandidateTextDelta, Delta: "second"}}, stop}, ""},
+		{"metadata", []llm.Event{{Type: llm.EventFinish, Finish: stop.Finish, Raw: json.RawMessage(`{"audio":{"id":"audio"}}`)}}, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := newKeepOpenCore(t, 0)
+			for _, body := range []string{heldChatBody, heldChatStreamBody} {
+				resp, _ := c.reply(t, "/v1/chat/completions", body, []llm.Event{start}, tc.reply)
+				ev := c.lastEvent(t)
+				b, _ := json.Marshal(ev)
+				if resp.StatusCode != 200 || ev.Failed || ev.Attempts != 1 || ev.ReplyNote != tc.want || strings.Contains(string(b), "private") {
+					t.Errorf("response %d, event %s, want success with note %q", resp.StatusCode, b, tc.want)
+				}
+			}
+		})
+	}
+}
+
+func TestChatReplyNotesWithNativeFields(t *testing.T) {
+	c := newKeepOpenCore(t, 0)
+	for _, tc := range []struct{ extra, content, want string }{
+		{`"system_fingerprint":null,"service_tier":"default"`, `"content":null`, "empty"},
+		{`"system_fingerprint":"fp_1","service_tier":null`, `"reasoning_content":"hmm"`, "reasoning_only"},
+		{`"service_tier":"default","extra":"opaque"`, `"content":null`, ""},
+		{`"system_fingerprint":{"extra":true}`, `"content":null`, ""},
+	} {
+		for _, body := range []string{heldChatBody, heldChatStreamBody} {
+			raw := `{"id":"r","model":"m1",` + tc.extra + `,"choices":[{"index":0,"message":{"role":"assistant",` + tc.content + `},"finish_reason":"stop"}]}`
+			var reply []llm.Event
+			var err error
+			if body == heldChatStreamBody {
+				d := openaichat.NewStreamDecoder()
+				for _, chunk := range []string{strings.Replace(raw, `"message"`, `"delta"`, 1), "[DONE]"} {
+					events, err := d.Decode([]byte(chunk))
+					if err != nil {
+						t.Fatal(err)
+					}
+					reply = append(reply, events...)
+				}
+			} else {
+				reply, err = openaichat.DecodeResponse([]byte(raw))
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			resp, wire := c.reply(t, "/v1/chat/completions", body, nil, reply)
+			ev := c.lastEvent(t)
+			if resp.StatusCode != 200 || ev.Failed || ev.ReplyNote != tc.want || !strings.Contains(wire, `"stop"`) {
+				t.Errorf("stream %t, fields %s: note %q, want %q, wire %s", ev.Stream, tc.extra, ev.ReplyNote, tc.want, wire)
+			}
 		}
 	}
 }

@@ -27,10 +27,12 @@ export interface UsageEvent {
   device?: string;
   device_name?: string;
   failed: boolean;
+  reply_note?: "empty" | "reasoning_only";
   status?: number;
   error_code?: string;
   error?: string;
   chain_step?: number;
+  chain_model?: string;
   why?: string;
   attempts?: number;
   tried?: UsageTried[];

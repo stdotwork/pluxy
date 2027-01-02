@@ -7,6 +7,7 @@ import type { Host, Method, Reply } from "../kit/host";
 import { traceLogAddress } from "../kit/nav";
 import { RequestsPage } from "../kit/pages/requests";
 import { RUNNING_SETTLE_MS, useRunning } from "../kit/pages/requestsLive";
+import { UsagePage } from "../kit/pages/usage";
 import { PrivacyContext, privacyMasks } from "../kit/privacy";
 import { type Kit, KitContext } from "../kit/ui";
 import { all, button, mountIn, restoreDom, settle } from "./fakeDom";
@@ -401,6 +402,86 @@ test("Requests offers this computer and follows linked computers before their fi
   expect(choices()).toEqual(["This computer", "studio"]);
 });
 
+function labNetwork(path: string) {
+  if (path === "/link") return ok({ core_id: "c".repeat(32), state: "none", name: "server" });
+  if (path === "/devices")
+    return ok({
+      linking: { open: false },
+      devices: [{ id: "b".repeat(32), name: "Lab", online: true }],
+      requests: [],
+      accounts: [],
+    });
+  return requestsAnswer(path);
+}
+
+test("Requests distinguishes a reused computer name and drops the link status when a read fails", async () => {
+  location.hash = "#/requests?seq=7";
+  const old = "a".repeat(32);
+  const current = "b".repeat(32);
+  let failed = "";
+  const page = await mountWith(<RequestsPage />, (path) => {
+    if (path === failed) return { status: 503 };
+    if (path.startsWith("/usage?"))
+      return ok({
+        enabled: true,
+        models: [],
+        series: [],
+        devices: [
+          { name: old, label: "Lab", total_requests: 1 },
+          { name: current, label: "Travel", total_requests: 1 },
+        ],
+      });
+    if (path.startsWith("/usage/events"))
+      return ok({
+        enabled: true,
+        next: 0,
+        more: false,
+        lost: false,
+        events: [{ ...finished, device: old, device_name: "Lab" }],
+      });
+    return labNetwork(path);
+  });
+  await page.click("Computer");
+  const choices = () =>
+    all(page.root, "div")
+      .filter((el) => el.attributes.some((a) => a.name === "role" && a.value === "option"))
+      .map((el) => el.textContent.replace(/1 in 30 days$/, ""));
+  expect(choices()).toEqual(["This computer", "Lab", "Lab (not linked)"]);
+  const pane = all(page.root, "aside")[0];
+  expect(pane?.textContent).toContain("Ran on Lab (not linked)");
+  expect(page.root.textContent).not.toContain("Travel");
+  failed = "/link";
+  await page.hear("link.changed");
+  expect(choices()).toEqual(["This computer", "Lab · aaaaaa", "Lab · bbbbbb"]);
+  expect(pane?.textContent).not.toContain("not linked");
+  failed = "/devices";
+  await page.hear("link.changed");
+  await page.hear("devices.changed");
+  expect(page.root.textContent).not.toContain("not linked");
+});
+
+test("Usage identifies an unlinked computer from the previous period after its name is reused", async () => {
+  const old = "a".repeat(32);
+  location.hash = `#/usage?device=${old}`;
+  const page = await mountWith(<UsagePage />, (path) => {
+    if (path === "/spending") return ok({ limits: [] });
+    if (path === "/settings") return ok({ models: { prices: [] } });
+    if (path.startsWith("/usage?")) {
+      const previous = path.includes("until=");
+      return ok({
+        enabled: true,
+        total_requests: previous ? 1 : 0,
+        models: [],
+        series: [],
+        devices: previous ? [{ name: old, label: "Lab", total_requests: 1 }] : [],
+      });
+    }
+    return labNetwork(path);
+  });
+  expect(page.root.textContent).toContain("Computer is Lab (not linked)");
+  expect(page.root.textContent).not.toContain("View computer");
+});
+
 test("Requests keeps a former computer selectable with its name hidden", async () => {
   const id = "d".repeat(32);
   const link = Promise.withResolvers<Answer>();
@@ -421,11 +502,13 @@ test("Requests keeps a former computer selectable with its name hidden", async (
   );
   await page.click("Computer");
   expect(page.root.textContent).toContain("O***p");
+  expect(page.root.textContent).not.toContain("not linked");
   expect(page.root.textContent).not.toContain("Old laptop");
   expect(page.root.textContent).not.toContain(id);
   link.resolve(ok({ core_id: "c".repeat(32), state: "none", name: "server" }));
   await settle();
   expect(page.root.textContent).toContain("This computer");
+  expect(page.root.textContent).toContain("O***p (not linked)");
 });
 
 test("Requests discovers a computer coming online without a live event stream", async () => {

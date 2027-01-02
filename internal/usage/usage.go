@@ -81,6 +81,11 @@ type Key struct {
 	Label string
 }
 
+const (
+	ReplyEmpty         = "empty"
+	ReplyReasoningOnly = "reasoning_only"
+)
+
 type Event struct {
 	SpendID       string `json:"-"`
 	bill          billable
@@ -99,6 +104,8 @@ type Event struct {
 	Account       string        `json:"account,omitempty"`
 	AccountName   string        `json:"account_name,omitempty"`
 	ChainStep     int           `json:"chain_step,omitempty"`
+	ChainModel    string        `json:"chain_model,omitempty"`
+	ReplyNote     string        `json:"reply_note,omitempty"`
 	Why           string        `json:"why,omitempty"`
 	Attempts      int           `json:"attempts,omitempty"`
 	Tried         []llm.Tried   `json:"tried,omitempty"`
@@ -216,32 +223,31 @@ type Store struct {
 	maxAge    time.Duration
 	now       func() time.Time
 
-	dir             string
-	keepDays        atomic.Int64
-	dropped         atomic.Uint64
-	writeErrs       atomic.Uint64
-	unwritten       atomic.Uint64
-	writeCh         chan *Event
-	flushCh         chan flushRequest
-	importCh        chan importJob
-	importMu        sync.Mutex
-	pruneCh         chan struct{}
-	done            chan struct{}
-	closed          bool
-	closeTimeout    time.Duration
-	flushTimeout    time.Duration
-	writeLine       func(day string, line []byte) error
-	syncFile        func(*os.File) error
-	saveSeq         func(data []byte) error
-	onReadRaw       func(day string)
-	rawReadMu       sync.Mutex
-	openSeq         uint64
-	daySeq          map[string]uint64
-	queuedSeq       atomic.Uint64
-	writtenSeq      atomic.Uint64
-	wrote           atomic.Uint64
-	closedQueuedSeq atomic.Uint64
-	incompleteDay   map[string]bool
+	dir           string
+	keepDays      atomic.Int64
+	dropped       atomic.Uint64
+	writeErrs     atomic.Uint64
+	unwritten     atomic.Uint64
+	writeCh       chan *Event
+	flushCh       chan flushRequest
+	importCh      chan importJob
+	importMu      sync.Mutex
+	pruneCh       chan struct{}
+	done          chan struct{}
+	closed        bool
+	closeTimeout  time.Duration
+	flushTimeout  time.Duration
+	writeLine     func(day string, line []byte) error
+	syncFile      func(*os.File) error
+	saveSeq       func(data []byte) error
+	onReadRaw     func(day string)
+	rawReadMu     sync.Mutex
+	openSeq       uint64
+	daySeq        map[string]uint64
+	queuedSeq     atomic.Uint64
+	writtenSeq    atomic.Uint64
+	wrote         atomic.Uint64
+	incompleteDay map[string]bool
 
 	todayMu sync.Mutex
 	today   *todayRows
@@ -348,16 +354,12 @@ func (s *Store) add(e Event, keep bool) (uint64, Event, func(Event), bool) {
 		select {
 		case s.writeCh <- &e:
 			s.queuedSeq.Store(e.Seq)
-			todayDay := e.recorded.UTC().Format(dayLayout)
 			t := e.Timestamp
 			if t.IsZero() {
 				t = e.recorded
 			}
 			day := t.UTC().Format(dayLayout)
 			s.daySeq[day] = e.Seq
-			if day < todayDay {
-				s.closedQueuedSeq.Store(e.Seq)
-			}
 		default:
 			s.dropped.Add(1)
 		}
@@ -366,7 +368,7 @@ func (s *Store) add(e Event, keep bool) (uint64, Event, func(Event), bool) {
 }
 
 func (e *Event) share() {
-	for _, s := range []*string{&e.Endpoint, &e.Model, &e.UpstreamModel, &e.ServedModel, &e.Provider, &e.Account, &e.AccountName,
+	for _, s := range []*string{&e.Endpoint, &e.Model, &e.ChainModel, &e.UpstreamModel, &e.ServedModel, &e.Provider, &e.Account, &e.AccountName,
 		&e.Why, &e.KeyID, &e.Label, &e.Package, &e.Device, &e.DeviceName, &e.ClientIP, &e.ErrorCode, &e.Error, &e.AccountKind,
 		&e.CostMissing, &e.CostSource} {
 		if *s != "" {

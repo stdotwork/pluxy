@@ -56,6 +56,7 @@ test("a request that succeeded says why pluxy chose its account, linking the ord
   const why = (w: string, fields: Partial<UsageEvent> = {}) =>
     story(event({ account: "a", why: w, ...fields })).reason;
   expect(why("only")).toEqual({ text: "aurora is the only account that serves fake-model.", order: false });
+  expect(why("only", { chain_step: 1 })?.text).toBe("aurora was the only account for step 1.");
   expect(why("session")).toEqual({
     text: "aurora answered this conversation's last request, so pluxy kept the conversation there.",
     order: false,
@@ -84,7 +85,7 @@ test("a request that succeeded says why pluxy chose its account, linking the ord
   );
   expect(
     why("only", { chain_step: 2, tried: [{ account: "a", provider: "p", model: "m2", result: "ok" }] })?.text,
-  ).toBe("aurora is the only account that serves m2.");
+  ).toBe("aurora was the only account for step 2.");
   expect(why("something-new")).toBeUndefined();
   expect(why("only", { failed: true, error_code: "upstream" })).toBeUndefined();
   expect(story(event({ account: "a", why: "backup" })).note).toBe("backup");
@@ -123,6 +124,7 @@ test("a request that went to a fallback says so before the line about the accoun
   const e = event({
     account: "a",
     chain_step: 2,
+    chain_model: "reserve",
     tried: [
       { account: "b", provider: "pluxy/claude", model: "fake-model", result: "quota" },
       { account: "a", provider: "pluxy/codex", model: "fallback-model", result: "ok" },
@@ -130,14 +132,14 @@ test("a request that went to a fallback says so before the line about the accoun
   });
   const s = story(e);
   expect(s.lines).toEqual([
-    "fake-model did not work, so pluxy used its fallback fallback-model (step 2).",
+    "Tried reserve at fallback step 2.",
     "aurora succeeded after 1 other account failed.",
   ]);
   expect(s.note).toBe("after 1 other, fallback (step 2)");
   expect(
     story(event({ chain_step: 3, tried: [{ account: "a", provider: "p", model: "m2", result: "ok" }] }))
       .lines,
-  ).toEqual(["fake-model did not work, so pluxy used its fallback m2 (step 3)."]);
+  ).toEqual(["Tried fallback step 3."]);
 });
 
 test("the pane's decision sentence names what was tried, what each came to, and who answered", () => {
@@ -150,6 +152,12 @@ test("the pane's decision sentence names what was tried, what each came to, and 
     "Tried borealis: rate limited; cirrus: limit used up. Then aurora answered in 2.4 s.",
   );
   expect(decisionOf(event({ account: "a" }), name, "2.4 s")).toBe("aurora answered in 2.4 s.");
+  expect(decisionOf(event({ account: "a", reply_note: "empty" }), name, "2.4 s")).toBe(
+    "aurora responded in 2.4 s.",
+  );
+  expect(decisionOf(event({ account: "a", tried, reply_note: "reasoning_only" }), name, "2.4 s")).toBe(
+    "Tried borealis: rate limited; cirrus: limit used up. Then aurora responded in 2.4 s.",
+  );
   expect(decisionOf(event({}), name, "2.4 s")).toBeUndefined();
   expect(
     decisionOf(
@@ -174,9 +182,7 @@ test("the story's rest leaves out the sentences the decision says, and keeps the
       { account: "a", provider: "p", model: "fallback-model", result: "ok" },
     ],
   });
-  expect(story(e).rest).toEqual([
-    "fake-model did not work, so pluxy used its fallback fallback-model (step 2).",
-  ]);
+  expect(story(e).rest).toEqual(["Tried fallback step 2."]);
   expect(story(event({ failed: true, error_code: "not_found" })).rest).toEqual([
     "No account serves fake-model.",
   ]);

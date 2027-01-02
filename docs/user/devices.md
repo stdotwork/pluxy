@@ -78,10 +78,19 @@ or run `pluxy link updates allow`. This applies to the current link only. Choose
 home** or run `pluxy link updates deny` to refuse future requests. Computers that use the desktop app,
 a package manager or a container still update the way you installed them.
 
-On the home, open **Devices** and expand the count of computers behind to see versions and what each
-one needs. Choose a computer and **Update pluxy**, or use **Update all** for the online computers
-that are ready. From the command line, use `pluxy device update laptop` and check progress with
-`pluxy device show laptop`. An offline computer gets no queued update.
+On your home, open **Devices** and choose **List**. Choose **Older pluxy** when it appears,
+or search for a computer, group or installed version. Expand the count of computers behind to
+see what each one needs. List updates apply only to the computers shown. On **Map** and
+**Sharing**, the review includes all eligible computers, even those outside the current view.
+
+To update one computer, open its details and choose **Update pluxy**. If only one is ready,
+you can also choose the **Update** button that names it.
+For several, choose **Review updates** or **Review retries**. Check the names, groups and versions,
+then confirm or choose **Cancel**. Each computer restarts pluxy after its requests finish.
+An offline computer gets no queued update.
+
+From the command line, use `pluxy device update laptop` and check progress with
+`pluxy device show laptop`.
 
 **Requested** means the update request was accepted. Check the version after the computer restarts
 to confirm the install. If the reply was lost, choose **Check status** beside **Not confirmed**
@@ -116,7 +125,7 @@ Run `pluxy device show <name>` to see the details. For a routing warning, run
 If the report says **before disconnect** or **before reconnect**, wait for a fresh report.
 
 In the panel, open **Devices** and choose **List**. **Needs attention** shows current problems
-and computers behind on updates. **Failed requests** shows computers with recent failures,
+and computers behind on updates. **Computers with failures** shows computers with recent failures,
 even after they recover.
 
 Select a computer and check **Last report** for account, extension and routing problems. If it
@@ -151,6 +160,10 @@ On your home, open **Devices**, choose **Sharing** and pick an account. You can 
 provider on the map and choose **View sharing** beside an account. **Requests by computer**
 shows recent activity. Sharing includes computers that haven’t sent a request.
 
+To check several accounts at once, choose **Compare accounts**. Search for a computer or
+group to narrow the comparison. Each row shows which computers reported the account ready,
+which need checking and how many weren’t selected. Choose a row to see its full list.
+
 **Selection** shows which computers should receive the account. **From home** shows whether
 your home shares it with each one. **Last report** shows what that computer reported, even if
 the selection has changed since then.
@@ -163,6 +176,10 @@ the account before it disconnected.
   <source media="(prefers-color-scheme: dark)" srcset="../assets/screens/sharing-dark.webp">
   <img alt="Sharing shows one computer reporting ready and two to check. Select StudioBook or Lab to open its details." src="../assets/screens/sharing-light.webp" width="100%">
 </picture>
+
+**Quota only** means the computer can show limits but won’t send requests to that account.
+**Health OK** means an older computer reported no problem but didn’t say whether it can
+send requests. Check **Accounts** on that computer.
 
 Choose **To check** to find selected computers without a confirmed ready report. For example,
 a computer may be offline, missing a provider or running an older pluxy. A partial report can
@@ -698,8 +715,11 @@ On your home, remove a device:
 pluxy device remove <name or ID>
 ```
 
-Its link token stops working, and a device that is online is told at once. If the join code it linked
-with still works, pluxy revokes that code, so the device cannot come back with it. The command lists the
+Your home revokes the link and tells an online device at once. An offline device may keep using
+shared accounts until it contacts your home again. If you have the device, run `pluxy unlink`
+there to stop using those accounts immediately.
+
+If the join code the device used still works, pluxy revokes it too. The command lists the
 lent accounts whose credentials still work after the device is gone (API keys, setup-tokens, and
 long-lived tokens). Replace those at the provider, then in pluxy with
 `pluxy account set <id> api_key=-`. Short-lived tokens expire by themselves.

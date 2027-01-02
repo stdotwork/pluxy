@@ -300,6 +300,8 @@ type UsageRecord struct {
 	Provider      string        `json:"provider,omitempty"`
 	Account       string        `json:"account,omitempty"`
 	ChainStep     int           `json:"chain_step,omitempty"`
+	ChainModel    string        `json:"chain_model,omitempty"`
+	ReplyNote     string        `json:"reply_note,omitempty"`
 	Why           string        `json:"why,omitempty"`
 	Attempts      int           `json:"attempts,omitempty"`
 	Tried         []llm.Tried   `json:"tried,omitempty"`

@@ -81,7 +81,7 @@ func TestALentAccountKeepsItsHomesPublicIDOnTheDevice(t *testing.T) {
 		t.Fatal("GET /link did not report an empty usage queue")
 	}
 	c.usage.Add(usage.Event{LinkGeneration: c.node.LinkGeneration(), Timestamp: time.Now().UTC(), Model: "m", Account: "work", PublicID: ids["work"], AccountName: "Work", KeyID: "k1", Label: "laptop tools",
-		ClientIP: "192.168.1.7", Tried: nil})
+		ClientIP: "192.168.1.7", ChainStep: 2, ChainModel: "reserve", Tried: nil})
 	if pending := linkOf(t, c).UsagePending; pending == nil || *pending != 1 {
 		t.Fatal("GET /link did not count the record waiting for the offline home")
 	}
@@ -101,7 +101,7 @@ func TestALentAccountKeepsItsHomesPublicIDOnTheDevice(t *testing.T) {
 	if err := json.Unmarshal(sc.Bytes(), &line); err != nil {
 		t.Fatal(err)
 	}
-	if line.Seq != 1 || line.Record["account"] != "acc_12345678" || line.Record["account_name"] != "Work" || line.Record["label"] != "laptop tools" {
+	if line.Seq != 1 || line.Record["chain_model"] != "reserve" || line.Record["account"] != "acc_12345678" || line.Record["account_name"] != "Work" || line.Record["label"] != "laptop tools" {
 		t.Fatalf("the record for the home is %+v, want seq 1 with the home's public ID, the account's name and the key's label", line)
 	}
 	if _, has := line.Record["client_ip"]; has {
@@ -117,6 +117,15 @@ func waitUntilLent(t *testing.T, c *Core, public, id string) {
 			t.Fatalf("the home never lent account %s to its devices: %+v", id, c.lender.accounts())
 		}
 		time.Sleep(time.Millisecond)
+	}
+}
+
+func TestSharedUsageBoundsTheStepModel(t *testing.T) {
+	now := time.Now()
+	s := sharedUsage{Timestamp: now, Model: "daily", ChainStep: 2, ChainModel: "res\n" + strings.Repeat("界", sharedTextMost)}
+	e, err := s.event(now)
+	if err != nil || e.ChainModel != "res"+strings.Repeat("界", sharedTextMost-3) {
+		t.Fatalf("chain model %q, error %v", e.ChainModel, err)
 	}
 }
 
@@ -297,5 +306,20 @@ func TestADevicesFailureDetailReachesItsHomeCleaned(t *testing.T) {
 	e := events.Events[0]
 	if !strings.HasPrefix(e.Error, "slow down x") || strings.Contains(e.Error, "\n") || utf8.RuneCountInString(e.Error) != usage.MaxErrorRunes || e.RetryAt == nil || !e.RetryAt.Equal(retry) {
 		t.Errorf("home's event: error %q, retry_at %v", e.Error, e.RetryAt)
+	}
+}
+
+func TestSharedUsageKeepsOnlyKnownReplyNotes(t *testing.T) {
+	now := time.Now()
+	for _, tc := range []struct{ note, want string }{
+		{"empty", "empty"},
+		{"reasoning_only", "reasoning_only"},
+		{"private text", ""},
+	} {
+		s := sharedUsage{Timestamp: now, Model: "chat", Endpoint: "/v1/chat/completions", Status: 200, ReplyNote: tc.note}
+		e, err := s.event(now)
+		if err != nil || e.ReplyNote != tc.want {
+			t.Errorf("reply_note %q became %q, want %q, error %v", tc.note, e.ReplyNote, tc.want, err)
+		}
 	}
 }

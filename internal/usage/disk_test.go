@@ -1265,3 +1265,72 @@ func TestSharedSpendStaysPrivateAcrossClosedDays(t *testing.T) {
 		t.Fatalf("unexpected export %s", out.String())
 	}
 }
+
+func TestQueuedDeviceUsageSurvivesPruningAtMidnight(t *testing.T) {
+	for _, earlier := range []bool{true, false} {
+		t.Run(fmt.Sprintf("earlier=%v", earlier), func(t *testing.T) {
+			first := time.Date(2026, 11, 17, 23, 59, 59, 0, time.UTC)
+			c := &clock{t: first}
+			dir := t.TempDir()
+			open := func() *Store {
+				t.Helper()
+				s, err := openStore(Options{Dir: dir, KeepDays: intPtr(2)}, c.now, nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return s
+			}
+			s := open()
+			late := Event{Timestamp: first, Model: "m", Device: "laptop", KeyID: "home", CostUSD: new(.25)}
+			want := int64(2)
+			if earlier {
+				s.Add(late)
+				s.Flush()
+				want++
+			}
+			c.add(24 * time.Hour)
+			s.Add(Event{Timestamp: c.now(), Model: "second"})
+			blocked, release := make(chan struct{}), make(chan struct{})
+			hold := sync.OnceFunc(func() { close(blocked); <-release })
+			s.syncFile = func(f *os.File) error { hold(); return f.Sync() }
+			done := make(chan struct{})
+			go func() { s.Sync(); close(done) }()
+			select {
+			case <-blocked:
+			case <-done:
+				close(release)
+				s.Close()
+				t.Fatal("writer did not sync the second day")
+			}
+			for range 2 {
+				if _, kept := s.Keep(late); !kept {
+					t.Error("device usage refused")
+				}
+			}
+			c.add(2 * time.Second)
+			close(release)
+			<-done
+			s.Flush()
+
+			check := func(s *Store) {
+				t.Helper()
+				snap := s.SpendSnapshot(Filter{Since: first.Truncate(24 * time.Hour)})
+				if snap.Requests != want+2 || snap.Spent("key", "home") != float64(want)*.25 {
+					t.Errorf("got %d requests, home spent %v, want %d requests and %v", snap.Requests, snap.Spent("key", "home"), want+2, float64(want)*.25)
+				}
+				if _, err := os.Stat(filepath.Join(dir, first.Format(dayLayout)+daySuffix)); !os.IsNotExist(err) {
+					t.Errorf("expired file recreated: %v", err)
+				}
+			}
+			s.Add(Event{Timestamp: c.now(), Model: "third"})
+			s.Flush()
+			check(s)
+			if err := s.Close(); err != nil {
+				t.Fatal(err)
+			}
+			s = open()
+			defer s.Close()
+			check(s)
+		})
+	}
+}

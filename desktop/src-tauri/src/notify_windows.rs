@@ -1,5 +1,6 @@
 use crate::alerts::Alert;
 use crate::{open_window_at, startup, DISPLAY_NAME, WINDOW};
+use crate::{tray::Source, Destination};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use tauri::{AppHandle, Manager};
@@ -30,30 +31,33 @@ pub(crate) fn clock(at: i64) -> String {
         .unwrap_or_default()
 }
 
-pub(crate) fn tell(app: &AppHandle, alerts: Vec<Alert>) {
-    let handle = app.clone();
-    let _ = app.run_on_main_thread(move || {
-        if handle
-            .get_window(WINDOW)
-            .is_some_and(|w| w.is_focused().unwrap_or(false))
-        {
-            return;
+pub(crate) fn tell(handle: &AppHandle, source: &Source, alerts: Vec<Alert>) {
+    if handle
+        .get_window(WINDOW)
+        .is_some_and(|w| w.is_focused().unwrap_or(false))
+    {
+        return;
+    }
+    let id = &handle.config().identifier;
+    let key = format!(r"Software\Classes\AppUserModelId\{id}");
+    if let Err(e) = startup::set_text(&key, "DisplayName", DISPLAY_NAME) {
+        eprintln!("pluxy-app: cannot register notifications: {e}");
+        return;
+    }
+    for alert in alerts {
+        let destination = source.destination(alert.page);
+        if let Err(e) = send(handle, id, alert, destination) {
+            eprintln!("pluxy-app: a notification was not shown: {e}");
         }
-        let id = &handle.config().identifier;
-        let key = format!(r"Software\Classes\AppUserModelId\{id}");
-        if let Err(e) = startup::set_text(&key, "DisplayName", DISPLAY_NAME) {
-            eprintln!("pluxy-app: cannot register notifications: {e}");
-            return;
-        }
-        for alert in alerts {
-            if let Err(e) = send(&handle, id, alert) {
-                eprintln!("pluxy-app: a notification was not shown: {e}");
-            }
-        }
-    });
+    }
 }
 
-fn send(app: &AppHandle, id: &str, alert: Alert) -> windows::core::Result<()> {
+fn send(
+    app: &AppHandle,
+    id: &str,
+    alert: Alert,
+    destination: Destination,
+) -> windows::core::Result<()> {
     let doc = XmlDocument::new()?;
     doc.LoadXml(&HSTRING::from(r#"<toast><visual><binding template="ToastGeneric"><text/><text/></binding></visual></toast>"#))?;
     let lines = doc.GetElementsByTagName(&HSTRING::from("text"))?;
@@ -65,8 +69,9 @@ fn send(app: &AppHandle, id: &str, alert: Alert) -> windows::core::Result<()> {
     toast.Activated(&TypedEventHandler::<ToastNotification, IInspectable>::new(
         move |_, _| {
             let handle = app.clone();
+            let destination = destination.clone();
             let _ = app.run_on_main_thread(move || {
-                let _ = open_window_at(&handle, alert.page);
+                let _ = open_window_at(&handle, destination);
             });
             Ok(())
         },

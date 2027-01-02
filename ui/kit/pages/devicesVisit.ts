@@ -8,6 +8,7 @@ export const sharingFilters = ["all", "ready", "check", "excluded"] as const;
 
 export interface SharingView {
   account?: string;
+  comparePage?: number;
   filter: (typeof sharingFilters)[number];
   search: string;
 }
@@ -47,6 +48,12 @@ function readVisit(): Entry {
           : address.filter,
       find: typeof find === "string" ? find : "",
       sharing: {
+        comparePage:
+          typeof saved.comparePage === "number" &&
+          Number.isSafeInteger(saved.comparePage) &&
+          saved.comparePage >= 0
+            ? saved.comparePage
+            : undefined,
         account: typeof account === "string" ? account : undefined,
         filter: sharingFilters.find((f) => f === filter) ?? "all",
         search: typeof search === "string" ? search : "",

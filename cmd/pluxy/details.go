@@ -134,6 +134,25 @@ func reportTime(d management.Device) string {
 	return at
 }
 
+func deviceAccountState(a management.DeviceAccount, now time.Time) (tone, string) {
+	if a.Disabled {
+		return quiet, "off"
+	}
+	switch a.State {
+	case management.HealthOK, "ready", "active":
+		if a.QuotaOnly == nil {
+			return quiet, "health OK"
+		}
+		if *a.QuotaOnly {
+			return quiet, "quota only"
+		}
+		return good, "ready"
+	case "":
+		return quiet, "unknown"
+	}
+	return accountState(management.Account{Health: management.Health{State: a.State}}, now)
+}
+
 func (o *overview) deviceDetail(d management.Device, width int) []line {
 	now := o.deviceConnection(d, width)
 	head := line{swatch(slotOf("computer", d.ID), "● "), {text: d.Name, tone: strong}, {text: "  "}}
@@ -172,7 +191,7 @@ func (o *overview) deviceDetail(d management.Device, width int) []line {
 			return cmp.Compare(providerTitle(a.Extension), providerTitle(b.Extension))
 		})
 		for _, a := range accounts {
-			t, state := accountState(management.Account{Disabled: a.Disabled, Health: management.Health{State: a.State}}, o.at)
+			t, state := deviceAccountState(a, o.at)
 			from := "that computer"
 			if a.Source == "home" {
 				from = "here"

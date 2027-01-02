@@ -37,7 +37,7 @@ export function useLocalComputer(needed: boolean) {
 
 export function useLocalLink(needed: boolean) {
   const { api, unauthorized } = useKit();
-  const [link, setLink] = useState<Pick<LinkStatus, "core_id" | "name">>();
+  const [link, setLink] = useState<Pick<LinkStatus, "core_id" | "name"> & { homeAt?: number }>();
   const { turn, next, settle } = useTurnedSource("devices");
   useCoreEvents([LINK_CHANGED], next, false);
   useEffect(() => {
@@ -47,15 +47,20 @@ export function useLocalLink(needed: boolean) {
       if (!live) return;
       if (r.status === 401) return unauthorized();
       const local = r.status === 200 ? r.body : undefined;
-      if (local?.core_id) setLink({ core_id: local.core_id, name: local.name });
-      else setLink((last) => last && { ...last, name: "" });
+      if (local?.core_id)
+        setLink({
+          core_id: local.core_id,
+          name: local.name,
+          homeAt: local.state === "none" ? turn : undefined,
+        });
+      else setLink((last) => last && { core_id: last.core_id, name: "" });
       settle(turn, !!local?.core_id);
     });
     return () => {
       live = false;
     };
   }, [api, unauthorized, needed, turn, settle]);
-  return link;
+  return link && { ...link, homeId: needed && link.homeAt === turn ? link.core_id : undefined };
 }
 
 export function offlineBefore(devices: readonly Device[], device?: string, end = Date.now()) {

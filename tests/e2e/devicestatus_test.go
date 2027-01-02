@@ -25,11 +25,21 @@ func TestTheHomeShowsTheAccountsAndPackagesItsDeviceReports(t *testing.T) {
 			return false
 		}
 		own := slices.IndexFunc(d[0].Status.Accounts, func(a mgmt.DeviceAccount) bool { return a.ID == "own" && a.Source == "login" && a.State == "ok" })
-		lent := slices.IndexFunc(d[0].Status.Accounts, func(a mgmt.DeviceAccount) bool { return a.ID == "work" && a.Source == "home" && a.State == "ok" })
+		lent := slices.IndexFunc(d[0].Status.Accounts, func(a mgmt.DeviceAccount) bool {
+			return a.ID == "work" && a.Source == "home" && a.State == "ok" && a.QuotaOnly != nil && !*a.QuotaOnly
+		})
 		return own >= 0 && lent >= 0
 	})
-	r := home.cli(t, "device", "show", home.devices(t).Devices[0].Name)
+	name := home.devices(t).Devices[0].Name
+	r := home.cli(t, "device", "show", name)
 	if r.code != 0 || !strings.Contains(r.stdout, "own") || !strings.Contains(r.stdout, "your home") {
 		t.Errorf("pluxy device show: %+v, want the device's own account and the lent one", r)
 	}
+	if r := home.cli(t, "account", "set", "work", "quota_only=true"); r.code != 0 {
+		t.Fatalf("switch the lent account to quota only: %s", r)
+	}
+	within(t, 15*time.Second, "the device reports the change to quota only", func() bool {
+		r := home.cli(t, "device", "show", name)
+		return r.code == 0 && strings.Contains(r.stdout, "ok (quota only)")
+	})
 }

@@ -70,14 +70,18 @@ func TestDetailsFitTheTerminalAndUseNames(t *testing.T) {
 	o := &overview{at: now}
 	o.keep([]management.Account{{ID: "acc_1", Name: "Work", Extension: "pluxy/claude", Health: management.Health{State: "ok"}}})
 	device := management.Device{ID: "0123456789abcdef0123456789abcdef", Name: "laptop", Online: true, OS: "darwin", LimitedTo: &[]string{"acc_1"}, MissingProviders: []string{"pluxy/codex"},
-		Status: &management.DeviceStatus{Accounts: []management.DeviceAccount{{ID: "acc_1", Name: "Work", Extension: "pluxy/claude", Source: "home", State: "needs_login", Reason: "the sign-in expired and the provider wants a new one"}},
+		Status: &management.DeviceStatus{Accounts: []management.DeviceAccount{
+			{ID: "acc_1", Name: "Work", Extension: "pluxy/claude", Source: "home", State: "needs_login", Reason: "the sign-in expired and the provider wants a new one", QuotaOnly: new(true)},
+			{ID: "limits", State: "ok", QuotaOnly: new(true)},
+			{ID: "older", State: "ok"},
+		},
 			Packages: []management.DevicePackage{{ID: "pluxy/grok", State: "failed", Error: "exit status 1"}}}}
 	home := &management.LinkHome{Name: "tower", Address: "http://10.0.0.5:7589"}
 	views := map[string]struct {
 		draw func(width int) []line
 		want []string
 	}{
-		"device": {func(w int) []line { return o.deviceDetail(device, w) }, []string{"laptop", "needs sign-in", "pluxy device providers laptop", "Grok", "macOS"}},
+		"device": {func(w int) []line { return o.deviceDetail(device, w) }, []string{"laptop", "needs sign-in", "quota only", "health OK", "pluxy device providers laptop", "Grok", "macOS"}},
 		"offline": {func(w int) []line {
 			return o.linkLines(management.LinkStatus{State: management.LinkLinked, Home: home, Connection: management.ConnectionOffline, LastError: "connection refused"}, w)
 		}, []string{"tower", "Connection refused", "pluxy link"}},

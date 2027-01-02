@@ -179,7 +179,7 @@ func (s *Store) KeptSince() *time.Time {
 	}
 	s.mu.Unlock()
 	if s.dir != "" {
-		if days := s.listClosedDays(Filter{}, today); len(days) > 0 {
+		if days := s.listClosedDays(Filter{}, today, false); len(days) > 0 {
 			if day, err := time.Parse(dayLayout, days[0]); err == nil && (first.IsZero() || day.Before(first)) {
 				first = day
 			}

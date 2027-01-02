@@ -55,11 +55,13 @@ Settings has these switches:
   closed then, even when you connect to a separate pluxy. If the computer has no tray, the window
   opens so you can still reach the app. Opening the app yourself always shows the window.
 
-The tray menu shows what needs you and the tightest limits across your accounts. Choose **Refresh now** to
-read the latest figures from pluxy. Select the account count to see just the accounts that need you.
+The tray menu shows what needs you on the computer you're viewing. For each provider, it shows
+the limit with the least quota left across its accounts.
+Choose **Refresh now** for the latest figures. Select the account count to see just the accounts
+that need you.
 
-On Linux, choose **Quick view** to check running requests and the tightest limit on each account.
-You can turn an account off or back on here. Press Escape to close Quick view.
+On Linux, **Quick view** shows the computer, its running requests and the tightest limit on each
+account. You can turn an account off or back on here. Press Escape to close Quick view.
 
 Closing the window normally leaves the app in the tray. Choose **Quit** to exit the app.
 **Quit (stops pluxy)** also stops the copy it runs. A separate pluxy or a background service
@@ -75,8 +77,9 @@ On Linux and Windows, the app can notify you of these changes while you work in 
 - A provider stops answering.
 
 Things with the same cause are one message, and what was already so when the app started is not
-repeated. Selecting a message opens the page it is about. Turn them off in Settings with
-**Notifications**.
+repeated. Each message names the computer it came from. Select the message to open its page.
+If you've switched computers, pluxy asks you to switch back. Turn off messages in Settings
+with **Notifications**.
 
 ## Where the config is
 

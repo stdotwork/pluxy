@@ -1325,8 +1325,15 @@ test("a sign-in another client starts after a restart through a proxy is not can
 
 test("account sharing separates each computer's selection from its report", async () => {
   const a = account({ only_for: ["codex"] });
-  const fromHome = { id: a.id, name: "Team", extension: a.extension, source: "home", state: "ok" };
-  const status = { accounts: [fromHome], packages: [], reported_at: "2026-12-25T12:00:00Z" };
+  const fromHome = {
+    id: a.id,
+    name: "Team",
+    extension: a.extension,
+    source: "home",
+    state: "ok",
+    quota_only: false,
+  };
+  const status = { current: true, accounts: [fromHome], packages: [], reported_at: "2026-12-25T12:00:00Z" };
   const device = { online: true, status, linked_at: status.reported_at, match: "sea-star" };
   const devices = [
     { ...device, id: "a", name: "Studio", group: "Work", limited_to: [a.id] },
@@ -1610,10 +1617,18 @@ test("a setup read that failed is tried again on the next round", async () => {
 
 test("Linked computers respects quota only while keeping local problems visible", async () => {
   const a = account({ quota_only: true });
-  const reported = { id: a.id, name: "Team", extension: a.extension, source: "home", state: "ok" };
+  const reported = {
+    id: a.id,
+    name: "Team",
+    extension: a.extension,
+    source: "home",
+    state: "ok",
+    quota_only: true,
+  };
   const status = { current: true, accounts: [reported], packages: [], reported_at: "2026-12-25T12:00:00Z" };
   const devices = [
     { id: "a", name: "Studio", online: true, status },
+    { id: "c", name: "Lab", online: false, status },
     {
       id: "b",
       name: "Desk",
@@ -1629,6 +1644,7 @@ test("Linked computers respects quota only while keeping local problems visible"
   });
   await painted();
   expect(page.text()).toContain("Last report · Quota only");
+  expect(page.text()).toContain("Before disconnect · Quota only");
   expect(page.text()).toContain("Last report · Turned off");
   expect(page.text()).not.toContain("Last report · Ready");
 });

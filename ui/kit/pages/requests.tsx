@@ -54,7 +54,7 @@ import {
 } from "./activity";
 import { FilterChip, type FilterChoice, FilterMenu, type FilterOption } from "./activityChips";
 import { RecordOff, recordOffReason } from "./activityParts";
-import { activityComputerNames, shownNames } from "./computers";
+import { activityComputerNames } from "./computers";
 import { TRACE_SHAPE } from "./logs.helpers";
 import { causesOf, RequestCauses } from "./requestCauses";
 import { RequestPane } from "./requestPane";
@@ -276,7 +276,6 @@ function RequestHistory() {
     !devices.loading && (!followingDevices || devices.phase === "failed"),
   );
   const currentDevices = devices.phase === "ready" ? devices.data?.devices : undefined;
-  const linked = shownNames(currentDevices ?? [], p);
   const keys = useLoad("keys", api.clientKeys);
   const packages = useLoad("packages", api.packages);
   const settings = useLoad("settings", api.coreSettings);
@@ -332,9 +331,22 @@ function RequestHistory() {
     filters.device,
     filters.until ? Date.parse(filters.until) : undefined,
   ).filter((d) => !otherFilters || shown?.rows.some((e) => e.device === d.id));
-  const deviceNames = activityComputerNames(currentDevices, summary.data?.devices, p);
-  const link = useLocalLink(deviceNames.size > 0 || !!filters.device || !!local);
+  const link = useLocalLink(
+    !!(
+      currentDevices?.length ||
+      summary.data?.devices?.length ||
+      filters.device ||
+      opened ||
+      shown?.rows.some((e) => e.device)
+    ),
+  );
   const here = link?.core_id;
+  const deviceNames = activityComputerNames(currentDevices, summary.data?.devices, p, {
+    homeId: devices.loading ? undefined : link?.homeId,
+    events: shown?.rows,
+  });
+  const linked = new Map(currentDevices?.map((d) => [d.id, deviceNames.get(d.id) ?? p.id(d.name)]));
+  const computerName = (e: UsageEvent) => (e.device && deviceNames.get(e.device)) || p.id(e.device_name);
   const computer = local ? here : opened?.device;
   const gone = answer !== undefined && answer.seq === undefined;
   const seek = opened || gone ? "" : want;
@@ -1001,14 +1013,15 @@ function RequestHistory() {
       groups.push({ group: filters.reason, count: 0, accounts: [], models: [] });
     return groups;
   }, [seen, filters.reason]);
+  const recordedName = (id: string, stored?: string) => p.id(stored) || naming.byId(id);
   const found = (e: UsageEvent) =>
     matchesSearch(
       e,
       search,
       {
         model: p.text(e.model),
-        computer: p.id(e.device_name),
-        account: e.account ? naming.byId(e.account, e.account_name) : undefined,
+        computer: computerName(e),
+        account: e.account ? recordedName(e.account, e.account_name) : undefined,
         source: requestSource({
           event: e,
           keys: keys.data?.keys,
@@ -1072,7 +1085,7 @@ function RequestHistory() {
     <TableFrame>
       <RequestsTable
         days={days}
-        names={names}
+        names={{ ...names, account: recordedName, computer: computerName }}
         priced={priced}
         open={open}
         isExpanded={isExpanded}
@@ -1260,6 +1273,7 @@ function RequestHistory() {
                 key={opened.seq}
                 event={opened}
                 linked={linked}
+                recordedComputer={computerName(opened)}
                 localName={link?.name}
                 name={naming.byId}
                 choiceName={choiceName}
@@ -1344,7 +1358,7 @@ function RequestHistory() {
             accounts.data,
             keys.data,
             summary.data,
-            currentDevices,
+            ...Array.from(deviceNames).flat(),
             here,
             span,
             !!shown && shown.rows.length === 0,

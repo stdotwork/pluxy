@@ -1,6 +1,6 @@
-import { type ComponentChildren, createContext, type Ref } from "preact";
+import { type ComponentChildren, type ComponentProps, createContext, type Ref } from "preact";
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { PageHeader } from "./base";
+import { PageHeader, Tabs } from "./base";
 import type { Crumb } from "./base/header";
 import { Icon, type IconName } from "./icons";
 import { type PulseTarget, usePulse } from "./pulse";
@@ -207,7 +207,7 @@ export interface FrameHead {
   lead?: ComponentChildren;
   fixedTitle?: boolean;
   view?: string;
-  controls?: ComponentChildren;
+  tabs?: ComponentProps<typeof Tabs<string>>;
   end?: ComponentChildren;
 }
 
@@ -316,6 +316,13 @@ export function AppFrame(props: {
   useRootMark("phone", phone);
   const narrow = useMedia(NARROW);
   const crowded = useMedia(CROWDED);
+  const side = !crowded && themes.resolved.layout.tabs === "side";
+  const selectedTab = useRef<HTMLButtonElement>(null);
+  const held = selectedTab.current && selectedTab.current === document.activeElement;
+  useLayoutEffect(() => {
+    if (held && document.activeElement === document.body) selectedTab.current?.focus({ preventScroll: true });
+  }, [side]);
+  const tabs = props.head.tabs && <Tabs {...props.head.tabs} vertical={side} selectedRef={selectedTab} />;
   const shown = phone ? "phone" : narrow ? "rail" : themes.resolved.layout.nav;
   const icons = shown === "rail" || (shown === "top" && crowded);
   const resizable = shown === "sidebar";
@@ -417,7 +424,7 @@ export function AppFrame(props: {
             sidebar={() => frame.current?.querySelector<HTMLElement>("[data-slot=sidebar]") ?? null}
           />
         )}
-        <div class="frame-body" data-width={pageWidth} data-controls={props.head.controls ? "" : undefined}>
+        <div class="frame-body" data-width={pageWidth} data-controls={tabs && !side ? "" : undefined}>
           <PageHeader
             title={title}
             icon={props.head.icon}
@@ -425,7 +432,7 @@ export function AppFrame(props: {
             lead={props.head.lead}
             titleLabel={label}
             focusable
-            controls={props.head.controls}
+            controls={!side && tabs}
             view={pageFrame?.view}
             end={props.head.end}
             refresh={
@@ -450,7 +457,15 @@ export function AppFrame(props: {
             </a>
           )}
           {props.notice}
-          <main class="main" data-part="main" data-pane tabIndex={-1} ref={pane}>
+          <main
+            class="main"
+            data-part="main"
+            data-pane
+            data-side-tabs={side && tabs ? "" : undefined}
+            tabIndex={-1}
+            ref={pane}
+          >
+            {side && tabs}
             <HeadContext.Provider value={slot.head}>
               <FrameContext.Provider value={framed.slot}>
                 <RefreshContext.Provider value={props.refresh}>

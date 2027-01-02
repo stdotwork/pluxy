@@ -287,7 +287,7 @@ test("with many computers the map stays short, the list has them all, and the fi
   await expect(rows).toHaveCount(1);
   await expect(rows).toContainText("machine-07");
   await page.getByRole("radio", { name: "All 21" }).check();
-  await page.getByRole("searchbox", { name: "Find a computer or group" }).fill("machine-19");
+  await page.getByRole("searchbox", { name: "Computer, group or version" }).fill("machine-19");
   await rows.press("Enter");
   await expect(details).toBeVisible();
   await page.getByRole("radio", { name: "Map", exact: true }).check();
@@ -295,6 +295,142 @@ test("with many computers the map stays short, the list has them all, and the fi
   await page.setViewportSize({ width: 390, height: 800 });
   await details.getByRole("button", { name: "Back to the map" }).click();
   await expect(map.getByRole("button", { name: /^14 more computers/ })).toBeFocused();
+});
+
+test("a phone reviews only the updates in the filtered list and sends exactly those requests", async ({
+  page,
+}) => {
+  const linked = new Date().toISOString();
+  const devices = Array.from({ length: 24 }, (_, i) => {
+    const n = i + 1;
+    const old = [5, 9, 17, 23].includes(n);
+    return {
+      id: String(n).padEnd(32, "a"),
+      name: `workstation-${n}`,
+      group: n % 3 ? "Production" : "Animation",
+      linked_at: linked,
+      since: linked,
+      online: true,
+      match: "one-two-three",
+      version: old ? "1.4.0" : "1.5.0",
+      update: old ? { allowed: true, state: "ready", latest: "1.5.0" } : undefined,
+    };
+  });
+  const sent: string[] = [];
+  await page.route("**/v0/management/devices/*/update", async (route) => {
+    expect(route.request().method()).toBe("POST");
+    const path = new URL(route.request().url()).pathname;
+    sent.push(path);
+    await route.fulfill({ status: sent.length <= 3 && !path.includes("/23") ? 409 : 202, json: {} });
+  });
+  await page.route("**/v0/management/devices", async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...(await response.json()), devices } });
+  });
+  await page.setViewportSize({ width: 320, height: 740 });
+  await openPanel(page, core);
+  await signIn(page, core);
+  await goTo(page, "Devices");
+  const review = page.getByRole("button", { name: /^Review updates/ });
+  const dialog = page.getByRole("dialog");
+  await expect(review).toHaveText("Review updates (4)");
+  await page.getByRole("radio", { name: "List", exact: true }).check();
+  const search = page.getByRole("searchbox", { name: "Computer, group or version" });
+  await search.fill("1.4.0");
+  const rows = page.locator(".dlist-row");
+  await expect(rows).toHaveCount(4);
+  await page.getByRole("radio", { name: "Older pluxy 4" }).check();
+  await search.fill("absent");
+  await expect(rows).toHaveCount(0);
+  await expect(review).toHaveCount(0);
+  await search.fill("Animation");
+  await expect(page.getByRole("button", { name: "Update workstation-9" })).toBeVisible();
+  await search.fill("Production");
+  await expect(rows).toHaveCount(3);
+  await review.click();
+  await expect(dialog.getByRole("listitem")).toHaveCount(3);
+  await expect(dialog).toContainText("Production");
+  await expect(dialog).not.toContainText("Animation");
+  await expect(dialog).toContainText("1.4.0 → 1.5.0");
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(review).toBeFocused();
+  expect(sent).toEqual([]);
+  await review.press("Enter");
+  const confirm = dialog.getByRole("button", { name: "Update 3 computers" });
+  await expect(confirm).toBeInViewport({ ratio: 1 });
+  await confirm.click();
+  await expect(page.getByText("Requested · workstation-23")).toBeVisible();
+  const path = (n: number) => `/v0/management/devices/${String(n).padEnd(32, "a")}/update`;
+  expect(sent.slice().sort()).toEqual([5, 17, 23].map(path).sort());
+  await page.getByRole("button", { name: "Review retries (2)" }).click();
+  await expect(dialog.getByRole("listitem")).toHaveCount(2);
+  await expect(dialog).not.toContainText("workstation-23");
+  expect(sent).toHaveLength(3);
+  await dialog.getByRole("button", { name: "Retry 2 updates" }).click();
+  await expect(page.getByText("Requested · workstation-17")).toBeVisible();
+  expect(sent.slice(3).sort()).toEqual([5, 17].map(path).sort());
+  await page.getByRole("button", { name: "Dismiss" }).click();
+  await goTo(page, "General");
+  await page.getByRole("switch", { name: "Hide names" }).check();
+  await closeSettings(page);
+  await review.click();
+  await expect(dialog.getByRole("listitem")).toHaveCount(4);
+  await expect(dialog).not.toContainText(/Production|Animation|workstation-/);
+  await page.keyboard.press("Escape");
+  await expect(review).toBeFocused();
+});
+
+test("holding Space through a refresh cannot switch from reviewing to sending or switch the recipient", async ({
+  page,
+}) => {
+  const linked = new Date().toISOString();
+  const devices = ["Desk", "Studio"].map((name, i) => ({
+    id: String(i + 1).repeat(32),
+    name,
+    online: true,
+    since: linked,
+    linked_at: linked,
+    match: "one-two-three",
+    version: "1.4.0",
+    update: { allowed: true, state: "ready", latest: "1.5.0" },
+  }));
+  const sent: string[] = [];
+  await page.route("**/v0/management/devices/*/update", async (route) => {
+    sent.push(new URL(route.request().url()).pathname);
+    await route.fulfill({ status: 202, json: {} });
+  });
+  await page.route("**/v0/management/devices", async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...(await response.json()), devices } });
+  });
+  await openPanel(page, core);
+  await signIn(page, core);
+  await goTo(page, "Devices");
+  const action = (name: string) => page.getByRole("button", { name, exact: true });
+  for (const [state, review, verb] of [
+    ["ready", "Review updates (2)", "Update"],
+    ["failed", "Review retries (2)", "Retry"],
+  ] as const) {
+    for (const d of devices) {
+      d.online = true;
+      d.update.state = state;
+    }
+    await page.getByRole("button", { name: /^Refresh/ }).click();
+    await action(review).focus();
+    for (const next of ["Desk", "Studio"]) {
+      await page.keyboard.down("Space");
+      try {
+        for (const d of devices) d.online = d.name === next;
+        await core.mgmt(next === "Desk" ? "POST" : "DELETE", "/devices/linking", {});
+        await expect(action(`${verb} ${next}`)).toBeVisible();
+      } finally {
+        await page.keyboard.up("Space");
+      }
+      await expect(action(`${verb} ${next}`)).not.toBeFocused();
+      await action(`${verb} ${next}`).focus();
+    }
+  }
+  expect(sent).toEqual([]);
 });
 
 test("a computer's details lead to its usage, by name also with no requests", async ({ page }) => {
@@ -322,7 +458,7 @@ test("a small home can find a device, switch views and return to the same filter
     await goTo(page, "Devices");
     const list = page.getByRole("radio", { name: "List", exact: true });
     await list.check();
-    const search = page.getByRole("searchbox", { name: "Find a computer or group" });
+    const search = page.getByRole("searchbox", { name: "Computer, group or version" });
     await search.fill("stud");
     expect(new URL(page.url()).hash).toBe("#/devices?view=list");
     const row = page.locator(".dlist-row");
@@ -546,6 +682,13 @@ test("Sharing compares a chosen account, keeps filters and focus on a phone, and
     const picker = section.getByRole("combobox", { name: "Account" });
     await expect(section.getByRole("listitem")).toHaveCount(100);
     await page.setViewportSize({ width: 320, height: 740 });
+    await section.getByRole("button", { name: "Compare accounts" }).click();
+    const comparison = section.getByRole("button", { name: /sharing-b/ });
+    await expect(comparison).toContainText("studio-100");
+    await expect(section.getByRole("button", { name: /sharing-a/ })).toContainText("+94 more");
+    expect(await comparison.evaluate((el) => el.getBoundingClientRect().right)).toBeLessThanOrEqual(320);
+    await comparison.press("Enter");
+    await expect(picker).toContainText("sharing-b");
     await picker.press("End");
     await picker.press("Enter");
     await expect(picker).toContainText("sharing-b");
@@ -661,7 +804,7 @@ test("computer searches stay with this core and privacy mode, including on Back"
     await openPanel(page, core);
     await signIn(page, core);
     await page.goto(`${core.base}/panel/#/devices?find=studio`);
-    const search = page.getByRole("searchbox", { name: "Find a computer or group" });
+    const search = page.getByRole("searchbox", { name: "Computer, group or version" });
     await expect(search).toHaveValue("studio");
     await expect(page).toHaveURL(`${core.base}/panel/#/devices?view=list`);
     await goTo(page, "Usage");

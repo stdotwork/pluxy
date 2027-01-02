@@ -104,7 +104,7 @@ const t = strings("devicePanel", {
   removeAll: "This computer will get no accounts from home.",
   old: "This computer runs an older pluxy than your home. Update pluxy on it to get the same fixes there.",
   unlink: "Unlink",
-  unlinkQuestion: "Unlink {name}? It stops using this pluxy's accounts at once.",
+  unlinkQuestion: "Unlink {name}? If offline, it may keep using shared accounts until it contacts this home.",
   homeAbout:
     "This pluxy keeps the sign-ins and lends them to your other computers. They send their requests straight to the providers, so they do not wait for this one.",
   homeOff: "While this home is offline, existing sign-ins may work until they expire.",

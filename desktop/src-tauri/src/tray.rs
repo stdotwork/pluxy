@@ -1,4 +1,4 @@
-use crate::conn::{Mode, View};
+use crate::conn::{Caller, Mode, View};
 #[cfg(native_stack)]
 use crate::launcher;
 #[cfg(feature = "native-test")]
@@ -6,6 +6,7 @@ use crate::native_test;
 use crate::panel::{self, Panel};
 use crate::tray_lines::{self, Live};
 use crate::{long_conn, open_window, open_window_at, quit, App, DISPLAY_NAME, MAIN};
+use crate::{privacy, Destination};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::sync::Mutex;
@@ -28,7 +29,6 @@ pub(crate) struct Tray {
     quit_item: Mutex<Option<MenuItem<Wry>>>,
     menu: Mutex<Option<Menu<Wry>>>,
     live_items: Mutex<Vec<MenuItem<Wry>>>,
-    live: Mutex<Live>,
     tooltip: Mutex<String>,
     wake: Mutex<Option<Sender<()>>>,
     panel: Mutex<Panel>,
@@ -56,7 +56,7 @@ impl Tray {
     }
 }
 
-fn status_text(v: &View) -> String {
+fn status_text(v: &View, hidden: bool) -> String {
     if v.keyring_pending {
         return "pluxy: Waiting for the keyring".into();
     }
@@ -65,7 +65,7 @@ fn status_text(v: &View) -> String {
     }
     match (v.mode, &v.target, &v.core) {
         (Some(Mode::Managed), Some(t), Some(c)) if c.state == "running" => {
-            format!("pluxy: Running ({})", host_of(t))
+            format!("pluxy: Running ({})", host_of(t, hidden))
         }
         (Some(Mode::Managed), _, Some(c)) if c.state == "missing" => "pluxy: Not installed".into(),
         (Some(Mode::Managed), _, Some(c)) if c.state == "paused" => {
@@ -74,23 +74,23 @@ fn status_text(v: &View) -> String {
         (Some(Mode::Managed), _, Some(c)) if c.state == "recovering" => "pluxy: Restarting".into(),
         (Some(Mode::Managed), _, _) => "pluxy: Stopped".into(),
         (Some(Mode::Local | Mode::Remote), Some(t), _) if v.signed_in => {
-            format!("pluxy: Signed in to {}", host_of(t))
+            format!("pluxy: Signed in to {}", host_of(t, hidden))
         }
         _ => "pluxy: Not connected".into(),
     }
 }
 
-fn host_of(address: &str) -> String {
+fn host_of(address: &str, hidden: bool) -> String {
     Url::parse(address)
         .ok()
         .and_then(|u| {
-            let host = u.host_str()?.to_string();
+            let host = name(u.host_str()?, hidden);
             Some(match u.port() {
                 Some(p) => format!("{host}:{p}"),
                 None => host,
             })
         })
-        .unwrap_or_else(|| address.to_string())
+        .unwrap_or_else(|| name(address, hidden))
 }
 
 fn quit_text(v: &View) -> &'static str {
@@ -101,13 +101,94 @@ fn quit_text(v: &View) -> &'static str {
     }
 }
 
+fn name(value: &str, hidden: bool) -> String {
+    if hidden {
+        privacy::mask(value)
+    } else {
+        value.to_owned()
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Source {
+    connection: String,
+    revision: u64,
+    pub hidden: bool,
+    pub computer: String,
+}
+
+impl Source {
+    fn from_view(view: &View, hidden: bool) -> Option<Self> {
+        if !view.signed_in || view.other_core {
+            return None;
+        }
+        let computer = if let Some(home) = &view.home {
+            let home = name(home, hidden);
+            #[cfg(native_stack)]
+            let home = crate::confirmation::escape_format_characters(&home);
+            format!("Your home, {home}")
+        } else if view.mode == Some(Mode::Managed) {
+            "This device".to_owned()
+        } else {
+            host_of(view.target.as_deref()?, hidden)
+        };
+        Some(Self {
+            connection: view.connection.clone()?,
+            revision: view.revision,
+            hidden,
+            computer,
+        })
+    }
+
+    pub fn start(app: &AppHandle) -> (Option<Self>, Caller) {
+        let hidden = crate::sync_privacy(app, None).unwrap_or(true);
+        let st = app.state::<App>();
+        let conn = st.conn.grab();
+        (Self::from_view(&conn.action_view(), hidden), conn.caller())
+    }
+
+    pub fn current(&self, app: &AppHandle) -> bool {
+        let st = app.state::<App>();
+        !st.quitting.load(Ordering::SeqCst)
+            && st.hide_names.load(Ordering::SeqCst) == self.hidden
+            && st
+                .conn
+                .try_action_view()
+                .is_some_and(|view| Self::from_view(&view, self.hidden).as_ref() == Some(self))
+    }
+
+    fn menu_destination(&self, id: &str) -> Option<Destination> {
+        let (item, revision) = id.split_once(':')?;
+        if revision.parse::<u64>().ok()? != self.revision {
+            return None;
+        }
+        match item {
+            "needs" => Some(self.destination("#/accounts?show=needs")),
+            "asking" => Some(self.destination("#/devices")),
+            _ => None,
+        }
+    }
+
+    pub fn destination(&self, page: &'static str) -> Destination {
+        Destination {
+            connection: self.connection.clone(),
+            page,
+        }
+    }
+}
+
 #[derive(Default)]
 struct Shown {
     view: Option<View>,
+    source: Option<Source>,
+    hidden: bool,
+    live: Live,
+    #[cfg(any(target_os = "linux", windows))]
+    seen: crate::alerts::Seen,
 }
 
 impl Shown {
-    fn offer(&mut self, v: View) -> bool {
+    fn offer(&mut self, v: View, hidden: bool) -> bool {
         if self
             .view
             .as_ref()
@@ -115,15 +196,30 @@ impl Shown {
         {
             return false;
         }
+        let source = Source::from_view(&v, hidden);
+        if self.source != source {
+            self.live = Live::default();
+            self.source = source;
+        }
+        self.hidden = hidden;
         self.view = Some(v);
         true
+    }
+
+    fn accept(&mut self, source: &Source, live: Live) -> Option<bool> {
+        if self.source.as_ref() != Some(source) {
+            return None;
+        }
+        let changed = self.live != live;
+        self.live = live;
+        Some(changed)
     }
 }
 
 const CORE_ACTIONS: [&str; 3] = ["core-start", "core-stop", "core-restart"];
 const CORE_ACTION_TEXT: [&str; 3] = ["Start pluxy", "Stop pluxy", "Restart pluxy"];
 
-fn presentation(v: &View, busy: bool) -> (String, [bool; 3]) {
+fn presentation(v: &View, busy: bool, hidden: bool) -> (String, [bool; 3]) {
     let managed = v.mode == Some(Mode::Managed);
     if managed && busy {
         return ("pluxy: Working…".into(), [false; 3]);
@@ -132,7 +228,7 @@ fn presentation(v: &View, busy: bool) -> (String, [bool; 3]) {
     let running = state == Some("running");
     let recovering = state == Some("recovering");
     (
-        status_text(v),
+        status_text(v, hidden),
         [
             managed && !running,
             managed && (running || recovering),
@@ -147,87 +243,107 @@ pub(crate) fn refresh_live(app: &AppHandle) {
     }
 }
 
-pub(crate) fn show(app: &AppHandle, v: View) {
-    refresh_live(app);
+pub(crate) fn show(app: &AppHandle, update: Option<View>) {
     let handle = app.clone();
     let _ = app.run_on_main_thread(move || {
         let st = handle.state::<App>();
         let mut shown = st.tray.shown.lock().unwrap();
-        if shown.offer(v) {
+        let Some(v) = update.or_else(|| shown.view.take()) else {
+            return;
+        };
+        if shown.offer(v, st.hide_names.load(Ordering::SeqCst)) {
             apply(&handle, &shown);
+            #[cfg(target_os = "linux")]
+            crate::quick::changed(shown.source.as_ref());
+            refresh_live(&handle);
         }
     });
 }
 
-#[derive(Default)]
-struct Told {
+struct Poll {
+    live: Live,
     #[cfg(any(target_os = "linux", windows))]
-    seen: crate::alerts::Seen,
+    glance: Option<serde_json::Value>,
+    #[cfg(any(target_os = "linux", windows))]
+    accounts: Option<serde_json::Value>,
+    #[cfg(any(target_os = "linux", windows))]
+    outages: Option<serde_json::Value>,
 }
 
-fn read_live(app: &AppHandle, told: &mut Told) -> Live {
-    let caller = app.state::<App>().conn.grab().caller();
-    if !caller.signed_in() {
-        return Live::default();
-    }
+fn read_live(caller: &Caller, hidden: bool) -> Poll {
     let body = |path: &str| {
         let r = caller.call_within("GET", path, LIVE_WITHIN);
         (r.status == 200).then_some(r.body).flatten()
     };
     let glance = body("/glance");
     #[cfg(any(target_os = "linux", windows))]
-    if let Some(glance) = &glance {
-        told.tell(app, glance, body);
-    }
-    #[cfg(not(any(target_os = "linux", windows)))]
-    let _ = told;
-    Live::read(glance.as_ref(), body("/pieces?slot=tray").as_ref())
-}
-
-#[cfg(any(target_os = "linux", windows))]
-impl Told {
-    fn tell(
-        &mut self,
-        app: &AppHandle,
-        glance: &serde_json::Value,
-        body: impl Fn(&str) -> Option<serde_json::Value>,
-    ) {
-        let st = app.state::<App>();
-        let core = st.conn.read().connection.unwrap_or_default();
-        let nobody_needs = glance.get("needs_you").and_then(serde_json::Value::as_u64) == Some(0);
-        let accounts = if nobody_needs {
+    let accounts = glance.as_ref().and_then(|g| {
+        if g["needs_you"] == 0 {
             Some(serde_json::json!({ "accounts": [] }))
         } else {
             body("/accounts")
-        };
-        let alerts = self.seen.read(
+        }
+    });
+    Poll {
+        live: Live::read(glance.as_ref(), body("/pieces?slot=tray").as_ref(), hidden),
+        #[cfg(any(target_os = "linux", windows))]
+        accounts,
+        #[cfg(any(target_os = "linux", windows))]
+        outages: glance.as_ref().and_then(|_| body("/outages")),
+        #[cfg(any(target_os = "linux", windows))]
+        glance,
+    }
+}
+
+fn publish(app: &AppHandle, source: Source, poll: Poll) {
+    if !source.current(app) {
+        return;
+    }
+    let st = app.state::<App>();
+    let mut shown = st.tray.shown.lock().unwrap();
+    let Some(changed) = shown.accept(&source, poll.live) else {
+        return;
+    };
+    #[cfg(any(target_os = "linux", windows))]
+    if let Some(glance) = poll.glance.as_ref() {
+        let mut alerts = shown.seen.read(
             &crate::alerts::Reading {
-                core: &core,
+                core: &source.connection,
+                hidden: source.hidden,
                 glance,
-                accounts: accounts.as_ref(),
-                outages: body("/outages").as_ref(),
+                accounts: poll.accounts.as_ref(),
+                outages: poll.outages.as_ref(),
             },
             crate::notify::clock,
         );
         if !alerts.is_empty() && st.window.lock().unwrap().prefs.notifications {
-            crate::notify::tell(app, alerts);
+            for alert in &mut alerts {
+                alert.title = format!("{} · {}", source.computer, alert.title);
+            }
+            crate::notify::tell(app, &source, alerts);
         }
+    }
+    if changed {
+        apply(app, &shown);
     }
 }
 
 fn follow_live(app: AppHandle, wake: mpsc::Receiver<()>) {
-    let mut told = Told::default();
     loop {
         if app.state::<App>().quitting.load(Ordering::SeqCst) {
             return;
         }
-        let live = read_live(&app, &mut told);
-        crate::follow_other_core(&app);
-        let st = app.state::<App>();
-        let changed = std::mem::replace(&mut *st.tray.live.lock().unwrap(), live.clone()) != live;
-        if changed {
-            refresh(&app);
+        let (source, caller) = Source::start(&app);
+        if let Some(source) = source {
+            let poll = read_live(&caller, source.hidden);
+            crate::follow_other_core(&app);
+            let handle = app.clone();
+            let _ = app.run_on_main_thread(move || publish(&handle, source, poll));
+        } else if caller.signed_in() {
+            caller.call_within("GET", "/glance", LIVE_WITHIN);
+            crate::follow_other_core(&app);
         }
+        drop(caller);
         match wake.recv_timeout(LIVE_EVERY) {
             Err(RecvTimeoutError::Disconnected) => return,
             _ => while wake.try_recv().is_ok() {},
@@ -248,7 +364,7 @@ fn menu_text(line: &str) -> String {
     line.replace('&', "&&")
 }
 
-fn place_live(app: &AppHandle, live: &Live) -> bool {
+fn place_live(app: &AppHandle, live: &Live, revision: u64) -> bool {
     let st = app.state::<App>();
     let lines: Vec<String> = live.lines().iter().map(|l| menu_text(l)).collect();
     let mut items = st.tray.live_items.lock().unwrap();
@@ -270,9 +386,9 @@ fn place_live(app: &AppHandle, live: &Live) -> bool {
     let asking = live.asking.as_deref().map(menu_text);
     for (at, line) in lines.iter().enumerate() {
         let (id, acts) = if at == 0 && needs.as_ref() == Some(line) {
-            ("needs".to_string(), live.needs_you.unwrap_or(0) > 0)
+            (format!("needs:{revision}"), live.needs_you.unwrap_or(0) > 0)
         } else if asking.as_ref() == Some(line) {
-            ("asking".to_string(), true)
+            (format!("asking:{revision}"), true)
         } else {
             (format!("live:{at}"), false)
         };
@@ -338,10 +454,10 @@ fn apply(app: &AppHandle, shown: &Shown) {
         return;
     };
     let st = app.state::<App>();
-    let (text, enabled) = presentation(v, st.tray.busy.load(Ordering::SeqCst));
-    let live = st.tray.live.lock().unwrap().clone();
-    let tooltip = tray_lines::tooltip(&text, &live);
-    let placed = place_live(app, &live);
+    let (text, enabled) = presentation(v, st.tray.busy.load(Ordering::SeqCst), shown.hidden);
+    let live = &shown.live;
+    let tooltip = tray_lines::tooltip(&text, live);
+    let placed = place_live(app, live, v.revision);
     if place_tooltip(app, tooltip.clone()) || placed {
         #[cfg(feature = "native-test")]
         native_test::log(
@@ -391,7 +507,7 @@ fn core_action(app: &AppHandle, action: &str) {
         let before = st.conn.grab().view();
         if st.quitting.load(Ordering::SeqCst) {
             refused(&action, before.mode, "quitting");
-        } else if !presentation(&before, false).1[index] {
+        } else if !presentation(&before, false, false).1[index] {
             refused(&action, before.mode, "disabled");
         } else {
             #[cfg(feature = "native-test")]
@@ -427,7 +543,9 @@ pub(crate) fn item_acts(id: &str, quitting: bool) -> bool {
         || !(matches!(
             id,
             "open" | "quick" | "refresh" | "needs" | "asking" | "quit"
-        ) || id.starts_with("launch:"))
+        ) || id.starts_with("launch:")
+            || id.starts_with("needs:")
+            || id.starts_with("asking:"))
 }
 
 pub(crate) fn usable(app: &AppHandle) -> Result<(), String> {
@@ -613,11 +731,19 @@ fn menu(app: &AppHandle, id: &str) {
         #[cfg(target_os = "linux")]
         "quick" => crate::quick::open(app),
         "refresh" => refresh_live(app),
-        "needs" => {
-            let _ = open_window_at(app, "#/accounts?show=needs");
-        }
-        "asking" => {
-            let _ = open_window_at(app, "#/devices");
+        id if id.starts_with("needs:") || id.starts_with("asking:") => {
+            let st = app.state::<App>();
+            let destination = st
+                .tray
+                .shown
+                .lock()
+                .unwrap()
+                .source
+                .as_ref()
+                .and_then(|s| s.menu_destination(id));
+            if let Some(destination) = destination {
+                let _ = open_window_at(app, destination);
+            }
         }
         "core-start" | "core-stop" | "core-restart" => core_action(app, id),
         "quit" => quit(app),

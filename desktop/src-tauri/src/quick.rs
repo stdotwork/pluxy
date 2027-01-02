@@ -1,10 +1,10 @@
-use crate::{open_window_at, privacy, privacy_file, App};
+use crate::{open_window_at, tray::Source};
 use gtk::prelude::*;
 use serde_json::Value;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::Duration;
-use tauri::{AppHandle, Manager};
+use tauri::AppHandle;
 
 #[derive(PartialEq)]
 struct Account {
@@ -19,7 +19,7 @@ struct Account {
 
 #[derive(PartialEq)]
 struct Snapshot {
-    connection: String,
+    source: Source,
     activity: String,
     accounts: Vec<Account>,
 }
@@ -52,11 +52,7 @@ fn account(a: &Value, glance: &Value, hidden: bool) -> Option<Account> {
         .filter(|n| !n.is_empty())
         .or_else(|| a["name"].as_str())
         .unwrap_or(id);
-    let name = if hidden {
-        privacy::mask(label)
-    } else {
-        label.to_owned()
-    };
+    let name = crate::alerts::account_name(a, label, hidden);
     let service =
         crate::alerts::provider_name(glance, a["extension"].as_str().unwrap_or("Account"));
     let off = a["disabled"] == true;
@@ -85,21 +81,14 @@ fn account(a: &Value, glance: &Value, hidden: bool) -> Option<Account> {
     })
 }
 
-fn snapshot(app: &AppHandle, change: Option<(String, String, bool)>) -> Result<Snapshot, String> {
-    let st = app.state::<App>();
-    let (caller, connection) = {
-        let mut conn = st.conn.grab();
-        (
-            conn.caller(),
-            conn.view()
-                .connection
-                .ok_or("Connect to pluxy to see accounts.")?,
-        )
+fn snapshot(app: &AppHandle, change: Option<(Source, String, bool)>) -> Result<Snapshot, String> {
+    let (Some(source), caller) = Source::start(app) else {
+        return Err("Connect to pluxy to see accounts.".into());
     };
     if let Some((from, id, off)) = change {
         let mut path = url::Url::parse("http://localhost/accounts").unwrap();
         path.path_segments_mut().unwrap().push(&id);
-        if connection != from {
+        if source != from || !source.current(app) {
             return Err("Connection changed. Refresh and try again.".into());
         }
         let r = caller.call(
@@ -116,7 +105,7 @@ fn snapshot(app: &AppHandle, change: Option<(String, String, bool)>) -> Result<S
         let r = caller.call_within("GET", path, Duration::from_secs(5));
         (r.status == 200).then_some(r.body).flatten()
     };
-    let hidden = privacy_file(app).map_or(true, |p| privacy::load(&p));
+    let hidden = source.hidden;
     let list = get("/accounts").ok_or("Can't reach pluxy. Check the connection and refresh.")?;
     let glance = get("/glance").unwrap_or_default();
     let mut accounts: Vec<_> = list["accounts"]
@@ -147,7 +136,7 @@ fn snapshot(app: &AppHandle, change: Option<(String, String, bool)>) -> Result<S
         }
     };
     Ok(Snapshot {
-        connection,
+        source,
         activity,
         accounts,
     })
@@ -164,7 +153,9 @@ fn label(text: &str) -> gtk::Label {
 struct View {
     window: gtk::Window,
     list: gtk::Box,
+    computer: gtk::Label,
     activity: gtk::Label,
+    navigation: gtk::Box,
     refresh: gtk::Button,
     busy: Cell<bool>,
     shown: RefCell<Option<Snapshot>>,
@@ -172,12 +163,34 @@ struct View {
 }
 
 impl View {
-    fn load(self: &Rc<Self>, change: Option<(String, String, bool)>) {
-        if self.busy.replace(true) {
+    fn clear(&self, message: &str) {
+        self.shown.take();
+        self.computer.set_text("");
+        self.computer.set_tooltip_text(None);
+        self.activity.set_text(message);
+        self.activity.set_tooltip_text(Some(message));
+        self.navigation.set_sensitive(false);
+        for child in self.list.children() {
+            self.list.remove(&child);
+        }
+    }
+
+    fn load(self: &Rc<Self>, change: Option<(Source, String, bool)>) {
+        if self.busy.get() {
             return;
         }
+        if self
+            .shown
+            .borrow()
+            .as_ref()
+            .is_some_and(|old| !old.source.current(&self.app))
+        {
+            self.clear("Checking pluxy…");
+        }
+        self.busy.set(true);
         self.refresh.set_sensitive(false);
         self.list.set_sensitive(false);
+        self.navigation.set_sensitive(false);
         let app = self.app.clone();
         let weak = Rc::downgrade(self);
         gtk::glib::MainContext::default().spawn_local(async move {
@@ -186,25 +199,26 @@ impl View {
             view.busy.set(false);
             view.refresh.set_sensitive(true);
             match result.unwrap_or_else(|_| Err("Could not refresh.".into())) {
+                Ok(data) if !data.source.current(&view.app) => view.clear(CHANGED),
                 Ok(data) => {
                     view.show(data);
                     view.list.set_sensitive(true);
+                    view.navigation.set_sensitive(true);
                 }
-                Err(message) => {
-                    view.activity.set_text(&message);
-                    view.activity.set_tooltip_text(Some(&message));
-                }
+                Err(message) => view.clear(&message),
             }
         });
     }
 
     fn show(self: &Rc<Self>, data: Snapshot) {
+        self.computer.set_text(&data.source.computer);
+        self.computer.set_tooltip_text(Some(&data.source.computer));
         self.activity.set_text(&data.activity);
         self.activity.set_tooltip_text(Some(&data.activity));
         let mut old = self.shown.borrow_mut();
         if old
             .as_ref()
-            .is_some_and(|o| o.connection == data.connection && o.accounts == data.accounts)
+            .is_some_and(|o| o.source == data.source && o.accounts == data.accounts)
         {
             return;
         }
@@ -252,7 +266,7 @@ impl View {
                 toggle.set_tooltip_text(Some("Manage this account at its source."));
             }
             let weak = Rc::downgrade(self);
-            let action = (data.connection.clone(), a.id.clone(), !a.off);
+            let action = (data.source.clone(), a.id.clone(), !a.off);
             toggle.connect_clicked(move |_| {
                 if let Some(view) = weak.upgrade() {
                     view.load(Some(action.clone()))
@@ -267,6 +281,23 @@ impl View {
 }
 
 thread_local! { static OPEN: RefCell<Option<Rc<View>>> = const { RefCell::new(None) }; }
+
+const CHANGED: &str = "Connection changed. Refresh to see accounts.";
+
+pub(crate) fn changed(source: Option<&Source>) {
+    OPEN.with_borrow(|slot| {
+        if let Some(view) = slot {
+            if view
+                .shown
+                .borrow()
+                .as_ref()
+                .is_some_and(|old| Some(&old.source) != source)
+            {
+                view.clear(CHANGED);
+            }
+        }
+    });
+}
 
 pub(crate) fn open(app: &AppHandle) {
     if OPEN.with_borrow(|slot| {
@@ -303,8 +334,12 @@ pub(crate) fn open(app: &AppHandle) {
     let body = gtk::Box::new(gtk::Orientation::Vertical, 12);
     body.set_border_width(16);
     let top = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    let summary = gtk::Box::new(gtk::Orientation::Vertical, 2);
+    let computer = label("");
     let activity = label("Checking pluxy…");
-    top.pack_start(&activity, true, true, 0);
+    summary.add(&computer);
+    summary.add(&activity);
+    top.pack_start(&summary, true, true, 0);
     let refresh = gtk::Button::with_label("Refresh");
     top.add(&refresh);
     body.add(&top);
@@ -315,34 +350,45 @@ pub(crate) fn open(app: &AppHandle) {
     scroll.add(&list);
     body.pack_start(&scroll, true, true, 0);
     let bottom = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    bottom.set_sensitive(false);
+    body.add(&bottom);
+    window.add(&body);
+    let view = Rc::new(View {
+        window,
+        list,
+        computer,
+        activity,
+        navigation: bottom,
+        refresh,
+        busy: Cell::new(false),
+        shown: RefCell::new(None),
+        app: app.clone(),
+    });
     for (title, page) in [
         ("Accounts", "#/accounts"),
         ("Needs you", "#/accounts?show=needs"),
         ("Requests", "#/requests"),
     ] {
         let button = gtk::Button::with_label(title);
-        let handle = app.clone();
-        let weak = window.downgrade();
+        let weak = Rc::downgrade(&view);
         button.connect_clicked(move |_| {
-            if open_window_at(&handle, page).is_ok() {
-                if let Some(w) = weak.upgrade() {
-                    w.close();
+            let Some(view) = weak.upgrade() else { return };
+            if view.busy.get() {
+                return;
+            }
+            let destination = view
+                .shown
+                .borrow()
+                .as_ref()
+                .map(|data| data.source.destination(page));
+            if let Some(destination) = destination {
+                if open_window_at(&view.app, destination).is_ok() {
+                    view.window.close();
                 }
             }
         });
-        bottom.pack_start(&button, true, true, 0);
+        view.navigation.pack_start(&button, true, true, 0);
     }
-    body.add(&bottom);
-    window.add(&body);
-    let view = Rc::new(View {
-        window,
-        list,
-        activity,
-        refresh,
-        busy: Cell::new(false),
-        shown: RefCell::new(None),
-        app: app.clone(),
-    });
     let weak = Rc::downgrade(&view);
     view.refresh.connect_clicked(move |_| {
         if let Some(v) = weak.upgrade() {
@@ -390,6 +436,7 @@ mod tests {
             false,
         )
         .unwrap();
+        assert_eq!(row.name, "other (from home)");
         assert!(!row.changeable);
         assert!(row.off);
         assert_eq!(row.remaining, None);

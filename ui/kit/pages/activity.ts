@@ -40,8 +40,10 @@ const t = strings("activity", {
     one: "{account} succeeded after {count} other account failed.",
     other: "{account} succeeded after {count} other accounts failed.",
   },
-  fallback: "{asked} did not work, so pluxy used its fallback {model} (step {step}).",
-  fallbackUnnamed: "{asked} did not work, so pluxy used its fallback (step {step}).",
+  firstStep: "Tried {model} at step 1.",
+  fallback: "Tried {model} at fallback step {step}.",
+  fallbackUnnamed: "Tried fallback step {step}.",
+  onlyAtStep: "{account} was the only account for step {step}.",
   failedOne: "{account} failed: {word}.",
   failedEvery: "Every account pluxy tried failed.",
   noAccount: "No account could take it.",
@@ -89,6 +91,8 @@ const t = strings("activity", {
   decisionNone: "Tried {tried}. No account answered.",
   decisionThen: "Tried {tried}. Then {account} answered in {time}.",
   decisionAnswered: "{account} answered in {time}.",
+  decisionThenResponded: "Tried {tried}. Then {account} responded in {time}.",
+  decisionResponded: "{account} responded in {time}.",
   hotspotSome: "{count} of the {total} failed requests asked for {model}.",
   hotspotAll: "All {total} failed requests asked for {model}.",
   figRequestsOne: "1 request",
@@ -369,14 +373,7 @@ export function leftOutText(l: UsageLeftOut, now = Date.now()): string {
   }
 }
 
-function fallbackModel(e: UsageEvent): string | undefined {
-  const last = e.tried?.[e.tried.length - 1]?.model;
-  const used = last || e.served_model || e.upstream_model;
-  return used && used !== e.model ? used : undefined;
-}
-
 function reasonOf(e: UsageEvent, account: string): Story["reason"] {
-  const model = (e.chain_step ?? 0) > 1 ? (fallbackModel(e) ?? e.model) : e.model;
   const said = (text: string, order: boolean) => ({ text, order });
   switch (e.why) {
     case "pinned":
@@ -384,7 +381,12 @@ function reasonOf(e: UsageEvent, account: string): Story["reason"] {
     case "session":
       return said(t("whySession", { account }), false);
     case "only":
-      return said(t("whyOnly", { account, model }), false);
+      return said(
+        e.chain_step
+          ? t("onlyAtStep", { account, step: e.chain_step })
+          : t("whyOnly", { account, model: e.model }),
+        false,
+      );
     case "first":
       return said(t("whyFirst", { account }), true);
     case "backup":
@@ -417,11 +419,9 @@ export function whyOf(e: UsageEvent, name: (account: string) => string, now = Da
     lines.push(line);
     rest.push(line);
   };
+  if (step === 1 && e.chain_model) say(t("firstStep", { model: e.chain_model }));
   if (step > 1) {
-    const model = fallbackModel(e);
-    say(
-      model ? t("fallback", { asked: e.model, model, step }) : t("fallbackUnnamed", { asked: e.model, step }),
-    );
+    say(e.chain_model ? t("fallback", { model: e.chain_model, step }) : t("fallbackUnnamed", { step }));
     notes.push(t("fallbackNote", { step }));
   }
   if (!e.failed) {
@@ -489,7 +489,7 @@ export function whyOf(e: UsageEvent, name: (account: string) => string, now = Da
 }
 
 export function decisionOf(
-  e: Pick<UsageEvent, "failed" | "account" | "tried" | "status">,
+  e: Pick<UsageEvent, "failed" | "account" | "tried" | "status" | "reply_note">,
   name: (account: string) => string,
   took: string,
 ): string | undefined {
@@ -502,8 +502,12 @@ export function decisionOf(
   const winner = e.account ?? tried[tried.length - 1]?.account;
   if (!winner) return undefined;
   return failedTries.length > 0
-    ? t("decisionThen", { tried: list, account: name(winner), time: took })
-    : t("decisionAnswered", { account: name(winner), time: took });
+    ? t(e.reply_note ? "decisionThenResponded" : "decisionThen", {
+        tried: list,
+        account: name(winner),
+        time: took,
+      })
+    : t(e.reply_note ? "decisionResponded" : "decisionAnswered", { account: name(winner), time: took });
 }
 
 export const onAnotherComputer = (e: Pick<UsageEvent, "device" | "device_name">) =>

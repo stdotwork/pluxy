@@ -22,6 +22,35 @@ import (
 	"github.com/stdotwork/pluxy/management"
 )
 
+type usageDeviceNames map[string]map[string]bool
+
+func (names usageDeviceNames) record(id, name string) {
+	if id == "" || name == "" {
+		return
+	}
+	if names[name] == nil {
+		names[name] = make(map[string]bool)
+	}
+	names[name][id] = true
+}
+
+func (names usageDeviceNames) label(id, name string, compact bool) string {
+	ids := names[name]
+	if id == "" || len(ids) < 2 {
+		return name
+	}
+	if !compact || len(id) != 32 {
+		return accountShown(id, name)
+	}
+	n := 6
+	for other := range ids {
+		for other != id && n < len(id) && strings.HasPrefix(other, id[:n]) {
+			n++
+		}
+	}
+	return id[:n] + " · " + name
+}
+
 func runUsage(x *invocation) error {
 	if x.opts.buckets < 0 {
 		return usageError{"--buckets must be 0 or greater (0 uses core's default)"}
@@ -66,6 +95,14 @@ func runUsage(x *invocation) error {
 		case "device":
 			header = "DEVICE"
 			groups = withRemainder(u, thisPluxy)
+			names := usageDeviceNames{}
+			for _, g := range groups {
+				names.record(g.Name, g.Label)
+			}
+			compact := x.screen().drawn()
+			for i, g := range groups {
+				groups[i].Label = names.label(g.Name, g.Label, compact)
+			}
 		case "model":
 			header = "MODEL"
 			groups = u.Breakdown
@@ -199,6 +236,7 @@ func runUsageEvents(x *invocation) error {
 			return
 		}
 		devices := slices.ContainsFunc(r.Events, func(e usage.Event) bool { return e.Device != "" })
+		names := eventDeviceNames(r.Events)
 		retry := slices.ContainsFunc(r.Events, func(ev usage.Event) bool { return ev.RetryAt != nil })
 		failure := slices.ContainsFunc(r.Events, func(ev usage.Event) bool { return ev.Error != "" })
 		head := []string{"SEQ", "TRACE", "TIME", "MODEL", "ACCOUNT", "KEY", "STATUS", "TRIES", "WHY", "LATENCY", "FIRST TOKEN", "TOKENS", "COST"}
@@ -248,7 +286,7 @@ func runUsageEvents(x *invocation) error {
 				costShown(ev),
 			}
 			if devices {
-				row = slices.Insert(row, 3, cmp.Or(ev.DeviceName, ev.Device, thisPluxy))
+				row = slices.Insert(row, 3, cmp.Or(names.label(ev.Device, ev.DeviceName, false), ev.Device, thisPluxy))
 			}
 			if retry {
 				at := "-"

@@ -2392,6 +2392,155 @@ const pane = (root: FakeNode) => {
 const updating = (i: number, state = "failed", latest = "1.5.0") =>
   deviceN(i, { update: { allowed: true, state, latest } });
 
+test("list updates keep the reviewed group even when another computer joins and one leaves", async () => {
+  const one = { ...updating(1, "ready"), group: "Editing" };
+  const second = { ...updating(2, "ready"), group: "Editing" };
+  const other = { ...updating(3, "ready"), group: "Studio" };
+  const sent: string[] = [];
+  const reply = Promise.withResolvers<number>();
+  const w = world({
+    devices: home(one, second, other),
+    hash: "#/devices?show=old&find=Editing",
+    update: (path) => {
+      sent.push(path);
+      return reply.promise;
+    },
+  });
+  const m = await w.mount();
+  await w.click(button(m.root, "Review updates (2)"));
+  expect(sent).toEqual([]);
+  const more = { ...updating(4, "ready"), group: "Editing" };
+  w.state.devices = home(one, second, other, more);
+  await w.emit("devices.changed");
+  const review = first(m.root, "dialog");
+  expect(review.textContent).toContain("Editing");
+  expect(review.textContent).not.toMatch(/Studio|box-04/);
+  await w.click(button(review, "Update 2 computers"));
+  expect(sent).toEqual([`/devices/${one.id}/update`]);
+  w.state.devices = home(one, { ...second, group: "Studio" }, other, more);
+  await w.emit("devices.changed");
+  await w.settle(async () => reply.resolve(202));
+  expect(sent).toEqual([`/devices/${one.id}/update`]);
+  const receipt = () => {
+    expect(m.text().match(/Requested · box-01/g)).toHaveLength(1);
+    expect(m.text().match(/Skipped · box-02/g)).toHaveLength(1);
+    expect(m.text()).not.toContain("Update box-04");
+  };
+  receipt();
+  w.state.devices = home(other, more);
+  await w.emit("devices.changed");
+  receipt();
+  w.state.devices = home(other);
+  await w.emit("devices.changed");
+  expect(m.text()).toContain("No computer matches");
+  receipt();
+  await w.click(button(m.root, "Dismiss"));
+  expect(m.text()).not.toMatch(/Requested ·|Skipped ·/);
+  expect(sent).toEqual([`/devices/${one.id}/update`]);
+});
+
+test("dismissing a batch with a hidden unconfirmed request still requires checking its status", async () => {
+  const a = updating(1, "ready");
+  const b = updating(2, "ready");
+  const w = world({
+    devices: home(a, b),
+    hash: "#/devices?view=list&find=box-01",
+    update: (path) => (path.includes(a.id) ? 202 : 0),
+  });
+  const m = await w.mount();
+  await change(radio(m.root, "map"));
+  await w.click(button(m.root, "Review updates (2)"));
+  await w.click(button(m.root, "Update 2 computers"));
+  await change(radio(m.root, "list"));
+  expect(m.text()).toContain("Not confirmed · box-02");
+  expect(m.text()).not.toContain("Check status");
+  await w.click(button(m.root, "Dismiss"));
+  await change(radio(m.root, "map"));
+  expect(m.text()).not.toContain("Update box-02");
+  await w.click(button(m.root, "Check status"));
+  expect(m.text()).toContain("Retry box-02");
+  expect(w.calls.filter((c) => c.method === "POST")).toHaveLength(2);
+});
+
+test("a changed version during review requires a fresh review", async () => {
+  const one = updating(1, "ready");
+  const w = world({ devices: home(one, updating(2, "ready")), update: () => 202 });
+  const m = await w.mount();
+  await w.click(button(m.root, "Review updates (2)"));
+  w.state.devices = home(one, updating(2, "ready", "1.6.0"));
+  await w.emit("devices.changed");
+  const review = first(m.root, "dialog");
+  expect(review.textContent).toContain("Review the list again");
+  expect(button(review, "Update 2 computers").disabled).toBe(true);
+  await w.click(button(review, "Cancel"));
+  await w.click(button(m.root, "Review updates (2)"));
+  expect(first(m.root, "dialog").textContent).toContain("1.6.0");
+  expect(w.calls.filter((c) => c.method === "POST")).toEqual([]);
+});
+
+test("the reviewed computers stay selected when a saved List search hides one during dispatch", async () => {
+  const a = updating(1, "ready");
+  const b = updating(2, "ready");
+  const firstReply = Promise.withResolvers<number>();
+  const sent: string[] = [];
+  const w = world({
+    devices: home(a, b),
+    hash: "#/devices?view=list&find=box-01",
+    update: (path) => {
+      sent.push(path);
+      return sent.length === 1 ? firstReply.promise : 409;
+    },
+  });
+  const m = await w.mount();
+  expect(m.text()).toContain("Update box-01");
+  await change(radio(m.root, "map"));
+  await w.click(button(m.root, "Review updates (2)"));
+  await w.click(button(m.root, "Update 2 computers"));
+  expect(sent).toEqual([`/devices/${a.id}/update`]);
+  await change(radio(m.root, "list"));
+  expect(all(m.root, "button").filter((b) => attr(b, "data-computer"))).toHaveLength(1);
+  await w.settle(async () => firstReply.resolve(409));
+  expect(sent).toEqual([`/devices/${a.id}/update`, `/devices/${b.id}/update`]);
+  await w.click(button(m.root, "Retry box-01"));
+  expect(sent.slice(2)).toEqual([`/devices/${a.id}/update`]);
+  await change(radio(m.root, "map"));
+  await w.click(button(m.root, "Review retries (2)"));
+  expect(first(m.root, "dialog").textContent).toContain("box-02");
+});
+
+test("update review keeps the masked list suffix even if the matching name is not eligible", async () => {
+  const a = { ...updating(1, "ready"), id: "a".repeat(32), name: "MelbourneStudio01" };
+  const other = deviceN(3, { id: "b".repeat(32), name: "MelbourneOffice01" });
+  const w = world({ devices: home(a, updating(2, "ready"), other), hash: "#/devices?view=list" });
+  function View() {
+    const [hide, setHide] = useState(true);
+    return (
+      <PrivacyContext.Provider value={privacyMasks(hide)}>
+        <button type="button" onClick={() => setHide(!hide)}>
+          Toggle privacy
+        </button>
+        <DevicesPage />
+      </PrivacyContext.Provider>
+    );
+  }
+  const m = await w.mountTree(<View />);
+  const suffix = "Me***01 · aaaaaa";
+  expect(m.text()).toContain(suffix);
+  await w.click(button(m.root, "Review updates (2)"));
+  const review = first(m.root, "dialog");
+  expect(review.textContent).toContain(suffix);
+  expect(review.textContent).not.toContain("Melbourne");
+  await w.click(button(m.root, "Toggle privacy"));
+  expect(review.textContent).toContain(a.name);
+  await w.click(button(m.root, "Toggle privacy"));
+  expect(review.textContent).toContain(suffix);
+  expect(review.textContent).not.toContain("Melbourne");
+  w.state.devices = home({ ...a, online: false }, updating(2, "ready"), other);
+  await w.emit("devices.changed");
+  expect(review.textContent).toContain("Review the list again");
+  expect(review.textContent).toContain(suffix);
+});
+
 test("retry reserves the whole batch before the first reply, including devices open in details", async () => {
   const one = updating(1);
   const two = updating(2);
@@ -2406,7 +2555,8 @@ test("retry reserves the whole batch before the first reply, including devices o
   });
   const m = await w.mount();
   await w.click(nodeOf(m.root, two.id));
-  await w.click(button(m.root, "Retry failed (2)"));
+  await w.click(button(m.root, "Review retries (2)"));
+  await w.click(button(m.root, "Retry 2 updates"));
   const retry = button(pane(m.root), "Try again");
   await w.click(retry);
   expect(sent).toEqual([`/devices/${one.id}/update`]);
@@ -2492,7 +2642,8 @@ test("a late preflight cannot override a newer refusal, even for queued retries"
   });
   const m = await w.mount();
   hold = true;
-  await w.click(button(m.root, "Retry failed (2)"));
+  await w.click(button(m.root, "Review retries (2)"));
+  await w.click(button(m.root, "Retry 2 updates"));
   hold = false;
   w.state.devices = home(updating(1, "refused", "1.6.0"), updating(2, "refused", "1.6.0"));
   await w.emit("devices.changed");
@@ -2531,7 +2682,9 @@ test("retry sends only the failures still eligible when each request goes out", 
     },
   });
   const m = await w.mount();
-  await w.click(button(m.root, "Retry failed (3)"));
+  await w.click(button(m.root, "Review retries (3)"));
+  expect(sent).toEqual([]);
+  await w.click(button(m.root, "Retry 3 updates"));
   const a = `/devices/${first.id}/update`;
   const b = `/devices/${second.id}/update`;
   expect(sent).toEqual([a, b]);
@@ -2544,14 +2697,15 @@ test("retry sends only the failures still eligible when each request goes out", 
   expect(m.text()).not.toContain("Not sent");
 });
 
-test("retry after Update all stays with the unsent requests and checks permission again", async () => {
+test("retry after a batch update stays with the unsent requests and checks permission again", async () => {
   const ready = [1, 2, 3].map((i) => updating(i, "ready"));
   const w = world({
     devices: home(...ready, updating(4)),
     update: (path) => (path.includes(deviceN(1).id) ? 202 : 409),
   });
   const m = await w.mount();
-  await w.click(button(m.root, "Update all (3)"));
+  await w.click(button(m.root, "Review updates (3)"));
+  await w.click(button(m.root, "Update 3 computers"));
   w.state.devices = home(
     updating(1, "checking"),
     updating(2, "ready"),
@@ -3330,6 +3484,25 @@ test("a provider keeps its counts without request links while recording is off",
   await w.click(nodeOf(m.root, "provider:pluxy/codex"));
   expect(pane(m.root).textContent).toContain("20 requests");
   expect(requestLinks(m.root)).toEqual([]);
+});
+
+test("unlinking an offline computer distinguishes the home decision from the computer learning of it", async () => {
+  const offline = { ...laptop, online: false };
+  const w = world({
+    devices: home(offline),
+    hash: `#/devices/${offline.id}`,
+    removed: { device: offline },
+  });
+  const m = await w.mount();
+  await w.click(button(m.root, "Unlink"));
+  expect(m.text()).toContain("may keep using shared accounts");
+  expect(m.text()).not.toContain("at once");
+  await w.click(button(m.root, "Yes, unlink"));
+  expect(m.text()).toContain("Unlinked work laptop here");
+  expect(m.text()).toContain("until it contacts this home");
+  expect(m.text()).not.toContain("was lent keys");
+  await w.click(button(m.root, "Dismiss"));
+  expect(m.text()).not.toContain("Unlinked work laptop here");
 });
 
 test("keys the removed computer was lent are listed to replace", async () => {
@@ -5189,6 +5362,54 @@ test("a saved failure filter with a removed computer and no history can be clear
   expect(buttonWith(m.root, "work laptop")).toBeDefined();
 });
 
+test("Sharing compares reports across accounts and opens the chosen account without more reads", async () => {
+  const design = { ...codexAccount, id: "second", label: "Design" };
+  const accounts = [codexAccount, design];
+  const reports = accounts.map(({ id, extension }) => ({
+    id,
+    extension,
+    name: id,
+    source: "home",
+    state: "ok",
+    quota_only: false,
+  }));
+  const status = { accounts: reports, packages: [], reported_at: EARLIER };
+  const w = world({
+    hash: "#/devices?view=sharing",
+    accounts,
+    devices: {
+      ...home(
+        deviceN(1, { status, limited_to: [codexAccount.id] }),
+        deviceN(2, { status, limited_to: ["second"] }),
+        deviceN(3, { status, online: false }),
+        deviceN(4, { status: { ...status, more_accounts: 1 } }),
+      ),
+      accounts: accounts.map(({ id }) => ({ id, lent: true })),
+    },
+  });
+  const m = await w.mount();
+  const reads = w.calls.length;
+  await w.click(button(m.root, "Compare accounts"));
+  expect(w.calls).toHaveLength(reads);
+  const row = (label: string) => {
+    const found = all(m.root, "button").find((b) => b.textContent.startsWith(label));
+    if (!found) throw new Error("missing account");
+    return found;
+  };
+  expect(row("Work Codex").textContent).toContain("Reported ready 1 box-01");
+  expect(row("Design").textContent).toContain("Reported ready 1 box-02");
+  expect(row("Design").textContent).toContain("To check 2 box-04, box-03");
+  expect(row("Design").textContent).not.toContain("box-01");
+  accounts[1] = { ...design, quota_only: true };
+  await w.emit("account.changed");
+  expect(row("Design").textContent).toContain("Quota only");
+  expect(row("Design").textContent).toContain("Reported ready 0");
+  await w.click(row("Design"));
+  expect(all(m.root, "a").map((a) => attr(a, "href"))).toContain("#/accounts/second");
+  expect(m.text()).toContain("Reported ready 0");
+  expect(w.calls.filter((c) => c.path === "/devices")).toHaveLength(1);
+});
+
 test("Sharing distinguishes a ready report from a previous connection, a partial report and a different account", async () => {
   const fromHome = {
     id: codexAccount.id,
@@ -5196,6 +5417,7 @@ test("Sharing distinguishes a ready report from a previous connection, a partial
     name: "Work Codex",
     extension: codexAccount.extension,
     state: "ok",
+    quota_only: false,
   };
   const status = { accounts: [fromHome], packages: [], reported_at: EARLIER };
   const w = world({
@@ -5315,6 +5537,7 @@ test("Sharing keeps an unavailable account's selection separate from old reports
           name: "Account",
           source: "home",
           state: "ok",
+          quota_only: false,
         },
       ],
       packages: [],
@@ -5389,18 +5612,21 @@ test("Sharing follows quota-only changes without losing disabled, stale or probl
     name: "Work Codex",
     extension: codexAccount.extension,
     state: "ok",
+    quota_only: true,
   };
   const status = { accounts: [fromHome], packages: [], reported_at: EARLIER };
   const w = world({
     hash: "#/devices?view=sharing",
     accounts,
     devices: home(
-      deviceN(1, { status }),
+      deviceN(1, { status: { ...status, accounts: [{ ...fromHome, quota_only: false }] } }),
       deviceN(2, { status: { ...status, accounts: [{ ...fromHome, disabled: true }] } }),
       deviceN(3, { status, online: false }),
       deviceN(4, { status: { ...status, accounts: [{ ...fromHome, state: "needs_login" }] } }),
       deviceN(5, { status, missing_providers: ["pluxy/codex"] }),
       deviceN(6, { status: { ...status, more_accounts: 2 } }),
+      deviceN(7, { status: { ...status, accounts: [{ ...fromHome, quota_only: undefined }] } }),
+      deviceN(8, { status: { ...status, current: false } }),
     ),
   });
   const m = await w.mount();
@@ -5409,22 +5635,26 @@ test("Sharing follows quota-only changes without losing disabled, stale or probl
   accounts[0] = { ...codexAccount, quota_only: true };
   await w.emit("account.changed");
   expect(m.text()).toContain("Reported ready 0");
-  expect(row("box-01")).toContain("Quota only");
-  expect(row("box-01")).not.toContain("Ready");
+  expect(row("box-01")).toContain("Previously · Ready");
   expect(row("box-02")).toContain("Turned off");
   expect(row("box-03")).toContain("Before disconnect");
-  expect(row("box-03")).not.toContain("Quota only");
+  expect(row("box-03")).toContain("Quota only");
   expect(row("box-04")).toContain("Needs sign-in");
   expect(row("box-05")).toContain("Provider unavailable");
   expect(row("box-06")).toContain("Partial report");
-  await w.click(buttonWith(m.root, "box-01"));
+  expect(row("box-07")).toContain("Health OK");
+  expect(row("box-08")).toContain("Before reconnect");
+  expect(row("box-08")).toContain("Quota only");
+  await w.click(buttonWith(m.root, "box-03"));
   const report = () => all(pane(m.root), "li").find((li) => attr(li, "class") === "device-report-row");
   expect(report()?.textContent).toContain("Quota only");
   accounts[0] = codexAccount;
   await w.emit("account.changed");
   expect(m.text()).toContain("Reported ready 1");
   expect(row("box-01")).toContain("Ready");
-  expect(report()?.textContent).toContain("Ready");
+  expect(report()?.textContent).toContain("Quota only");
+  expect(row("box-03")).toContain("Quota only");
+  expect(row("box-07")).toContain("Health OK");
 });
 
 test("when the home stops answering, Devices stops claiming that computers are online", async () => {

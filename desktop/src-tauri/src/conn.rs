@@ -332,6 +332,8 @@ pub struct View {
     #[serde(skip)]
     pub version: u64,
     #[serde(skip)]
+    pub revision: u64,
+    #[serde(skip)]
     pub working: bool,
 }
 
@@ -360,6 +362,7 @@ impl PartialEq for View {
             home,
             quit_stops,
             version: _,
+            revision: _,
             working: _,
         } = self;
         (
@@ -775,6 +778,15 @@ impl Shared {
             }
             std::thread::sleep(Duration::from_millis(20));
         }
+    }
+
+    pub(crate) fn try_action_view(&self) -> Option<View> {
+        let conn = match self.try_lock() {
+            Ok(conn) => conn,
+            Err(std::sync::TryLockError::Poisoned(e)) => e.into_inner(),
+            Err(std::sync::TryLockError::WouldBlock) => return None,
+        };
+        Some(conn.action_view())
     }
 
     pub fn read(&self) -> View {
@@ -3649,6 +3661,20 @@ impl Connection {
             .map(ManagedCore::pid)
     }
 
+    pub(crate) fn action_view(&self) -> View {
+        let client = self.shown_client();
+        View {
+            mode: self.shown_mode(),
+            target: client.map(|c| c.base().to_owned()),
+            connection: self.connection_id(),
+            other_core: client.is_some_and(Client::met_other_core),
+            signed_in: self.signed_in(),
+            home: self.shown_home().map(|h| h.name.clone()),
+            revision: self.revision,
+            ..View::default()
+        }
+    }
+
     pub fn view(&mut self) -> View {
         self.note_core();
         if let Some(home) = self.shown_home().cloned() {
@@ -3751,11 +3777,6 @@ impl Connection {
             core.repair = repair_for(&self.config_path(), core.detail.as_deref().unwrap_or(""));
         }
         View {
-            mode: self.settings.mode,
-            target: self.client.as_ref().map(|c| c.base().to_string()),
-            connection: self.connection_id(),
-            other_core: self.client.as_ref().is_some_and(Client::met_other_core),
-            signed_in: self.key.is_some(),
             local_key: self.holds_local_key(),
             remembered: self.settings.keeps_key(),
             keyring_pending: self.keyring_pending,
@@ -3784,25 +3805,19 @@ impl Connection {
             core,
             error: self.error.clone(),
             link: self.client.as_ref().and_then(Link::of),
-            home: None,
             quit_stops: self.quit_stops_core(),
             version: {
                 self.views += 1;
                 self.views
             },
             working: self.working,
+            ..self.action_view()
         }
     }
 
     fn home_view(&mut self, home: Home) -> View {
         let kept = self.settings.home.as_ref();
-        let target = home.client.base().to_string();
         View {
-            mode: Some(home.mode),
-            target: Some(target.clone()),
-            connection: self.connection_id(),
-            other_core: home.client.met_other_core(),
-            signed_in: true,
             local_key: false,
             remembered: kept.is_some_and(HomeSettings::keeps_key),
             keyring_pending: self.keyring_pending,
@@ -3812,20 +3827,20 @@ impl Connection {
                 .map(|_| self.dirs.settings().display().to_string()),
             key_refused: None,
             key_save_failed: None,
-            url: Some(target),
+            url: Some(home.client.base().to_owned()),
             ca_file: None,
             core_path: None,
             core_source: None,
             core: None,
             error: None,
             link: Link::of(&home.client),
-            home: Some(home.name),
             quit_stops: self.quit_stops_core(),
             version: {
                 self.views += 1;
                 self.views
             },
             working: self.working,
+            ..self.action_view()
         }
     }
 }
@@ -6284,6 +6299,37 @@ mod tests {
             assert_eq!(done.recv_timeout(Duration::from_secs(5)), Ok(Ok(2)));
         });
         let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn native_actions_check_the_current_computer_without_reading_status_or_waiting() {
+        let (dir, conn) = unchosen();
+        let _dir = crate::test_dir::TestDir::own(dir);
+        let mut c = conn.grab();
+        c.home = Some(Home {
+            mode: Mode::Remote,
+            id: HOME_ID.into(),
+            name: "Studio".into(),
+            client: Client::new("https://studio.example", None),
+            key: ManagementKey::given(crate::managed::random_key()),
+        });
+        c.shows_home = true;
+        let home = c.view();
+        assert!(conn.try_action_view().is_none());
+        drop(c);
+
+        let action = conn.try_action_view().unwrap();
+        assert!(action.signed_in);
+        assert_eq!(action.home.as_deref(), Some("Studio"));
+        assert_eq!(action.connection, home.connection);
+        assert_eq!(action.revision, home.revision);
+        assert_eq!(action.link, None);
+        conn.grab().show_device().unwrap();
+        let device = conn.try_action_view().unwrap();
+        assert!(!device.signed_in);
+        assert_ne!(device.connection, action.connection);
+        assert_ne!(device.revision, action.revision);
+        assert_eq!(conn.read().version, home.version + 1);
     }
 
     #[test]

@@ -623,10 +623,17 @@ func (s *Store) writeEvent(w *dayWriter, e Event) error {
 		return err
 	}
 	b = append(b, '\n')
-	closed := day < s.now().UTC().Format(dayLayout)
+	now := s.now().UTC()
+	today := now.Format(dayLayout)
+	if w.prune != nil && w.lastPrunedDay != today {
+		w.close()
+		w.prune()
+		w.lastPrunedDay = today
+	}
+	closed := day < today
 	counted := false
 	if closed && e.Seq != 0 {
-		if counted, err = s.addToOnlySummary(day, &e); err != nil {
+		if counted, err = s.addToOnlySummary(day, &e, now); err != nil {
 			return err
 		}
 	}
@@ -700,10 +707,6 @@ func (w *dayWriter) append(day string, line []byte) error {
 	}
 	if w.file == nil || w.day != day {
 		w.close()
-		if w.lastPrunedDay != "" && w.lastPrunedDay != day && w.prune != nil {
-			w.prune()
-		}
-		w.lastPrunedDay = day
 		f, root, err := openAppendFile(w.dir, day+daySuffix)
 		if err != nil {
 			return err
@@ -795,17 +798,19 @@ func endsWithNewline(f *os.File, size int64) bool {
 	return buf[0] == '\n'
 }
 
+func (s *Store) rawCutoff(now time.Time) string {
+	keep := int(s.keepDays.Load())
+	if keep <= 0 {
+		return ""
+	}
+	return now.UTC().AddDate(0, 0, 1-keep).Format(dayLayout)
+}
+
 func (s *Store) prune() {
-	if s.dir == "" {
+	cutoff := s.rawCutoff(s.now())
+	if s.dir == "" || cutoff == "" {
 		return
 	}
-	keepDays := int(s.keepDays.Load())
-	if keepDays <= 0 {
-		return
-	}
-	nowUTC := s.now().UTC()
-	today := time.Date(nowUTC.Year(), nowUTC.Month(), nowUTC.Day(), 0, 0, 0, 0, time.UTC)
-	cutoff := today.AddDate(0, 0, -(keepDays - 1))
 
 	entries, err := os.ReadDir(s.dir)
 	if err != nil {
@@ -821,11 +826,7 @@ func (s *Store) prune() {
 		if !ok || len(stem) != len(dayLayout) {
 			continue
 		}
-		day, err := time.Parse(dayLayout, stem)
-		if err != nil {
-			continue
-		}
-		if !day.Before(cutoff) {
+		if _, err := time.Parse(dayLayout, stem); err != nil || stem >= cutoff {
 			continue
 		}
 		s.loadDaySummaries([]string{stem})
@@ -929,7 +930,7 @@ func (s *Store) onlySummary(day string) bool {
 	return readSummaryFile(filepath.Join(s.dir, summarySubdir, day+summarySuffix), day, rawPath) != nil
 }
 
-func (s *Store) addToOnlySummary(day string, e *Event) (bool, error) {
+func (s *Store) addToOnlySummary(day string, e *Event, now time.Time) (bool, error) {
 	rawPath := filepath.Join(s.dir, day+daySuffix)
 	if _, err := os.Lstat(rawPath); !errors.Is(err, fs.ErrNotExist) {
 		return false, nil
@@ -939,7 +940,13 @@ func (s *Store) addToOnlySummary(day string, e *Event) (bool, error) {
 	sumPath := filepath.Join(s.dir, summarySubdir, day+summarySuffix)
 	kept := readSummaryFile(sumPath, day, rawPath)
 	if kept == nil {
-		return false, nil
+		if day >= s.rawCutoff(now) {
+			return false, nil
+		}
+		if _, err := os.Lstat(sumPath); !errors.Is(err, fs.ErrNotExist) {
+			return false, fmt.Errorf("usage: cannot read the summary of %s", day)
+		}
+		kept = &daySummaryFile{V: summaryVersion, Day: day}
 	}
 	var one hourRows
 	one.add(e, e.Timestamp.UTC().Hour())
@@ -960,7 +967,33 @@ func (s *Store) addToOnlySummary(day string, e *Event) (bool, error) {
 	return true, nil
 }
 
-func (s *Store) listClosedDays(f Filter, todayDay string) []string {
+func (f Filter) includesDay(day string) bool {
+	start, err := time.Parse(dayLayout, day)
+	return err == nil && (f.Since.IsZero() || start.AddDate(0, 0, 1).After(f.Since)) && (f.Until.IsZero() || start.Before(f.Until))
+}
+
+func (s *Store) needsDayFlush(f Filter, todayDay string, incompleteToday bool) bool {
+	written := max(s.openSeq, s.writtenSeq.Load())
+	if written >= s.queuedSeq.Load() {
+		return false
+	}
+	if incompleteToday {
+		return true
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for day, seq := range s.daySeq {
+		if seq > written && day < todayDay && f.includesDay(day) {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *Store) listClosedDays(f Filter, todayDay string, incompleteToday bool) []string {
+	if s.needsDayFlush(f, todayDay, incompleteToday) {
+		s.Flush()
+	}
 	daySet := map[string]struct{}{}
 	addFromDir := func(dir, suffix string) {
 		entries, err := os.ReadDir(dir)
@@ -975,12 +1008,7 @@ func (s *Store) listClosedDays(f Filter, todayDay string) []string {
 			if !ok || len(stem) != len(dayLayout) || stem >= todayDay {
 				continue
 			}
-			dayTime, err := time.Parse(dayLayout, stem)
-			if err != nil {
-				continue
-			}
-			dayEnd := dayTime.AddDate(0, 0, 1)
-			if (f.Since.IsZero() || dayEnd.After(f.Since)) && (f.Until.IsZero() || dayTime.Before(f.Until)) {
+			if f.includesDay(stem) {
 				daySet[stem] = struct{}{}
 			}
 		}
@@ -1000,34 +1028,11 @@ func (s *Store) summaryDays(f Filter, todayDay string, incompleteToday bool) []*
 }
 
 func (s *Store) summaryDaysWithBoundaries(f Filter, todayDay string, incompleteToday bool, boundaries map[string]*boundaryDay) []*daySummaryFile {
-	days := s.listClosedDays(f, todayDay)
-	if (incompleteToday && s.writtenSeq.Load() < s.queuedSeq.Load()) ||
-		s.writtenSeq.Load() < s.closedQueuedSeq.Load() ||
-		s.needsClosedFlush(days) {
-		s.Flush()
-		days = s.listClosedDays(f, todayDay)
-	}
+	days := s.listClosedDays(f, todayDay, incompleteToday)
 	if len(days) == 0 {
 		return nil
 	}
 	return s.loadSummaries(days, boundaries)
-}
-
-func (s *Store) needsClosedFlush(days []string) bool {
-	if len(days) == 0 {
-		return false
-	}
-	s.sumMu.Lock()
-	defer s.sumMu.Unlock()
-	for _, day := range days {
-		if s.summaries[day] != nil {
-			continue
-		}
-		if _, err := os.Stat(filepath.Join(s.dir, summarySubdir, day+summarySuffix)); err != nil {
-			return true
-		}
-	}
-	return false
 }
 
 func (s *Store) loadDaySummaries(days []string) []*daySummaryFile {

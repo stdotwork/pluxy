@@ -33,7 +33,7 @@ import { Meta, useRun } from "./deviceParts";
 import { MissingProviders } from "./deviceProviders";
 import { DeviceSharing } from "./deviceSharing";
 import { isHome, type LentRow, linkAddress, linkingNow, sharingRows } from "./devices.helpers";
-import { ComputerList } from "./devicesList";
+import { ComputerList, listComputers } from "./devicesList";
 import { DevicesMap } from "./devicesMap";
 import { useDevicesVisit } from "./devicesVisit";
 import { DeviceUpdates, UpdatePermission, UpdateScope } from "./deviceUpdates";
@@ -101,7 +101,9 @@ const t = strings("devices", {
   ends: "Ends {time}",
   revoke: "Revoke",
   revokeQuestion: "Revoke this join code? It links no more computers. Those it linked stay linked.",
-  removed: "{name} is unlinked.",
+  removed: "Unlinked {name} here.",
+  offlineRemoved:
+    "Unlinked {name} here. It was offline and may keep using shared accounts until it contacts this home.",
   replaceKeys:
     "{name} was lent keys that keep working after it is gone. Replace them where they were made, so only you hold them:",
   dismiss: "Dismiss",
@@ -240,6 +242,8 @@ export function DevicesPage() {
       },
       p,
     );
+  const list =
+    showList && network ? listComputers(network.computers, address.filter, address.find, p) : undefined;
   let ready: number | undefined;
   if (
     address.pick === HOME &&
@@ -314,13 +318,13 @@ export function DevicesPage() {
   };
   const onRemoved = (r: DeviceRemoved) => {
     go({ pick: undefined }, "replace");
-    if (r.keys && r.keys.length > 0) return setRemoved(r);
+    if (!r.device.online || r.keys?.length) return setRemoved(r);
     setRemoved(undefined);
     toasts?.show({ kind: "note", tone: "good", title: t("removed", { name: p.id(r.device.name) }) });
   };
 
   return (
-    <UpdateScope devices={view?.devices.devices}>
+    <UpdateScope devices={view?.devices.devices} computers={network?.computers} rows={list?.rows}>
       <PageHead
         title={pageTitle("devices")}
         actions={
@@ -444,7 +448,9 @@ export function DevicesPage() {
                   {stale ? null : linked ? (
                     <UpdatePermission link={view.link} reload={state.reload} />
                   ) : (
-                    <DeviceUpdates computers={network.computers} reload={state.reload} pick={pick} />
+                    !showList && (
+                      <DeviceUpdates computers={network.computers} reload={state.reload} pick={pick} />
+                    )
                   )}
                   {showSharing ? (
                     <Kept by={[view, stale, previewFailed, accounts.data, p, address]}>
@@ -461,11 +467,10 @@ export function DevicesPage() {
                         />
                       )}
                     </Kept>
-                  ) : showList ? (
+                  ) : list ? (
                     <ComputerList
-                      computers={network.computers}
-                      filter={address.filter}
-                      find={address.find}
+                      list={list}
+                      reload={!linked && !stale ? state.reload : undefined}
                       pick={address.pick}
                       show={(change) => {
                         const selected = network.computers.find((c) => c.id === address.pick);
@@ -518,7 +523,11 @@ export function DevicesPage() {
                   )}
                 </div>
                 <Picked
-                  sharing={showSharing && !previewFailed ? address.sharing.account : undefined}
+                  sharing={
+                    showSharing && !previewFailed && address.sharing.comparePage === undefined
+                      ? address.sharing.account
+                      : undefined
+                  }
                   rows={accessRows}
                   back={t(showSharing ? "backSharing" : showList ? "backList" : "backMap")}
                   onSharing={(account) => switchView("sharing", { account, filter: "all", search: "" })}
@@ -831,19 +840,25 @@ function JoinCodeRow(props: { code: JoinCode; reload: () => void }) {
 
 function RemovedNotice(props: { removed: DeviceRemoved; dismiss: () => void }) {
   const p = usePrivacy();
+  const name = p.id(props.removed.device.name);
   const keys = props.removed.keys ?? [];
   return (
     <div class="notice devices-removed" data-tone="warn" role="alert">
       <div class="devices-removed-text">
-        <span>{t("replaceKeys", { name: p.id(props.removed.device.name) })}</span>
-        <ul class="devices-keys">
-          {keys.map((k) => (
-            <li key={k.id}>
-              <a href={accountHref(k.id)}>{p.id(k.name || k.id)}</a>
-              {k.why && <span class="devices-muted"> · {p.text(k.why, [k.name, k.id])}</span>}
-            </li>
-          ))}
-        </ul>
+        {!props.removed.device.online && <div>{t("offlineRemoved", { name })}</div>}
+        {keys.length > 0 && (
+          <>
+            <span>{t("replaceKeys", { name })}</span>
+            <ul class="devices-keys">
+              {keys.map((k) => (
+                <li key={k.id}>
+                  <a href={accountHref(k.id)}>{p.id(k.name || k.id)}</a>
+                  {k.why && <span class="devices-muted"> · {p.text(k.why, [k.name, k.id])}</span>}
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
       </div>
       <Button variant="ghost" onClick={props.dismiss}>
         {t("dismiss")}

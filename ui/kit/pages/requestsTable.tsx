@@ -63,6 +63,7 @@ export const dayRuns = (events: UsageEvent[], now?: number, separate = false): D
   }));
 
 export interface RequestNames {
+  computer?: (event: UsageEvent) => string | undefined;
   account: (id: string, stored?: string) => string;
   keys?: ClientKey[];
   packages?: Package[];
@@ -101,7 +102,7 @@ function AskedCells(props: {
   const source = requestSource({ event: e, keys: names.keys, packages: names.packages, mask: p.id });
   const account = e.account ? names.account(e.account, e.account_name) : undefined;
   const model = p.text(e.model);
-  const computer = e.device_name && p.id(e.device_name);
+  const computer = names.computer?.(e) ?? p.id(e.device_name);
   return (
     <>
       <td class="req-tool" title={[source?.name, computer].filter(Boolean).join(" · ")}>

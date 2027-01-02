@@ -38,6 +38,11 @@ func TestWhyTellsTheStoryOfARequest(t *testing.T) {
 		wants []string
 		never string
 	}{
+		{"a successful empty response", usage.Event{Model: "m", Account: "home", ReplyNote: usage.ReplyEmpty,
+			Tried: []llm.Tried{{Account: "home", Result: "ok"}}},
+			[]string{"✓ m completed", "The assistant reply was empty."}, "answered"},
+		{"reasoning without an answer", usage.Event{Model: "m", Account: "home", ReplyNote: usage.ReplyReasoningOnly},
+			[]string{"✓ m completed", "no final answer"}, "was answered"},
 		{"a second account answered", usage.Event{Seq: 7, Model: "m", Timestamp: now, Account: "home", AccountName: "Home", Why: "round-robin",
 			Tried: []llm.Tried{{Account: "acc_1", Provider: "pluxy/claude", Result: "rate_limit", TookMS: 500}, {Account: "home", Provider: "pluxy/claude", Result: "ok"}}},
 			[]string{"✓ m was answered", "number 7", "Work", "rate limited", "Why Home", "take turns"}, "What to do"},
@@ -67,6 +72,45 @@ func TestWhyTellsTheStoryOfARequest(t *testing.T) {
 		if strings.Contains(got, c.never) {
 			t.Errorf("%s: %q in\n%s", c.name, c.never, got)
 		}
+	}
+}
+
+func TestWhyExplainsTheRecordedRoute(t *testing.T) {
+	o := &overview{at: time.Now(), accounts: []management.Account{
+		person("main", "Renamed", "codex", func(a *management.Account) { a.PublicID = "acc_1" }),
+	}}
+	e := usage.Event{Timestamp: o.at, Model: "daily", Account: "main", AccountName: "Main", Provider: "demo/codex",
+		Attempts: 1, ChainStep: 2, Why: "only", UpstreamModel: "fast", ServedModel: "fast-2026"}
+	for _, width := range []int{60, 80, 120} {
+		lines := o.whyLines(e, nil, width)
+		got := strings.Join(strings.Fields(plainLines(lines)), " ")
+		mustContain(t, "compact record", got, "daily was answered", "Main", "demo/codex", "fast", "fast-2026", "step 2")
+		for _, lie := range []string{"did not record", "serves daily", "Renamed", "could not answer"} {
+			if strings.Contains(got, lie) {
+				t.Errorf("%q in %s", lie, got)
+			}
+		}
+	}
+	e.ChainStep = 1
+	mustContain(t, "same model at a later step", whyText(o, e), "only account for step 1")
+	e.ChainStep = 2
+	e.Attempts = 2
+	e.Tried = []llm.Tried{
+		{Account: "acc_1", Provider: "demo/codex", Result: "auth", Model: "fast"},
+		{Account: "acc_1", Provider: "demo/codex", Result: "ok", Model: "fast"},
+	}
+	if got := whyText(o, e); strings.Contains(got, "Renamed") {
+		t.Errorf("the same account had two names after renewal: %s", got)
+	}
+	e.Attempts = 1
+	e.Failed, e.Status, e.ErrorCode = true, 500, "upstream"
+	e.ServedModel = ""
+	e.ChainModel = "reserve"
+	e.Tried = []llm.Tried{{Account: "acc_1", Provider: "demo/codex", Result: "upstream", Model: "fast"}}
+	got := whyText(o, e)
+	mustContain(t, "failed fallback", got, "daily failed", "Main", "demo/codex", "fast", "step 2", "reserve")
+	if strings.Contains(got, "Renamed") || strings.Contains(got, "serves daily") || strings.Contains(got, "sent as") {
+		t.Error(got)
 	}
 }
 

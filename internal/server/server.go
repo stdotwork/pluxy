@@ -646,6 +646,10 @@ func serve(w http.ResponseWriter, r *http.Request, g *Generation, f clientFormat
 	var request *llm.Translation
 	var replyHeaders map[string]string
 	if ev.Type == llm.EventResponseStart && ev.Response != nil {
+		if m != nil && r.URL.Path == "/v1/chat/completions" && ev.Response.Format == llm.FormatOpenAIChat &&
+			req.Options.CandidateCount <= 1 && len(req.Options.ResponseModalities) == 0 && chatMetadataOnly(ev.Response.Raw) {
+			m.chatNote = usage.ReplyEmpty
+		}
 		request = ev.Response.Translation
 		replyHeaders = ev.Response.Headers
 		if f.format == llm.FormatOpenAIResponses {
@@ -663,6 +667,7 @@ func serve(w http.ResponseWriter, r *http.Request, g *Generation, f clientFormat
 			fail(&llm.Error{Code: llm.CodeUpstream, Message: fmt.Sprintf("the upstream reply is larger than %d MiB, the limit for a non-streamed response; send the request with \"stream\": true", replyLimit>>20)})
 		}
 		for {
+			m.chatOutput(&ev)
 			agg.Add(ev)
 			if agg.Size() > replyLimit {
 				tooLarge()
@@ -727,6 +732,7 @@ func serve(w http.ResponseWriter, r *http.Request, g *Generation, f clientFormat
 		if ev.Type == llm.EventError {
 			sent.Error = stopsCodex(r, ev.Error)
 		}
+		m.chatOutput(&sent)
 		if err := sw.Write(sent); err != nil {
 			if e := (*llm.Error)(nil); errors.As(err, &e) {
 				logFailure(r, e)

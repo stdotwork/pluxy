@@ -477,7 +477,8 @@ func (h *hostCalls) usageQuery(pkg string, params json.RawMessage) (any, *llm.Er
 
 func usageRecord(e usage.Event) protocol.UsageRecord {
 	return protocol.UsageRecord{ServiceTier: e.ServiceTier, CostReason: e.CostReason, PaidExtra: e.PaidExtra, Seq: e.Seq, ID: e.ID, Timestamp: e.Timestamp, Endpoint: e.Endpoint, Stream: e.Stream, Model: e.Model,
-		UpstreamModel: e.UpstreamModel, ServedModel: e.ServedModel, Provider: e.Provider, Account: e.Account, ChainStep: e.ChainStep, Why: e.Why,
+		UpstreamModel: e.UpstreamModel, ServedModel: e.ServedModel, Provider: e.Provider, Account: e.Account, ChainStep: e.ChainStep, ChainModel: e.ChainModel,
+		ReplyNote: e.ReplyNote, Why: e.Why,
 		Attempts: e.Attempts, Tried: e.Tried, LeftOut: e.LeftOut, KeyID: e.KeyID, Label: e.Label, Package: e.Package, Device: e.Device, ClientIP: e.ClientIP,
 		Failed: e.Failed, Status: e.Status, ErrorCode: e.ErrorCode, RetryAt: e.RetryAt, LatencyMS: e.LatencyMS, TTFTMS: e.TTFTMS, AccountKind: e.AccountKind,
 		Tokens: protocol.UsageTokens(e.Tokens), CostUSD: e.CostUSD, CostMissing: e.CostMissing, CostSource: e.CostSource, Price: usagePrice(e.Price)}
@@ -706,6 +707,7 @@ type generation struct {
 
 func (g *generation) attempt(a route.Attempt) {
 	g.rec.Provider, g.rec.Account, g.rec.ChainStep, g.rec.Why = a.Extension, a.Account, a.Step, a.Why
+	g.rec.ChainModel = a.ChainModel
 	g.rec.PublicID, g.rec.AccountKind, g.settings = a.Public, a.Kind, a.Settings
 	g.model = a.Model
 	g.rec.SpendID = a.SpendID

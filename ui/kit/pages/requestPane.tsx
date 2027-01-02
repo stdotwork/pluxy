@@ -25,6 +25,8 @@ const t = strings("requests.pane", {
   details: "Details: {title}",
   closeDetails: "Close details",
   succeeded: "Succeeded",
+  replyEmpty: "The assistant reply was empty.",
+  replyReasoning: "The reply contained reasoning only, with no final answer.",
   tiles: "The request in figures",
   time: "Took",
   firstTokenAfter: "first words after {time}",
@@ -55,6 +57,7 @@ const t = strings("requests.pane", {
   fromKey: "From key {id}",
   local: "Ran on this pluxy server",
   fromPackage: "From {name}, an extension",
+  upstreamModel: "Upstream model",
   modelUsed: "Model used",
   path: "API route",
   tokenDetail: "Tokens",
@@ -146,6 +149,7 @@ export function RequestPane(props: {
   event: UsageEvent;
   linked?: ReadonlyMap<string, string>;
   localName?: string;
+  recordedComputer?: string;
   name: (account: string, stored?: string) => string;
   choiceName: (account: string) => string;
   idOf: (account: string) => string;
@@ -166,20 +170,25 @@ export function RequestPane(props: {
   const ref = useRef<HTMLElement>(null);
   const e = props.event;
   const computer = e.device && props.linked?.get(e.device);
-  const ranOn = props.trace === "remote" ? computer || p.id(e.device_name) : p.id(props.localName);
+  const ranOn =
+    props.trace === "remote"
+      ? computer || props.recordedComputer || p.id(e.device_name)
+      : p.id(props.localName);
   const { host } = useKit();
   const localTrace = props.trace !== "remote" && e.id;
   const logMissing = localTrace && lastMissingLog.get(host) === localTrace;
   const logHref = localTrace && !logMissing ? traceLogAddress(localTrace) : undefined;
-  const name = props.name;
+  const tried = e.tried ?? [];
+  const last = tried.at(-1);
+  const name = (id: string) =>
+    e.account_name && (id === e.account || id === last?.account) ? p.id(e.account_name) : props.name(id);
   const story = whyOf(e, name);
   const took = timeTaken(e.latency_ms);
   const decision = decisionOf(e, name, took);
   const model = p.text(e.model);
-  const account = e.account ? name(e.account, e.account_name) : undefined;
+  const account = e.account ? name(e.account) : undefined;
   const source = requestSource({ event: e, keys: props.keys, packages: props.packages, mask: p.id });
   const tokens = e.tokens ?? {};
-  const tried = e.tried ?? [];
   const logHint = !e.failed
     ? "logSuccess"
     : e.attempts || tried.length || e.account
@@ -281,6 +290,8 @@ export function RequestPane(props: {
       )}
       <div class="request-story" data-part="request-story">
         {decision && <p class="request-decision">{decision}</p>}
+        {!e.failed && e.reply_note === "empty" && <p>{t("replyEmpty")}</p>}
+        {!e.failed && e.reply_note === "reasoning_only" && <p>{t("replyReasoning")}</p>}
         {lines.map((line) => (
           <p key={line}>{p.text(line)}</p>
         ))}
@@ -401,8 +412,14 @@ export function RequestPane(props: {
         rows={[
           [t("when"), full],
           [
+            t("upstreamModel"),
+            e.upstream_model && e.upstream_model !== e.served_model && e.upstream_model !== last?.model ? (
+              <span class="mono">{p.text(e.upstream_model)}</span>
+            ) : undefined,
+          ],
+          [
             t("modelUsed"),
-            e.served_model && e.served_model !== e.model ? (
+            e.served_model && (e.served_model !== e.model || e.upstream_model) ? (
               <span class="mono">{p.text(e.served_model)}</span>
             ) : undefined,
           ],

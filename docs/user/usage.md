@@ -220,6 +220,14 @@ Open a request to see which accounts pluxy tried and why it chose the last one. 
 the timings, the bars show where each attempt fell within the request and when the first word arrived.
 Your home can show the number of attempts on another computer without the individual results.
 
+If a different model answered, check the fallback step in **Requests** or `pluxy why`. A step
+can use a model alias. Compare the name on that step with the upstream model and the model
+the provider reported. Older requests may have only the step number.
+
+If a Chat Completions request succeeded but your tool showed no answer, check the same details.
+For replies it can identify, pluxy says whether the assistant returned nothing or only reasoning.
+The provider may still count tokens. This check stores no reply text and triggers no retry.
+
 Choose **Nearby requests** to see what else ran on the same computer in the five minutes before and
 after the request. The list includes successes even if you filtered by **Failed**. Times with a minus
 sign are earlier than **Original**, and times with a plus sign are later. A later success may be a

@@ -46,8 +46,15 @@ func TestDeviceRemoveListsTheKeysToReplace(t *testing.T) {
 	}
 }
 
-func TestDeviceRemoveSaysNothingMoreWithNoKeys(t *testing.T) {
-	out, errOut, code := removeDeviceWith(t, `{"device":{"id":"dev1","name":"laptop"},"keys":[]}`)
+func TestDeviceRemoveWarnsWhenOfflineEvenWithoutLongLivedKeys(t *testing.T) {
+	out, errOut, code := removeDeviceWith(t, `{"device":{"id":"dev1","name":"laptop","online":false},"keys":[]}`)
+	if code != 0 || !strings.Contains(out, "may keep using shared accounts until it contacts this home") || errOut != "" {
+		t.Fatalf("code=%d out=%q err=%q", code, out, errOut)
+	}
+}
+
+func TestDeviceRemoveSaysNothingMoreWhenOnlineWithNoKeys(t *testing.T) {
+	out, errOut, code := removeDeviceWith(t, `{"device":{"id":"dev1","name":"laptop","online":true},"keys":[]}`)
 	if code != 0 || out != "unlinked laptop\n" || errOut != "" {
 		t.Fatalf("code=%d out=%q err=%q", code, out, errOut)
 	}
