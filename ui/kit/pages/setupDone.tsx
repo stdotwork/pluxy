@@ -18,7 +18,14 @@ import { finishedEvent } from "./requestsLive";
 import type { SetupOptions } from "./setup";
 import { isSkippable, stepDone, stepsFor } from "./setup.helpers";
 import { proofState } from "./setupPicture";
-import { afterRequest, needsOwnRequest, type Proof, type ProofSum, proofOfTest } from "./setupProof";
+import {
+  afterRequest,
+  needsOwnRequest,
+  type Proof,
+  type ProofSum,
+  proofKey,
+  proofOfTest,
+} from "./setupProof";
 import { type SetupNav, StepScreen, testCost, useSetupState } from "./setupStep";
 import { StartWithComputerRow } from "./startWithComputer";
 import { testFix } from "./toolFix";
@@ -95,12 +102,13 @@ function useProofs(clients: SetupClient[]) {
   const s = useSetupState();
   const { api, unauthorized } = useKit();
   const test = async (client: SetupClient) => {
+    const key = proofKey(client);
     const pending: Proof = { phase: "sending" };
-    s.setProof(client.id, () => pending);
+    s.setProof(key, () => pending);
     const r = await api.testClient(client.id);
     if (r.status === 401) return unauthorized();
     const result = r.body?.result;
-    s.setProof(client.id, (now) => {
+    s.setProof(key, (now) => {
       if (now !== pending) return now;
       return result
         ? proofOfTest(result)
@@ -114,32 +122,29 @@ function useProofs(clients: SetupClient[]) {
     const exact = keyed.filter((c) => c.model === e.model);
     const matches = exact.length ? exact : keyed.filter((c) => !c.model);
     const client = matches.length === 1 && matches[0];
-    if (client) s.setProof(client.id, (now) => afterRequest(now, e, client.model));
+    if (client) s.setProof(proofKey(client), (now) => afterRequest(now, e, client.model));
   });
-  const queue = useRef<readonly SetupClient[]>([]);
-  const ids = JSON.stringify(clients.map((c) => [c.id, c.key_id, c.model]));
+  const queue = useRef<string[]>([]);
+  const ids = clients.map(proofKey);
   useLayoutEffect(() => {
-    queue.current = s.takeToolCheck();
-  }, [ids]);
+    queue.current = s.takeToolCheck().map(proofKey);
+  }, []);
   useLayoutEffect(() => {
-    if (!queue.current.length || clients.some((c) => s.proofs[c.id]?.phase === "sending")) return;
+    if (!queue.current.length) return;
+    queue.current = queue.current.filter((id) => ids.includes(id));
+    if (ids.some((id) => s.proofs[id]?.phase === "sending")) return;
     for (const client of clients) {
-      if (s.proofs[client.id]) continue;
-      if (
-        !queue.current.some(
-          (c) => c.id === client.id && c.key_id === client.key_id && c.model === client.model,
-        )
-      )
-        continue;
+      const key = proofKey(client);
+      if (s.proofs[key] || !queue.current.includes(key)) continue;
       if (needsOwnRequest(client, s.accounts, s.models)) {
-        s.setProof(client.id, () => ({ phase: "waiting" }));
+        s.setProof(key, () => ({ phase: "waiting" }));
       } else {
         void test(client);
         return;
       }
     }
     queue.current = [];
-  }, [ids, s.proofs]);
+  }, [JSON.stringify(ids), s.proofs]);
   return test;
 }
 
@@ -149,7 +154,7 @@ function ToolProof(props: { client: SetupClient; proof?: Proof; onTest: () => vo
   const p = usePrivacy();
   const tool = props.client.name;
   const proof = props.proof ?? { phase: "waiting" };
-  const busy = s.connected.some((c) => s.proofs[c.id]?.phase === "sending");
+  const busy = s.connected.some((c) => s.proofs[proofKey(c)]?.phase === "sending");
   if (proof.phase === "waiting")
     return (
       <Line
@@ -420,7 +425,7 @@ export function DoneStep(props: { nav: SetupNav; options?: SetupOptions }) {
             <ToolProof
               key={client.id}
               client={client}
-              proof={s.proofs[client.id]}
+              proof={s.proofs[proofKey(client)]}
               onTest={() => void test(client)}
             />
           ))}

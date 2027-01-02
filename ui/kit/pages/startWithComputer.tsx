@@ -33,6 +33,7 @@ export function StartWithComputerRow(props: {
     let live = true;
     saving.result.then((reply) => {
       if (!live) return;
+      if (pending.get(host) === saving) pending.delete(host);
       setSaving(undefined);
       if (reply?.status === 401) return unauthorized();
       const why = reply && problem(reply);
@@ -70,7 +71,11 @@ export function StartWithComputerRow(props: {
   };
   const change = (on: boolean) => {
     if (pending.has(host)) return;
-    const request = { on, result: save(on).finally(() => pending.delete(host)) };
+    const result = save(on).then((reply) => {
+      if (!reply || problem(reply) === undefined) pending.delete(host);
+      return reply;
+    });
+    const request = { on, result };
     pending.set(host, request);
     setSaving(request);
     setError(undefined);
