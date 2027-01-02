@@ -1001,6 +1001,7 @@ function RequestHistory() {
       groups.push({ group: filters.reason, count: 0, accounts: [], models: [] });
     return groups;
   }, [seen, filters.reason]);
+  const recordedName = (id: string, stored?: string) => p.id(stored) || naming.byId(id);
   const found = (e: UsageEvent) =>
     matchesSearch(
       e,
@@ -1008,7 +1009,7 @@ function RequestHistory() {
       {
         model: p.text(e.model),
         computer: p.id(e.device_name),
-        account: e.account ? naming.byId(e.account, e.account_name) : undefined,
+        account: e.account ? recordedName(e.account, e.account_name) : undefined,
         source: requestSource({
           event: e,
           keys: keys.data?.keys,
@@ -1072,7 +1073,7 @@ function RequestHistory() {
     <TableFrame>
       <RequestsTable
         days={days}
-        names={names}
+        names={{ ...names, account: recordedName }}
         priced={priced}
         open={open}
         isExpanded={isExpanded}

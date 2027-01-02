@@ -160,7 +160,7 @@ test("one attempt at a fallback shows the model sent and the provider's reply wi
   const html = plain(renderToString(<Pane e={e} />));
   expect(html).toContain("Before rename");
   expect(html).toContain("fallback step 2");
-  expect(html).toContain("Sent asfast");
+  expect(html).toContain("Upstream modelfast");
   expect(html).toContain("Model usedfast-2026");
   expect(html).not.toContain("did not work");
   expect(html).not.toContain("serves opus-5");
@@ -188,9 +188,12 @@ test("failed fallbacks keep the step name separate from the model sent and mask 
   const html = plain(renderToString(<Pane e={e} />));
   expect(html).toContain("Tried reserve:alice.smith@example.com at fallback step 2.");
   expect(html).toContain("fast:bob.smith@example.com");
-  expect(html).toContain("Old name was the only account for this step.");
+  expect(html).toContain("Old name was the only account for step 2.");
   expect(html).not.toContain("Model used");
   expect(html).not.toContain("public_b:");
+  const linked = plain(renderToString(<Pane e={{ ...e, device_name: "Other", tried: undefined }} />));
+  expect(linked).toContain("Upstream modelfast:bob.smith@example.com");
+  expect(linked).not.toContain("Sent as");
   const masked = shown(hidden(<Pane e={e} />));
   expect(masked).not.toContain(".smith");
   expect(masked).not.toContain("Old name");

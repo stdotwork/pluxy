@@ -43,7 +43,7 @@ const t = strings("activity", {
   firstStep: "Tried {model} at step 1.",
   fallback: "Tried {model} at fallback step {step}.",
   fallbackUnnamed: "Tried fallback step {step}.",
-  onlyAtStep: "{account} was the only account for this step.",
+  onlyAtStep: "{account} was the only account for step {step}.",
   failedOne: "{account} failed: {word}.",
   failedEvery: "Every account pluxy tried failed.",
   noAccount: "No account could take it.",
@@ -380,8 +380,8 @@ function reasonOf(e: UsageEvent, account: string): Story["reason"] {
       return said(t("whySession", { account }), false);
     case "only":
       return said(
-        (e.chain_step ?? 0) > 1 || e.chain_model
-          ? t("onlyAtStep", { account })
+        e.chain_step
+          ? t("onlyAtStep", { account, step: e.chain_step })
           : t("whyOnly", { account, model: e.model }),
         false,
       );

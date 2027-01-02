@@ -86,13 +86,25 @@ func TestWhyExplainsTheRecordedRoute(t *testing.T) {
 			}
 		}
 	}
+	e.ChainStep = 1
+	mustContain(t, "same model at a later step", whyText(o, e), "only account for step 1")
+	e.ChainStep = 2
+	e.Attempts = 2
+	e.Tried = []llm.Tried{
+		{Account: "acc_1", Provider: "demo/codex", Result: "auth", Model: "fast"},
+		{Account: "acc_1", Provider: "demo/codex", Result: "ok", Model: "fast"},
+	}
+	if got := whyText(o, e); strings.Contains(got, "Renamed") {
+		t.Errorf("the same account had two names after renewal: %s", got)
+	}
+	e.Attempts = 1
 	e.Failed, e.Status, e.ErrorCode = true, 500, "upstream"
 	e.ServedModel = ""
 	e.ChainModel = "reserve"
 	e.Tried = []llm.Tried{{Account: "acc_1", Provider: "demo/codex", Result: "upstream", Model: "fast"}}
 	got := whyText(o, e)
 	mustContain(t, "failed fallback", got, "daily failed", "Main", "demo/codex", "fast", "step 2", "reserve")
-	if strings.Contains(got, "Renamed") || strings.Contains(got, "serves daily") {
+	if strings.Contains(got, "Renamed") || strings.Contains(got, "serves daily") || strings.Contains(got, "sent as") {
 		t.Error(got)
 	}
 }

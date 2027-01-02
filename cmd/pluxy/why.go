@@ -206,7 +206,7 @@ func (o *overview) whyLines(e usage.Event, models []string, width int) []line {
 				sent = "as " + t.Model
 			}
 			name := o.accountNames([]string{t.Account})
-			if i == len(e.Tried)-1 && e.AccountName != "" {
+			if e.AccountName != "" && (t.Account == e.Account || t.Account == e.Tried[len(e.Tried)-1].Account) {
 				name = e.AccountName
 			}
 			rows = append(rows, []line{toned(quiet, "  "+itoa(i+1)), routeAccount(name, t.Account, t.Provider), ended, toned(quiet, took), toned(quiet, sent)})
@@ -221,7 +221,7 @@ func (o *overview) whyLines(e usage.Event, models []string, width int) []line {
 			parts = append(parts, e.Provider)
 		}
 		if e.UpstreamModel != "" && e.UpstreamModel != e.Model {
-			parts = append(parts, "sent as "+e.UpstreamModel)
+			parts = append(parts, "upstream model "+e.UpstreamModel)
 		}
 		if e.ServedModel != "" && e.ServedModel != cmp.Or(e.UpstreamModel, e.Model) {
 			parts = append(parts, "provider reported "+e.ServedModel)
@@ -321,8 +321,8 @@ func chosenBecause(e usage.Event, account string) string {
 	case route.WhySession:
 		return "It answered this conversation's last request, so pluxy kept the conversation there."
 	case route.WhyOnly:
-		if e.ChainStep > 1 || e.ChainModel != "" {
-			return "It was the only account for this step."
+		if e.ChainStep > 0 {
+			return fmt.Sprintf("It was the only account for step %d.", e.ChainStep)
 		}
 		return "It is the only account that serves " + e.Model + "."
 	case route.WhyFirst:

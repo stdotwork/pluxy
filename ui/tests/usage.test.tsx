@@ -56,6 +56,7 @@ test("a request that succeeded says why pluxy chose its account, linking the ord
   const why = (w: string, fields: Partial<UsageEvent> = {}) =>
     story(event({ account: "a", why: w, ...fields })).reason;
   expect(why("only")).toEqual({ text: "aurora is the only account that serves fake-model.", order: false });
+  expect(why("only", { chain_step: 1 })?.text).toBe("aurora was the only account for step 1.");
   expect(why("session")).toEqual({
     text: "aurora answered this conversation's last request, so pluxy kept the conversation there.",
     order: false,
@@ -84,7 +85,7 @@ test("a request that succeeded says why pluxy chose its account, linking the ord
   );
   expect(
     why("only", { chain_step: 2, tried: [{ account: "a", provider: "p", model: "m2", result: "ok" }] })?.text,
-  ).toBe("aurora was the only account for this step.");
+  ).toBe("aurora was the only account for step 2.");
   expect(why("something-new")).toBeUndefined();
   expect(why("only", { failed: true, error_code: "upstream" })).toBeUndefined();
   expect(story(event({ account: "a", why: "backup" })).note).toBe("backup");

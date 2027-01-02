@@ -55,7 +55,7 @@ const t = strings("requests.pane", {
   fromKey: "From key {id}",
   local: "Ran on this pluxy server",
   fromPackage: "From {name}, an extension",
-  sentAs: "Sent as",
+  upstreamModel: "Upstream model",
   modelUsed: "Model used",
   path: "API route",
   tokenDetail: "Tokens",
@@ -404,7 +404,7 @@ export function RequestPane(props: {
         rows={[
           [t("when"), full],
           [
-            t("sentAs"),
+            t("upstreamModel"),
             e.upstream_model && e.upstream_model !== e.served_model && e.upstream_model !== last?.model ? (
               <span class="mono">{p.text(e.upstream_model)}</span>
             ) : undefined,
