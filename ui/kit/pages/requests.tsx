@@ -53,7 +53,7 @@ import {
   withSearch,
 } from "./activity";
 import { FilterChip, type FilterChoice, FilterMenu, type FilterOption } from "./activityChips";
-import { RecordOff, recordOffReason } from "./activityParts";
+import { ActivityScope, RecordOff, recordOffReason } from "./activityParts";
 import { activityComputerNames } from "./computers";
 import { TRACE_SHAPE } from "./logs.helpers";
 import { causesOf, RequestCauses } from "./requestCauses";
@@ -1322,6 +1322,11 @@ function RequestHistory() {
               </Button>
             </span>
           )
+        }
+      />
+      <ActivityScope
+        filtered={
+          !!(searching || lookup || nearby || applied.length || span || filters.failed || filters.slow)
         }
       />
       {!recordOff && lost > 0 && (

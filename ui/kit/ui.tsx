@@ -39,9 +39,15 @@ export interface Kit {
 
 export const KitContext = createContext<Kit | null>(null);
 
-export const ComputerContext = createContext<{ label: string; where: string; linked: boolean } | undefined>(
-  undefined,
-);
+interface Computer {
+  label: string;
+  where: string;
+  linked: boolean;
+  homeAway?: boolean;
+  reports?: { device: string; panel: string; action?: (route: string, label: string) => ComponentChildren };
+}
+
+export const ComputerContext = createContext<Computer | undefined>(undefined);
 
 export function useComputer() {
   return useContext(ComputerContext);
