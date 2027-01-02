@@ -2113,6 +2113,30 @@ test("returning to Devices keeps the pending retry, then only the remaining five
   expect(reconnect().disabled).toBe(false);
 });
 
+test("an unanswered reconnect times out across visits and a late reply cannot restart the cooldown", async () => {
+  jest.useFakeTimers();
+  const retry = Promise.withResolvers<number>();
+  const link: LinkStatus = { ...linked, connection: "offline", reconnect_revision: "lost" };
+  const w = world({ devices: standalone(), link, reconnect: retry.promise });
+  const first = await w.mount();
+  await w.click(button(first.root, "Reconnect now"));
+  await first.unmount();
+  jest.advanceTimersByTime(14_999);
+  const back = await w.mount();
+  const reconnect = () => button(back.root, "Reconnect now");
+  expect(reconnect().disabled).toBe(true);
+  await w.settle(async () => {
+    jest.advanceTimersByTime(1);
+  });
+  expect(reconnect().disabled).toBe(false);
+  expect(back.text()).toContain("Couldn’t request a retry");
+  await w.settle(async () => retry.resolve(202));
+  expect(reconnect().disabled).toBe(false);
+  await w.click(reconnect());
+  expect(posts(w, "/link/reconnect/lost")).toHaveLength(2);
+  expect(back.text()).toContain("Retry requested");
+});
+
 test("a retry accepted while away blocks only the same computer and revision", async () => {
   jest.useFakeTimers();
   const retry = Promise.withResolvers<number>();

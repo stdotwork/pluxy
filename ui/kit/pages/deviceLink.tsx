@@ -12,7 +12,7 @@ import type {
 } from "../api/devices";
 import { Button, StateChip } from "../base";
 import { homePanel } from "../homeLink";
-import type { Reply } from "../host";
+import { answerWithin, type Reply } from "../host";
 import { Icon } from "../icons";
 import { isEveryHost, isLoopbackHost } from "../loopback";
 import { usePrivacy } from "../privacy";
@@ -24,6 +24,7 @@ import { Panel, Section } from "./detailPane";
 import { StatusLine } from "./devicePanel";
 import { codeEnd, homeName, type LinkInput, readLinkInput, withPort } from "./devices.helpers";
 import { useHere } from "./devicesMap";
+import { READ_MS } from "./home.helpers";
 import { SettingGroup } from "./settingGroup";
 import { viewCache } from "./visits";
 
@@ -818,7 +819,13 @@ function ReconnectHome(props: {
   const retry = async () => {
     if (disabled || attempt.current() !== state) return;
     attempt.set("requesting");
-    const r = await api.reconnectHome(props.revision).catch(() => ({ status: 0 }));
+    const controller = new AbortController();
+    const r = await answerWithin(
+      api.reconnectHome(props.revision, controller.signal),
+      READ_MS,
+      t("retryFailed"),
+    ).catch(() => ({ status: 0 }));
+    if (!r.status) controller.abort();
     if (r.status === 401) {
       attempt.set("idle");
       return unauthorized();
