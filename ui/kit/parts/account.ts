@@ -184,9 +184,11 @@ export function requestKeyName(
 ) {
   const name = keyName(id, keys, label, mask);
   if (!id || !name) return name;
-  return keys?.some((k) => k.id !== id && k.label && mask(k.label.trim()) === name)
-    ? `${name} · ${id.slice(0, 6)}`
-    : name;
+  if (!keys?.some((k) => k.id !== id && k.label && mask(k.label.trim()) === name)) return name;
+  let length = 6;
+  while (length < id.length && keys.some((k) => k.id !== id && k.id.startsWith(id.slice(0, length))))
+    length++;
+  return `${name} · ${id.slice(0, length)}`;
 }
 
 export type RequestSource = { kind: "package"; id: string; name: string } | { kind: "key"; name: string };

@@ -1,8 +1,8 @@
 import { useEffect, useState } from "preact/hooks";
-import type { Device, LinkStatus, UsageGroup, UsageSummary } from "../api";
+import { type Device, LINK_CHANGED, type LinkStatus, type UsageGroup, type UsageSummary } from "../api";
 import { useTurnedSource } from "../refresh";
 import { parseTime } from "../time";
-import { useKit } from "../ui";
+import { useCoreEvents, useKit } from "../ui";
 
 export function remainderOf(u: UsageSummary, groups: readonly UsageGroup[]): UsageGroup | undefined {
   const sum = (pick: (g: UsageGroup) => number | undefined) => groups.reduce((n, g) => n + (pick(g) ?? 0), 0);
@@ -38,21 +38,23 @@ export function useLocalComputer(needed: boolean) {
 export function useLocalLink(needed: boolean) {
   const { api, unauthorized } = useKit();
   const [link, setLink] = useState<Pick<LinkStatus, "core_id" | "name">>();
-  const { turn, settle } = useTurnedSource("devices");
+  const { turn, next, settle } = useTurnedSource("devices");
+  useCoreEvents([LINK_CHANGED], next, false);
   useEffect(() => {
-    if (!needed || link) return settle(turn, true);
+    if (!needed) return settle(turn, true);
     let live = true;
     void api.linkStatus().then((r) => {
       if (!live) return;
       if (r.status === 401) return unauthorized();
       const local = r.status === 200 ? r.body : undefined;
       if (local?.core_id) setLink({ core_id: local.core_id, name: local.name });
+      else setLink((last) => last && { ...last, name: "" });
       settle(turn, !!local?.core_id);
     });
     return () => {
       live = false;
     };
-  }, [api, unauthorized, needed, link, turn, settle]);
+  }, [api, unauthorized, needed, turn, settle]);
   return link;
 }
 

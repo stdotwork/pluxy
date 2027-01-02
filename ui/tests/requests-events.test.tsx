@@ -199,6 +199,54 @@ for (const hidden of [false, true]) {
   });
 }
 
+test("a linked request uses the current, distinct computer name even with names hidden", async () => {
+  location.hash = "#/requests?seq=7";
+  const desk = { id: "a".repeat(32), name: "Studio-A", online: true };
+  const devices = [desk, { ...desk, id: "b".repeat(32), name: "Storage-A" }];
+  const page = await mountWith(
+    <RequestsPage />,
+    (path) => {
+      if (path === "/devices") return ok({ linking: { open: false }, devices, requests: [], accounts: [] });
+      if (path.startsWith("/usage/events")) {
+        const event = { ...finished, device: desk.id, device_name: "Before rename" };
+        return ok({ enabled: true, events: [event], next: 0, more: false, lost: false });
+      }
+      return requestsAnswer(path);
+    },
+    true,
+  );
+  expect(all(page.root, "aside")[0]?.textContent).toContain("Ran on S***A · aaaaaa");
+  expect(page.root.textContent).not.toContain("Studio-A");
+});
+
+test("an open request follows a computer rename and a refresh without losing its local filter", async () => {
+  const here = "c".repeat(32);
+  location.hash = `#/requests?seq=7&device=${here}`;
+  let name = "Studio";
+  const page = await mountWith(
+    <RefreshFrame>
+      <RequestsPage />
+    </RefreshFrame>,
+    (path) => {
+      if (path !== "/link") return requestsAnswer(path);
+      return name ? ok({ core_id: here, state: "none", name }) : unavailable;
+    },
+  );
+  const pane = () => all(page.root, "aside")[0]?.textContent;
+  expect(pane()).toContain("Ran on Studio");
+  name = "Desk";
+  await page.hear("link.changed");
+  expect(pane()).toContain("Ran on Desk");
+  name = "Laptop";
+  await page.click("Refresh");
+  expect(pane()).toContain("Ran on Laptop");
+  name = "";
+  await page.hear("link.changed");
+  expect(pane()).toContain("Ran on this pluxy server");
+  expect(page.root.textContent).toContain("This computer");
+  expect(page.root.textContent).not.toContain(here);
+});
+
 test("a setting changed during the first read shows once the stream opens, whatever the first read says", async () => {
   location.hash = "#/requests?seq=7";
   const old = Promise.withResolvers<Answer>();
