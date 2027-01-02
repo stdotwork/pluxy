@@ -28,7 +28,7 @@ const t = strings("usage.cards", {
   inPlan: "Covered by plans",
   perUseAbout: "Estimated charges for API accounts and paid extra usage.",
   inPlanAbout: "What your subscriptions covered, at API prices. You do not pay this.",
-  noCost: "No request in this time has a known price.",
+  noCost: "No costs recorded in this period.",
   others: { one: "and 1 other account", other: "and {count} other accounts" },
   week: "When you work",
   weekAbout: "{measure} by hour of the week",
@@ -114,9 +114,10 @@ export function UsageMovers(props: {
 export function UsagePaid(props: { read: UsageRead; nameOf: NameOf }) {
   const { read, nameOf } = props;
   const rows = paidBy(read.now);
-  const perUse = read.now.cost_usd ?? 0;
-  const inPlan = read.now.subscription_cost_usd ?? 0;
-  const all = perUse + inPlan;
+  const noCost =
+    read.now.cost_usd === undefined &&
+    read.now.subscription_cost_usd === undefined &&
+    !read.now.unpriced_requests;
   const most = Math.max(1e-9, ...rows.map((r) => r.perUse + r.inPlan));
   const filters = { ...spanFilters(read.view, read.span), failed: false };
   return (
@@ -129,7 +130,7 @@ export function UsagePaid(props: { read: UsageRead; nameOf: NameOf }) {
           </a>
         )}
       </header>
-      {all === 0 ? (
+      {noCost ? (
         <p class="usage-quiet">{t("noCost")}</p>
       ) : (
         <>
