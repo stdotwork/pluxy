@@ -11,6 +11,13 @@
     min-width: 0;
   }
 
+  .activity-scope {
+    margin: 0;
+    color: var(--px-color-text-muted);
+    font-size: var(--px-font-size-small);
+    text-wrap: pretty;
+  }
+
   .activity-toolbar {
     display: grid;
     gap: calc(var(--s) * 2.5);

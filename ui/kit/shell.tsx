@@ -516,6 +516,7 @@ export function Shell(props: {
   status?: CoreStatus;
   settingsHost?: string;
   switcher?: Switcher;
+  homeReport?: (link: CoreStatus, route: string, label: string) => ComponentChildren;
   surface?: Surface;
   versionActions?: (mismatch: Mismatch) => ComponentChildren;
   signInReason?: string;
@@ -547,7 +548,7 @@ export function Shell(props: {
   const [toasts] = useState(() => new Toasts());
   const events = useMemo(() => createEventHub(host, PAGE_EVENTS), [host]);
   const link = useHomeLink(host, events, signedIn);
-  const homeLink = homeLinkStatus(link, privacyMasks(privacyOn));
+  const homeLink = useMemo(() => homeLinkStatus(link, privacyMasks(privacyOn)), [link, privacyOn]);
   const home = homeLink?.home?.name;
   const masks = useMemo(() => privacyMasks(privacyOn, home), [privacyOn, home]);
   const management = useMemo(() => api(host), [host]);
@@ -751,13 +752,25 @@ export function Shell(props: {
   const linked = link?.state === "linked";
   const device = linked ? visibleDeviceName(link.name, privacyOn) : "";
   const computer = linked ? device || t("tabDevice") : hasDevices ? t("tabHome") : "";
+  const coreId = link?.core_id;
+  const onlineHome = link?.connection === "online" ? homeLink : undefined;
+  const { homeReport } = props;
   const identity = useMemo(() => {
     if (linked) {
       const label = t("linkedComputer");
-      return { linked, label: device ? `${label} · ${device}` : label, where: device || t("onLinked") };
+      const action =
+        onlineHome && homeReport && ((route: string, text: string) => homeReport(onlineHome, route, text));
+      const reports =
+        coreId && onlineHome?.home ? { device: coreId, panel: onlineHome.home.panel, action } : undefined;
+      return {
+        linked,
+        reports,
+        label: device ? `${label} · ${device}` : label,
+        where: device || t("onLinked"),
+      };
     }
     return hasDevices ? { linked, label: t("yourHome"), where: t("onHome") } : undefined;
-  }, [linked, device, hasDevices]);
+  }, [linked, device, hasDevices, coreId, onlineHome, homeReport]);
   const tabPage = route?.kind === "extension" ? pageTitle("extensions") : shownTitle;
   const tabTitle =
     !signedIn || !route || props.surface === "app"

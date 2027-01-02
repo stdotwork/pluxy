@@ -3,7 +3,7 @@ import type { ComponentChildren } from "preact";
 import { PrivacyContext, privacyMasks } from "../../ui/kit/privacy";
 import type { CoreStatus } from "../../ui/kit/sidebar";
 import { quitStops } from "../src/connectionCopy";
-import { CoreSwitcher } from "../src/coreSwitcher";
+import { CoreSwitcher, HomeReport } from "../src/coreSwitcher";
 import { connectionMenu, viewsOf } from "../src/frameStatus";
 import type { Connection, KeyEntryResult } from "../src/host";
 import { all, type FakeNode, restoreDom } from "./fakeDom";
@@ -133,6 +133,42 @@ test("while names are hidden and your home is shown, neither the button nor its 
   await m.fire(button, "click");
   expect(m.text()).toContain("http://s***r.tail.lab:7589");
   expect(m.text()).not.toContain("server");
+});
+
+test("a report switches the app to the filtered route only after home sign-in succeeds", async () => {
+  const route = `#/requests?device=${"c".repeat(32)}`;
+  const got: Connection[] = [];
+  const answers: KeyEntryResult[] = [
+    { status: "cancelled", connection: device },
+    { status: "signed_in", connection: home },
+  ];
+  const original = Object.getOwnPropertyDescriptor(globalThis, "history");
+  const routes: unknown[][] = [];
+  Object.defineProperty(globalThis, "history", {
+    configurable: true,
+    value: { replaceState: (...args: unknown[]) => routes.push(args) },
+  });
+  try {
+    const m = await mount(
+      <HomeReport
+        connection={device}
+        link={linked}
+        route={route}
+        label="Check"
+        changed={(c) => got.push(c)}
+      />,
+      { view_home: () => answers.shift() },
+    );
+    await m.click("Check");
+    expect(routes).toEqual([]);
+    expect(got).toEqual([]);
+    await m.click("Check");
+    expect(routes).toEqual([[null, "", route]]);
+    expect(got).toEqual([home]);
+  } finally {
+    if (original) Object.defineProperty(globalThis, "history", original);
+    else Reflect.deleteProperty(globalThis, "history");
+  }
 });
 
 test("a cancelled key entry leaves the device shown, and a refused key says so in the menu", async () => {

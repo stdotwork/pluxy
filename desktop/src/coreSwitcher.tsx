@@ -2,10 +2,11 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { Popover } from "../../ui/kit/base";
 import { Icon, type IconName } from "../../ui/kit/icons";
 import { type Privacy, usePrivacy } from "../../ui/kit/privacy";
+import type { CoreStatus } from "../../ui/kit/sidebar";
 import { strings } from "../../ui/kit/strings";
 import { useCopy } from "../../ui/kit/ui";
 import { noAnswer, plainError, shownAddress } from "./connectionCopy";
-import { coreName, coreTitle, type SwitcherItem, type Views } from "./frameStatus";
+import { coreName, coreTitle, type SwitcherItem, type Views, viewsOf } from "./frameStatus";
 import type { Connection } from "./host";
 
 const t = strings("coreSwitcher", {
@@ -20,6 +21,7 @@ const t = strings("coreSwitcher", {
   thisDevice: "This device",
   homeView: "Your home",
   homeOf: "Your home, {name}",
+  reportFailed: "Could not open your home. Check the link in Devices.",
   homeFailed: "Could not open your home. {reason} Still showing this device.",
   homeFailedAt: "Could not open your home at {host}. {reason} Still showing this device.",
 });
@@ -72,6 +74,29 @@ function useRun(run: () => Promise<void>) {
     setFailed(why);
   };
   return { running, failed, start };
+}
+
+export function HomeReport(props: {
+  connection: Connection;
+  link: CoreStatus;
+  route: string;
+  label: string;
+  changed: (connection: Connection) => void;
+}) {
+  const views = viewsOf(props.connection, props.link, (connection) => {
+    history.replaceState(null, "", props.route);
+    props.changed(connection);
+  });
+  const { running, failed, start } = useRun(async () => views?.show("home"));
+  if (views?.current !== "device") return null;
+  return (
+    <>
+      <button type="button" class="link" onClick={start} disabled={running}>
+        {running ? t("working") : props.label}
+      </button>
+      {failed && <span role="alert"> {t("reportFailed")}</span>}
+    </>
+  );
 }
 
 function Failed(props: { why?: string }) {

@@ -19,7 +19,7 @@ import { useReportAppearance } from "./appearance";
 import { readExtraTools } from "./clientPage";
 import { ConnectionPage } from "./connection";
 import { displayAddress, hostOf, WHERE } from "./connectionCopy";
-import { CoreSwitcher } from "./coreSwitcher";
+import { CoreSwitcher, HomeReport } from "./coreSwitcher";
 import { type DeviceCatalog, type DeviceRegistry, device, newest } from "./device";
 import { DevicePage, devicePage } from "./devicePage";
 import { FirstLaunch, NotRunning } from "./firstLaunch";
@@ -301,6 +301,9 @@ function App(props: { initial: Connection; privacy: PrivacyState }) {
               items={connectionMenu(shown, changed)}
               views={viewsOf(shown, link, changed)}
             />
+          )}
+          homeReport={(link, route, label) => (
+            <HomeReport connection={shown} link={link} route={route} label={label} changed={changed} />
           )}
           surface="app"
           versionActions={(mismatch) => <VersionActions connection={shown} mismatch={mismatch} />}

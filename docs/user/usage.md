@@ -87,6 +87,11 @@ pluxy still keeps. Imported totals can appear even when there are no individual 
 
 ## Check usage by computer
 
+On a linked computer, **Usage** and **Requests** show its local history. Choose **Check this
+computer at home** to see what your home has received from that computer. **Usage** keeps the
+period and measure. Other filters and searches stay on the linked computer. If you see **Check
+link in Devices**, reports may still be on their way.
+
 On your [home](devices.md#usage), choose **Computer** above the chart to compare computers.
 Choose **Filter by computer** to find one, even if it hasn’t reported any requests.
 **This computer** shows requests handled by your home.
