@@ -199,7 +199,7 @@ impl Seen {
         }
         [
             told("quota", "#/accounts", limits, |n| {
-                format!("{n} limits are nearly used up")
+                format!("{n} low quota readings")
             }),
             told("failing", "#/", failing.unwrap_or_default(), |n| {
                 format!("{n} providers are not answering")
@@ -247,14 +247,18 @@ impl Seen {
                     continue;
                 }
                 let counts = contributors(pool, limit);
-                let partial = counts.reporting > 0 && counts.reporting < counts.total;
-                let scope = match counts.reporting {
-                    1 if partial => format!(" on 1 of {} accounts", counts.total),
-                    n if partial => format!(" on average across {n} of {} accounts", counts.total),
-                    n if n > 1 => " on average".to_owned(),
-                    _ => String::new(),
+                let label = text(limit, "label").unwrap_or("quota limit");
+                let group = match counts.grouped {
+                    0 => "",
+                    n if n == counts.reporting => " (lowest model group)",
+                    _ => " (includes model groups)",
                 };
-                let label = text(limit, "label").unwrap_or("limit").to_lowercase();
+                let left = left.max(0);
+                let reading = match counts.reporting {
+                    0 => format!("The latest reading shows {left}% left."),
+                    1 => format!("1 account reports {left}% left."),
+                    n => format!("{n} accounts report {left}% left on average."),
+                };
                 let resets = limit
                     .get("resets_at")
                     .and_then(Value::as_i64)
@@ -263,17 +267,8 @@ impl Seen {
                     .unwrap_or_default();
                 new.push(Named {
                     id: key,
-                    title: match level {
-                        _ if counts.grouped > 0 && counts.grouped == counts.reporting => {
-                            format!("Low {title} quota for a model group")
-                        }
-                        _ if counts.grouped > 0 || counts.reporting == 0 || partial => {
-                            format!("Low {title} quota")
-                        }
-                        Some(Level::Out) => format!("{title} is used up"),
-                        _ => format!("{title} is nearly used up"),
-                    },
-                    body: format!("{}% of the {label} left{scope}.{resets}", left.max(0)),
+                    title: format!("{title} · {label}{group}"),
+                    body: format!("{reading}{resets}"),
                 });
             }
         }
@@ -348,13 +343,13 @@ mod tests {
         assert!(told(40).is_empty());
         assert_eq!(
             told(9),
-            ["Claude is nearly used up | 9% of the 5-hour limit left on average. Next reset at 60."]
+            ["Claude · 5-hour limit | 2 accounts report 9% left on average. Next reset at 60."]
         );
         assert!(told(12).is_empty());
         assert!(told(8).is_empty());
         assert_eq!(
             told(0),
-            ["Claude is used up | 0% of the 5-hour limit left on average. Next reset at 60."]
+            ["Claude · 5-hour limit | 2 accounts report 0% left on average. Next reset at 60."]
         );
         assert!(told(1).is_empty());
         assert!(told(100).is_empty());
@@ -362,14 +357,41 @@ mod tests {
     }
 
     #[test]
-    fn one_account_receiving_a_limit_does_not_speak_for_the_pool() {
-        let mut seen = Seen::default();
-        let mut data = glance(45, &[]);
-        data["pools"][0]["limits"][0]["id"] = json!("window_18000");
-        data["pools"][0]["limits"][0]["reporting_accounts"] = json!(1);
-        read(&mut seen, &data, None, None);
-        data["pools"][0]["limits"][0]["left_percent"] = json!(0);
-        assert_eq!(read(&mut seen, &data, None, None), ["Low Claude quota | 0% of the 5-hour limit left on 1 of 2 accounts. Next reset at 60."]);
+    fn a_quota_alert_describes_only_the_readings_it_has() {
+        let alert = |total, reports, groups| {
+            let mut seen = Seen::default();
+            let mut data = glance(45, &[]);
+            let pool = &mut data["pools"][0];
+            pool["accounts"] = json!(total);
+            let limit = &mut pool["limits"][0];
+            limit["id"] = json!("window_18000");
+            if reports > 0 {
+                limit["reporting_accounts"] = json!(reports);
+            } else {
+                limit.as_object_mut().unwrap().remove("reporting_accounts");
+            }
+            if groups > 0 {
+                limit["model_group_accounts"] = json!(groups);
+            }
+            read(&mut seen, &data, None, None);
+            data["pools"][0]["limits"][0]["left_percent"] = json!(0);
+            read(&mut seen, &data, None, None)
+        };
+        let one = ["Claude · 5-hour limit | 1 account reports 0% left. Next reset at 60."];
+        assert_eq!(alert(1, 1, 0), one);
+        assert_eq!(alert(2, 1, 0), one);
+        assert_eq!(
+            alert(2, 0, 0),
+            ["Claude · 5-hour limit | The latest reading shows 0% left. Next reset at 60."]
+        );
+        assert_eq!(
+            alert(2, 2, 1),
+            ["Claude · 5-hour limit (includes model groups) | 2 accounts report 0% left on average. Next reset at 60."]
+        );
+        assert_eq!(
+            alert(1, 1, 1),
+            ["Claude · 5-hour limit (lowest model group) | 1 account reports 0% left. Next reset at 60."]
+        );
     }
 
     #[test]
