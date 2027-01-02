@@ -242,3 +242,40 @@ func TestSavedHomeDataBelongsToOneLink(t *testing.T) {
 		t.Fatal("a fresh link to the same home restored data from an older link")
 	}
 }
+
+func TestRestoredRoutingNeedsAMatchingDeliveryOnThisLink(t *testing.T) {
+	t.Parallel()
+	p := newPair(t)
+	p.approve(t, p.link(t).Match)
+	n := p.node
+	n.mu.Lock()
+	send := n.fromHome(n.online, n.link)[msgSettings]
+	n.mu.Unlock()
+	deliver := func(raw, want string) {
+		t.Helper()
+		if err := send(t.Context(), json.RawMessage(raw)); err != nil {
+			t.Fatal(err)
+		}
+		if s := n.Status().RoutingSync; s.State != want || s.LastAppliedAt != nil {
+			t.Fatalf("routing after %s: %+v, want %s without an application time", raw, s, want)
+		}
+	}
+	const old = `{"type":"settings","format":1,"config":{"routing":{}}}`
+	const current = `{"type":"settings","format":1,"routing_receipt":"current","config":{"routing":{}}}`
+	deliver(old, "unknown")
+	n.CheckRestoredRouting(func(raw json.RawMessage) bool { return string(raw) == `{"routing":{}}` })
+	deliver(old, "unknown")
+	deliver(`{"type":"settings","format":1,"routing_receipt":"different","config":{"routing":{"max_attempts":3}}}`, "unknown")
+	deliver(`{"type":"settings","format":1,"routing_receipt":"bad","config":[]}`, "rejected")
+	deliver(`{"type":"settings","format":2,"routing_receipt":"new","config":{"routing":{}}}`, "incompatible")
+	deliver(current, "applied")
+	if _, err := n.Unlink(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	p.approve(t, p.link(t).Match)
+	deliver(current, "unknown")
+	n.mu.Lock()
+	send = n.fromHome(n.online, n.link)[msgSettings]
+	n.mu.Unlock()
+	deliver(current, "unknown")
+}

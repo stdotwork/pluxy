@@ -164,7 +164,7 @@ const t = strings("deviceLink", {
   noneQueued: "None queued",
   routing: "Home routing",
   lastApplied: "Last applied this session",
-  applied: "Applied this session",
+  confirmed: "Confirmed this session",
   missing: "Not reported",
   unknown: "Unknown",
   applying: "Applying new routing…",
@@ -892,7 +892,7 @@ function routingStatus(sync: LinkStatus["routing_sync"]) {
   if (!sync) return t("missing");
   const last = when(sync.last_applied_at, "exact");
   const applying = sync.state === "applying" && t("applying");
-  if (!last) return applying || t(sync.state === "applied" ? "applied" : "unknown");
+  if (!last) return applying || t(sync.state === "applied" ? "confirmed" : "unknown");
   return (
     <>
       {applying && <div>{applying}</div>}

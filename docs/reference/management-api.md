@@ -526,4 +526,6 @@ Treat a missing field as unknown, including on older cores.
 - `routing_sync.state` is `unknown`, `applying`, `applied`, `rejected`, `incompatible` (unsupported
   format) or `failed` (could not apply). The optional `routing_sync.last_applied_at` records the
   last time this device successfully applied home routing on this link since startup. It excludes
-  settings restored from disk and can remain present after a later failure.
+  settings restored from disk and can remain present after a later failure. After a restart,
+  `applied` without a timestamp means the device confirmed that its active routing matched the
+  settings it received from home.
