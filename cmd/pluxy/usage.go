@@ -225,14 +225,6 @@ func runUsageEvents(x *invocation) error {
 	}
 	var r management.UsageEventsReply
 	show := func() {
-		names := usageDeviceNames{}
-		for _, e := range r.Events {
-			names.record(e.Device, e.DeviceName)
-		}
-		compact := x.screen().drawn()
-		for i, e := range r.Events {
-			r.Events[i].DeviceName = names.label(e.Device, e.DeviceName, compact)
-		}
 		if x.draw(func(width int) []line { return x.around(false, true).pastRequests(r, width) }) {
 			return
 		}
@@ -244,6 +236,7 @@ func runUsageEvents(x *invocation) error {
 			return
 		}
 		devices := slices.ContainsFunc(r.Events, func(e usage.Event) bool { return e.Device != "" })
+		names := eventDeviceNames(r.Events)
 		retry := slices.ContainsFunc(r.Events, func(ev usage.Event) bool { return ev.RetryAt != nil })
 		failure := slices.ContainsFunc(r.Events, func(ev usage.Event) bool { return ev.Error != "" })
 		head := []string{"SEQ", "TRACE", "TIME", "MODEL", "ACCOUNT", "KEY", "STATUS", "TRIES", "WHY", "LATENCY", "FIRST TOKEN", "TOKENS", "COST"}
@@ -293,7 +286,7 @@ func runUsageEvents(x *invocation) error {
 				costShown(ev),
 			}
 			if devices {
-				row = slices.Insert(row, 3, cmp.Or(ev.DeviceName, ev.Device, thisPluxy))
+				row = slices.Insert(row, 3, cmp.Or(names.label(ev.Device, ev.DeviceName, false), ev.Device, thisPluxy))
 			}
 			if retry {
 				at := "-"

@@ -99,7 +99,7 @@ func TestUsageDistinguishesComputersThatReusedAName(t *testing.T) {
 		body string
 	}{
 		{"/usage", []string{"usage", "--by", "device"}, `{"enabled":true,"by":"device","total_requests":2,"breakdown":[{"name":"` + id1 + `","label":"Lab","total_requests":1},{"name":"` + id2 + `","label":"Lab","total_requests":1}]}`},
-		{"/usage/events", []string{"usage", "events"}, `{"enabled":true,"events":[{"seq":1,"device":"` + id1 + `","device_name":"Lab"},{"seq":2,"device":"` + id2 + `","device_name":"Lab"},{"seq":3,"device":"cc","device_name":"Office"},{"seq":4,"device":"cc","device_name":"Office"}]}`},
+		{"/usage/events", []string{"usage", "events"}, `{"enabled":true,"events":[{"seq":1,"device":"` + id1 + `","device_name":"Lab","label":"Claude Code","model":"gpt-demo-extended","account":"research"},{"seq":2,"device":"` + id2 + `","device_name":"Lab","label":"Claude Code","model":"gpt-demo-extended","account":"research"},{"seq":3,"device":"cc","device_name":"Office"},{"seq":4,"device":"cc","device_name":"Office"}]}`},
 	} {
 		srv, calls := fakeConfigCore(t, map[string]string{"GET " + tc.path: tc.body, "GET /client-keys": `{"keys":[]}`})
 		for _, width := range []int{0, 60, 80, 120} {

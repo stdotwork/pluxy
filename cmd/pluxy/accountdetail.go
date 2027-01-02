@@ -106,7 +106,16 @@ func orderWords(a management.Account) string {
 	return out
 }
 
+func eventDeviceNames(events []usage.Event) usageDeviceNames {
+	names := usageDeviceNames{}
+	for _, e := range events {
+		names.record(e.Device, e.DeviceName)
+	}
+	return names
+}
+
 func (o *overview) eventLines(events []usage.Event, width int) []line {
+	names := eventDeviceNames(events)
 	cols := []column{{head: "No.", right: true, drop: 4}, {head: "When"}, {head: "Model", min: 14}, {head: "Account", min: 8}, {head: "From", min: 8, drop: 1}, {head: "Result", min: 8, wraps: false}, {head: "Took", right: true, drop: 3}, {head: "Tokens", right: true, drop: 2}}
 	var rows [][]line
 	for _, e := range events {
@@ -125,7 +134,11 @@ func (o *overview) eventLines(events []usage.Event, width int) []line {
 			from = providerTitle(e.Package)
 		}
 		if e.DeviceName != "" {
-			from = strings.TrimPrefix(from+" on "+e.DeviceName, " on ")
+			device := names.label(e.Device, e.DeviceName, true)
+			if device != e.DeviceName {
+				cols[4].wraps = true
+			}
+			from = strings.TrimPrefix(from+" on "+device, " on ")
 		}
 		rows = append(rows, []line{toned(quiet, strconv.FormatUint(e.Seq, 10)), toned(quiet, clock(e.Timestamp, o.at)), {swatch(slotOf("provider", cmpOr(e.Provider, "?")), "● "), {text: cmpOr(e.Model, e.Endpoint)}},
 			text(cmpOr(e.AccountName, e.Account)), text(from), result, text(tookWords(e.LatencyMS)), text(tokens)})
