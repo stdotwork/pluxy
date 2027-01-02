@@ -125,7 +125,7 @@ export function UsagePaid(props: { read: UsageRead; nameOf: NameOf }) {
       <header>
         <h2 id="usage-paid-title">{t("paid")}</h2>
         {read.view.range !== "day" && (
-          <a class="usage-quiet" href={yesterdayCosts()}>
+          <a class="usage-quiet" href={yesterdayCosts(new Date(), read.view.picks)}>
             {t("yesterday")}
           </a>
         )}

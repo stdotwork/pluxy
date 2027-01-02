@@ -366,9 +366,9 @@ export const paidBy = (u: UsageSummary): Paid[] =>
     .filter((x) => x.perUse + x.inPlan > 0 || (x.group.unpriced_requests ?? 0) > 0)
     .sort((a, b) => b.perUse + b.inPlan - (a.perUse + a.inPlan));
 
-export function yesterdayCosts(now = new Date()) {
+export function yesterdayCosts(now = new Date(), picks: Picks = {}) {
   const day = dayValue(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1));
-  return `#/usage?day=${day}&by=model&show=perUse`;
+  return `#/usage?${addressOf({ range: "day", day, by: "model", measure: "perUse", picks })}`;
 }
 
 export function costDriver(u: UsageSummary, before?: UsageSummary) {
