@@ -53,14 +53,18 @@ fn text<'a>(v: &'a Value, key: &str) -> Option<&'a str> {
         .filter(|s| !s.is_empty())
 }
 
-pub(crate) fn averaged(pool: &Value) -> bool {
-    pool["accounts"].as_u64().is_some_and(|n| n > 1)
+pub(crate) struct Contributors {
+    pub reporting: u64,
+    pub grouped: u64,
+    pub total: u64,
 }
 
-pub(crate) fn model_group(id: &str) -> bool {
-    id.strip_prefix("window_")
-        .and_then(|s| s.parse::<i64>().ok())
-        .is_some_and(|seconds| seconds > 0)
+pub(crate) fn contributors(pool: &Value, limit: &Value) -> Contributors {
+    Contributors {
+        reporting: limit["reporting_accounts"].as_u64().unwrap_or_default(),
+        grouped: limit["model_group_accounts"].as_u64().unwrap_or_default(),
+        total: pool["accounts"].as_u64().unwrap_or_default(),
+    }
 }
 
 fn signed_out(account: &Value) -> bool {
@@ -242,6 +246,14 @@ impl Seen {
                 if level <= before {
                     continue;
                 }
+                let counts = contributors(pool, limit);
+                let partial = counts.reporting > 0 && counts.reporting < counts.total;
+                let scope = match counts.reporting {
+                    1 if partial => format!(" on 1 of {} accounts", counts.total),
+                    n if partial => format!(" on average across {n} of {} accounts", counts.total),
+                    n if n > 1 => " on average".to_owned(),
+                    _ => String::new(),
+                };
                 let label = text(limit, "label").unwrap_or("limit").to_lowercase();
                 let resets = limit
                     .get("resets_at")
@@ -252,15 +264,16 @@ impl Seen {
                 new.push(Named {
                     id: key,
                     title: match level {
-                        _ if model_group(id) => format!("Low {title} quota for a model group"),
+                        _ if counts.grouped > 0 && counts.grouped == counts.reporting => {
+                            format!("Low {title} quota for a model group")
+                        }
+                        _ if counts.grouped > 0 || counts.reporting == 0 || partial => {
+                            format!("Low {title} quota")
+                        }
                         Some(Level::Out) => format!("{title} is used up"),
                         _ => format!("{title} is nearly used up"),
                     },
-                    body: format!(
-                        "{}% of the {label} left{}.{resets}",
-                        left.max(0),
-                        if averaged(pool) { " on average" } else { "" }
-                    ),
+                    body: format!("{}% of the {label} left{scope}.{resets}", left.max(0)),
                 });
             }
         }
@@ -278,7 +291,7 @@ mod tests {
         json!({
             "needs_you": 0,
             "pools": [{"extension": "pluxy/claude", "title": "Claude", "accounts": 2,
-                "limits": [{"id": "five_hour", "label": "5-hour limit", "left_percent": left, "resets_at": 60}]}],
+                "limits": [{"id": "five_hour", "label": "5-hour limit", "reporting_accounts": 2, "left_percent": left, "resets_at": 60}]}],
             "link_requests": asks.iter().map(|n| json!({"id": n, "name": n})).collect::<Vec<_>>(),
         })
     }
@@ -346,6 +359,17 @@ mod tests {
         assert!(told(1).is_empty());
         assert!(told(100).is_empty());
         assert_eq!(told(5).len(), 1);
+    }
+
+    #[test]
+    fn one_account_receiving_a_limit_does_not_speak_for_the_pool() {
+        let mut seen = Seen::default();
+        let mut data = glance(45, &[]);
+        data["pools"][0]["limits"][0]["id"] = json!("window_18000");
+        data["pools"][0]["limits"][0]["reporting_accounts"] = json!(1);
+        read(&mut seen, &data, None, None);
+        data["pools"][0]["limits"][0]["left_percent"] = json!(0);
+        assert_eq!(read(&mut seen, &data, None, None), ["Low Claude quota | 0% of the 5-hour limit left on 1 of 2 accounts. Next reset at 60."]);
     }
 
     #[test]

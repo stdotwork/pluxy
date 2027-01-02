@@ -1479,10 +1479,12 @@ type GlancePool struct {
 
 // GlanceLimit is one pooled limit in a GlancePool.
 type GlanceLimit struct {
-	ID          string `json:"id"`
-	Label       string `json:"label"`
-	LeftPercent int    `json:"left_percent"`
-	ResetsAt    int64  `json:"resets_at,omitempty"`
+	ID                 string `json:"id"`
+	Label              string `json:"label"`
+	LeftPercent        int    `json:"left_percent"`
+	ResetsAt           int64  `json:"resets_at,omitempty"`
+	ReportingAccounts  int    `json:"reporting_accounts,omitempty"`
+	ModelGroupAccounts int    `json:"model_group_accounts,omitempty"`
 }
 
 // Outage is a provider that failed several requests in a row, whichever account sent them, for

@@ -167,10 +167,14 @@ func servingKinds(views []management.Account) map[string]string {
 }
 
 func buildGlance(views []management.Account, installed map[string]bool, title func(string) string, now time.Time) management.GlanceReply {
+	type limit struct {
+		poolLimit
+		reporting, grouped, lastAccount int
+	}
 	type provider struct {
 		title    string
 		accounts int
-		limits   map[string]*poolLimit
+		limits   map[string]*limit
 	}
 	providers := map[string]*provider{}
 	serving := servingKinds(views)
@@ -203,7 +207,7 @@ func buildGlance(views []management.Account, installed map[string]bool, title fu
 		}
 		p := providers[a.Extension]
 		if p == nil {
-			p = &provider{title: title(a.Extension), limits: map[string]*poolLimit{}}
+			p = &provider{title: title(a.Extension), limits: map[string]*limit{}}
 			providers[a.Extension] = p
 		}
 		p.accounts++
@@ -215,8 +219,15 @@ func buildGlance(views []management.Account, installed map[string]bool, title fu
 				if label == "" && l.WindowSeconds > 0 {
 					label = windowLabel(l.WindowSeconds, l.ID)
 				}
-				pl = &poolLimit{label: cmp.Or(label, l.ID)}
+				pl = &limit{poolLimit: poolLimit{label: cmp.Or(label, l.ID)}}
 				p.limits[l.ID] = pl
+			}
+			if pl.lastAccount != p.accounts {
+				pl.lastAccount = p.accounts
+				pl.reporting++
+				if len(l.Models) > 0 {
+					pl.grouped++
+				}
 			}
 			pl.members = append(pl.members, poolMember{left: leftPercent(m.pct), resetsAt: l.ResetsAt})
 		}
@@ -230,10 +241,12 @@ func buildGlance(views []management.Account, installed map[string]bool, title fu
 		for id, pl := range p.limits {
 			left, resets := pooled(pl.members, now)
 			limits = append(limits, management.GlanceLimit{
-				ID:          id,
-				Label:       pl.label,
-				LeftPercent: int(left),
-				ResetsAt:    resets,
+				ID:                 id,
+				Label:              pl.label,
+				LeftPercent:        int(left),
+				ResetsAt:           resets,
+				ReportingAccounts:  pl.reporting,
+				ModelGroupAccounts: pl.grouped,
 			})
 		}
 		slices.SortFunc(limits, func(a, b management.GlanceLimit) int {

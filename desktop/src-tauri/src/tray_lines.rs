@@ -95,21 +95,26 @@ fn pool_line(pool: &Value) -> Option<String> {
         .and_then(Value::as_str)
         .filter(|l| !l.trim().is_empty())
         .or_else(|| limit.get("id")?.as_str())?;
-    let average = if crate::alerts::averaged(pool) {
-        "avg "
-    } else {
-        ""
-    };
-    let (label, group) = if limit["id"].as_str().is_some_and(crate::alerts::model_group) {
-        (
-            label.strip_suffix(" limit").unwrap_or(label),
-            ", lowest model group",
-        )
-    } else {
+    let counts = crate::alerts::contributors(pool, limit);
+    let average = if counts.reporting > 1 { "avg " } else { "" };
+    let (label, group) = if counts.grouped == 0 {
         (label, "")
+    } else {
+        let group = if counts.grouped == counts.reporting {
+            ", lowest model group"
+        } else {
+            ", includes model groups"
+        };
+        (label.strip_suffix(" limit").unwrap_or(label), group)
+    };
+    let partial = if counts.reporting > 0 && counts.reporting < counts.total {
+        let unit = if counts.grouped == 0 { " accounts" } else { "" };
+        format!(", {} of {}{unit}", counts.reporting, counts.total)
+    } else {
+        String::new()
     };
     Some(one_line(&format!(
-        "{title}: {average}{left}% left ({label}{group})"
+        "{title}: {average}{left}% left ({label}{group}{partial})"
     )))
 }
 
@@ -171,7 +176,7 @@ mod tests {
             "needs_you": 2,
             "pools": [
                 {"extension": "pluxy/claude", "title": "Claude", "accounts": 3, "limits": [
-                    {"id": "weekly", "label": "Weekly", "left_percent": 41, "resets_at": 1},
+                    {"id": "weekly", "label": "Weekly", "reporting_accounts": 3, "left_percent": 41, "resets_at": 1},
                     {"id": "five_hour", "label": "5 hours", "left_percent": 80}
                 ]},
                 {"extension": "pluxy/codex", "title": "Codex", "accounts": 1, "limits": [
@@ -192,6 +197,29 @@ mod tests {
                 "Claude: avg 41% left (Weekly)",
                 "Codex: 100% left (five_hour)"
             ]
+        );
+    }
+
+    #[test]
+    fn the_limit_identifies_its_own_contributors() {
+        let mut pool = json!({"title":"Custom","accounts":3,
+            "limits":[{"id":"window_18000","label":"5-hour limit","left_percent":27}]});
+        assert_eq!(pool_line(&pool).unwrap(), "Custom: 27% left (5-hour limit)");
+        pool["limits"][0]["reporting_accounts"] = json!(1);
+        assert_eq!(
+            pool_line(&pool).unwrap(),
+            "Custom: 27% left (5-hour limit, 1 of 3 accounts)"
+        );
+        pool["limits"][0]["reporting_accounts"] = json!(3);
+        pool["limits"][0]["model_group_accounts"] = json!(1);
+        assert_eq!(
+            pool_line(&pool).unwrap(),
+            "Custom: avg 27% left (5-hour, includes model groups)"
+        );
+        pool["limits"][0]["model_group_accounts"] = json!(3);
+        assert_eq!(
+            pool_line(&pool).unwrap(),
+            "Custom: avg 27% left (5-hour, lowest model group)"
         );
     }
 

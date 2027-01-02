@@ -239,9 +239,9 @@ func TestGlancePools(t *testing.T) {
 				Title:     "Alpha",
 				Accounts:  1,
 				Limits: []management.GlanceLimit{
-					{ID: "tight", Label: "Tight", LeftPercent: 15, ResetsAt: soon},
-					{ID: "a_lim", Label: "A", LeftPercent: 80},
-					{ID: "z_lim", Label: "Z", LeftPercent: 80},
+					{ID: "tight", Label: "Tight", LeftPercent: 15, ResetsAt: soon, ReportingAccounts: 1},
+					{ID: "a_lim", Label: "A", LeftPercent: 80, ReportingAccounts: 1},
+					{ID: "z_lim", Label: "Z", LeftPercent: 80, ReportingAccounts: 1},
 				},
 			},
 			{
@@ -249,7 +249,7 @@ func TestGlancePools(t *testing.T) {
 				Title:     "Same",
 				Accounts:  1,
 				Limits: []management.GlanceLimit{
-					{ID: "five_hour", Label: "5 hours", LeftPercent: 60},
+					{ID: "five_hour", Label: "5 hours", LeftPercent: 60, ReportingAccounts: 1},
 				},
 			},
 			{
@@ -257,7 +257,7 @@ func TestGlancePools(t *testing.T) {
 				Title:     "Same",
 				Accounts:  1,
 				Limits: []management.GlanceLimit{
-					{ID: "five_hour", Label: "5 hours", LeftPercent: 90},
+					{ID: "five_hour", Label: "5 hours", LeftPercent: 90, ReportingAccounts: 1},
 				},
 			},
 			{
@@ -265,9 +265,9 @@ func TestGlancePools(t *testing.T) {
 				Title:     "Zeta",
 				Accounts:  2,
 				Limits: []management.GlanceLimit{
-					{ID: "five_hour", Label: "5 hours", LeftPercent: 60, ResetsAt: soon},
-					{ID: "weekly", Label: "Weekly", LeftPercent: 75},
-					{ID: "daily", Label: "daily", LeftPercent: 100},
+					{ID: "five_hour", Label: "5 hours", LeftPercent: 60, ResetsAt: soon, ReportingAccounts: 2},
+					{ID: "weekly", Label: "Weekly", LeftPercent: 75, ReportingAccounts: 1},
+					{ID: "daily", Label: "daily", LeftPercent: 100, ReportingAccounts: 1},
 				},
 			},
 		},
@@ -332,7 +332,7 @@ func TestGlancePoolsWithEchoCore(t *testing.T) {
 				Title:     "Echo",
 				Accounts:  2,
 				Limits: []management.GlanceLimit{
-					{ID: "five_hour", Label: "5 hours", LeftPercent: 60, ResetsAt: soon},
+					{ID: "five_hour", Label: "5 hours", LeftPercent: 60, ResetsAt: soon, ReportingAccounts: 2},
 				},
 			},
 		},
@@ -385,11 +385,25 @@ func TestGlanceModelGroupsPoolByWindow(t *testing.T) {
 	}
 	got := buildGlance(views, map[string]bool{"acme/groups": true}, func(ext string) string { return "Groups" }, now)
 	want := []management.GlanceLimit{
-		{ID: "window_604800", Label: "Weekly limit", LeftPercent: 30},
-		{ID: "window_18000", Label: "5-hour limit", LeftPercent: 40, ResetsAt: soon},
+		{ID: "window_604800", Label: "Weekly limit", LeftPercent: 30, ReportingAccounts: 1, ModelGroupAccounts: 1},
+		{ID: "window_18000", Label: "5-hour limit", LeftPercent: 40, ResetsAt: soon, ReportingAccounts: 1, ModelGroupAccounts: 1},
 	}
 	if len(got.Pools) != 1 || !reflect.DeepEqual(got.Pools[0].Limits, want) {
 		t.Fatalf("glance of an account whose limits all name models = %s, want the tightest group of each window: %s", mustJSON(t, got), mustJSON(t, want))
+	}
+
+	views = append(views, account("direct",
+		protocol.QuotaLimit{ID: "window_18000", Label: "5-hour limit", UsedPercent: num(20)},
+		protocol.QuotaLimit{ID: "window_86400", Label: "Daily limit", UsedPercent: num(10)},
+	))
+	got = buildGlance(views, map[string]bool{"acme/groups": true}, func(ext string) string { return "Groups" }, now)
+	want = []management.GlanceLimit{
+		{ID: "window_604800", Label: "Weekly limit", LeftPercent: 30, ReportingAccounts: 1, ModelGroupAccounts: 1},
+		{ID: "window_18000", Label: "5-hour limit", LeftPercent: 60, ResetsAt: soon, ReportingAccounts: 2, ModelGroupAccounts: 1},
+		{ID: "window_86400", Label: "Daily limit", LeftPercent: 90, ReportingAccounts: 1},
+	}
+	if len(got.Pools) != 1 || !reflect.DeepEqual(got.Pools[0].Limits, want) {
+		t.Fatalf("glance with direct and grouped limits = %s, want %s", mustJSON(t, got), mustJSON(t, want))
 	}
 }
 
@@ -443,7 +457,7 @@ func TestGlanceExcludesKeptAsideAndEmptyQuota(t *testing.T) {
 				Title:     "Claude",
 				Accounts:  2,
 				Limits: []management.GlanceLimit{
-					{ID: "five_hour", Label: "5-hour limit", LeftPercent: 32},
+					{ID: "five_hour", Label: "5-hour limit", LeftPercent: 32, ReportingAccounts: 2},
 				},
 			},
 		},

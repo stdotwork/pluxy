@@ -6,7 +6,17 @@ export const LIVE_MS = 150_000;
 
 interface Glance {
   needs_you: number;
-  pools: { title: string; limits: { id: string; label?: string; left_percent: number }[] }[];
+  pools: {
+    title: string;
+    accounts: number;
+    limits: {
+      id: string;
+      label?: string;
+      left_percent: number;
+      reporting_accounts: number;
+      model_group_accounts?: number;
+    }[];
+  }[];
 }
 interface Pieces {
   pieces: { title: string; shape: string; data?: { value?: number; unit?: string } }[];
@@ -40,9 +50,13 @@ export async function expected(base: string, key: string, ca?: string): Promise<
     needs: n === 0 ? "Nothing needs you" : n === 1 ? "1 account needs you" : `${n} accounts need you`,
     pools: glance.pools.slice(0, 4).flatMap((p) => {
       const tightest = p.limits[0];
-      return tightest
-        ? [`${p.title}: ${tightest.left_percent}% left (${tightest.label || tightest.id})`]
-        : [];
+      if (!tightest) return [];
+      const { reporting_accounts: count, model_group_accounts: grouped = 0 } = tightest;
+      const label = tightest.label || tightest.id;
+      const notes = [grouped ? label.replace(/ limit$/, "") : label];
+      if (grouped) notes.push(grouped === count ? "lowest model group" : "includes model groups");
+      if (count < p.accounts) notes.push(`${count} of ${p.accounts}${grouped ? "" : " accounts"}`);
+      return [`${p.title}: ${count > 1 ? "avg " : ""}${tightest.left_percent}% left (${notes.join(", ")})`];
     }),
     piece:
       typeof piece?.data?.value === "number" && !piece.data.unit
