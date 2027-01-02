@@ -3,6 +3,7 @@ import { useSuggestionsShown } from "../extensions/slot";
 import { useCoreLabel } from "../hosted";
 import { SettingRow, useSavedTick } from "../parts";
 import { usePrivacyOn } from "../privacy";
+import { usePageRefresh } from "../refresh";
 import { strings } from "../strings";
 import { ConfirmButton, PageHead, Switch, useKit } from "../ui";
 import { SettingGroup, SettingsColumn } from "./settingGroup";
@@ -36,6 +37,7 @@ export function GeneralPage(props: { options?: GeneralOptions }) {
   const [suggest, setSuggest] = useSuggestionsShown();
   const signOut = props.options?.signOut !== false && host.features.has("signOut");
   const startRow = props.options?.startRow;
+  usePageRefresh({ offered: startRow === undefined });
   const coreLabel = useCoreLabel();
   return (
     <>
