@@ -535,7 +535,7 @@ test("a linked computer can choose tools with its own account while waiting for 
   expect(primaryOf(m.root).textContent).toBe("Check again");
   w.state.accounts = [WORK];
   await press(primaryOf(m.root));
-  expect(text(m.root)).toContain("No accounts from home yet.");
+  expect(text(m.root)).toContain("No accounts from home.");
   expect(text(m.root)).toContain("An account on Kitchen is ready.");
   expect(text(m.root)).toContain("Save group");
   expect(primaryOf(m.root).textContent).toBe("Choose tools");

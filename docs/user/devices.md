@@ -38,7 +38,7 @@ ChatGPT account. Each of the three linked computers has one request in progress.
    Paste the command or just the code in **Join code or address** and choose **Link**.
    If you enter your home’s address instead, choose **Ask to link**. On your home, check which
    accounts to share and choose **Approve** only if both computers show the same match phrase.
-3. Stay in **Setup** on the second computer. If it says **No accounts from home yet**, open
+3. Stay in **Setup** on the second computer. If it says **No accounts from home**, open
    **Devices** on your home and select the second computer. If it belongs to a group, open the
    [group](#choose-accounts-for-a-group), choose accounts for all members and select **Save group**.
    To change just this computer, tick an account under **Accounts from home** and select **Save access**.

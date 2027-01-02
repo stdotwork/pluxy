@@ -185,6 +185,7 @@ function world(opts: {
   taken?: string;
   keys?: ClientKey[];
   limitKeys?: LentKey[];
+  groupChanges?: Device[];
   limitFailure?: number;
   tailscale?: NetworkMethod;
   shareError?: { code: string; message: string; fix?: string };
@@ -227,7 +228,8 @@ function world(opts: {
         const read = opts.devicesRead?.();
         return reply<T>(read ? await read : 200, snapshot);
       }
-      if (method === "PUT" && path === "/devices/group") return reply<T>(200, { changed: [] });
+      if (method === "PUT" && path === "/devices/group")
+        return reply<T>(200, { changed: opts.groupChanges?.map((device) => ({ device })) ?? [] });
       if (method === "GET" && path === "/link") {
         const read = linkReads.shift();
         const link = read ? await read : state.link;
@@ -3429,6 +3431,35 @@ test("removing unavailable computers keeps the group draft and still checks othe
   ]);
 });
 
+test("group save distinguishes offline computers from saved choices", async () => {
+  const member = deviceN(1, { group: "Studio" });
+  const w = world({
+    devices: home(member, { ...offlineBox, limited_to: [] }),
+    groupChanges: [member, { ...offlineBox, group: "Studio" }],
+  });
+  const m = await w.mount();
+  await w.click(button(m.root, "Studio · 1"));
+  await change(ticks(m.root)[1]);
+  await w.click(button(m.root, "Save group"));
+  expect(m.text()).toContain("Saved Studio at home.");
+  expect(m.text()).toContain("Offline computers may keep their previous access until they reconnect.");
+});
+
+test("an offline computer leaving the group keeps its access without waiting for delivery", async () => {
+  const member = deviceN(1, { group: "Studio" });
+  const w = world({
+    devices: home(member, { ...offlineBox, group: "Studio" }),
+    groupChanges: [member, offlineBox],
+  });
+  const m = await w.mount();
+  await w.click(button(m.root, "Studio · 2"));
+  await change(ticks(m.root)[1], false);
+  expect(m.text()).toContain("Keep current accounts and tool keys");
+  await w.click(button(m.root, "Save group"));
+  expect(m.text()).toContain("Saved Studio.");
+  expect(m.text()).not.toContain("until they reconnect");
+});
+
 test("a group save uses only revisions the home supports", async () => {
   const device = deviceN(1, { group: "Studio", access_revision: "one" });
   const w = world({ devices: { ...home(device), group_revisions: { Studio: "original" } } });
@@ -4255,7 +4286,12 @@ test("a linked computer with no accounts directs sharing to home, even with traf
   await w.emit("link.changed");
   expect(m.text()).not.toContain("On your home, open Devices");
   expect(m.text()).not.toContain("No provider yet");
-  expect(m.text()).toContain("Check again in Setup");
+  expect(m.text()).toContain("Check access in Setup");
+  expect(m.text()).toContain("Check that pluxy is running on your home");
+  w.state.link = { ...linked, connection: "connecting" };
+  await w.emit("link.changed");
+  expect(m.text()).toContain("Connecting to your home");
+  expect(m.text()).not.toContain("Check that pluxy is running on your home");
 });
 
 test("a borrowed account turned off here stays inspectable without traffic or an access line", async () => {
@@ -4266,7 +4302,7 @@ test("a borrowed account turned off here stays inspectable without traffic or an
   });
   const m = await w.mount();
   expect(m.text()).not.toContain("No provider yet");
-  expect(m.text()).not.toContain("No accounts from home yet");
+  expect(m.text()).not.toContain("No accounts from home");
   expect(m.text()).not.toContain("Account access");
   const provider = nodeOf(m.root, "provider:pluxy/codex");
   expect(provider.textContent).toContain("1 account turned off");
