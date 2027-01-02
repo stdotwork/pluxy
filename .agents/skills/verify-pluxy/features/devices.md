@@ -16,6 +16,10 @@ extension against a fake Codex. `PV_CORE=device-1` aims a command at a device.
 | `PV_CORE=device-1 pv run chat -- sh -c 'curl ...'` for `gpt-6-luna` on `/v1/responses` | 200, answered by the lent account; your home's `usage events` names the device |
 | `pv panel journeys/devices.journey.ts` | The Devices map, a device's details, a provider's details, and the device's usage |
 
+For updates, use the [Devices browser test](../../../../ui/e2e/devices.spec.ts) matching
+`a phone reviews only the updates`. It simulates older computers and intercepts update requests.
+Check that **Cancel** sends nothing and that each update or retry goes only to computers in the review.
+
 To compare one failed request against a working sign-in, start a fresh `pv up-linked`, then run
 
 ```bash

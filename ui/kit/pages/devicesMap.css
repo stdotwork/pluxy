@@ -765,7 +765,15 @@
     font-weight: var(--px-font-weight-medium);
   }
 
+  .dlist-compact-version {
+    display: none;
+  }
+
   @container dlist (max-width: 820px) {
+    .dlist-compact-version {
+      display: inline;
+    }
+
     .dlist-row {
       grid-template-columns: 8px minmax(0, 1.2fr) minmax(0, 1fr) auto auto;
     }

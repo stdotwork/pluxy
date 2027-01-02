@@ -1,14 +1,16 @@
 import { type Choice, Search, SegmentedControl } from "../base";
 import { Kept } from "../kept";
-import { usePrivacy } from "../privacy";
+import { type Privacy, usePrivacy } from "../privacy";
 import { strings } from "../strings";
 import { COMPUTER_FILTERS, type Computer, type ComputerFilter, needsUpdate, passes } from "./computers";
 import { accessSummary } from "./deviceAccess";
 import { ComputerTags, failedText, Problem, requestCount, StateLine, Tools } from "./devicesMap";
+import { DeviceUpdates } from "./deviceUpdates";
 import { Hours } from "./hourly";
 
 const t = strings("devicesList", {
   title: "All computers",
+  matching: "Matching computers",
   show: "Show",
   all: "All",
   online: "Online",
@@ -23,7 +25,7 @@ const t = strings("devicesList", {
   failed: "Computers with failures",
   incomplete: "Only computers with request history can appear here.",
   unavailable: "Request history unavailable.",
-  find: "Find a computer or group",
+  find: "Computer, group or version",
   allAccounts: "All shared accounts",
   none: "No computer matches.",
   showAll: "Show all",
@@ -33,20 +35,29 @@ const t = strings("devicesList", {
   version: "pluxy {version}",
 });
 
+export function listComputers(
+  computers: readonly Computer[],
+  filter: ComputerFilter,
+  find: string,
+  privacy: Privacy,
+) {
+  const stale = computers.every((c) => c.state === "unknown");
+  if (stale && filter !== "failed") filter = "all";
+  const matches = computers.filter((c) => passes(c, "all", find, privacy));
+  const rows = matches.filter((c) => passes(c, filter));
+  return { computers, stale, filter, find, matches, rows };
+}
+
 export function ComputerList(props: {
-  computers: readonly Computer[];
-  filter: ComputerFilter;
-  find: string;
+  list: ReturnType<typeof listComputers>;
   pick?: string;
+  reload?: () => void;
   show: (change: { filter?: ComputerFilter; find?: string }) => void;
   onPick: (id: string | undefined) => void;
 }) {
-  const { computers, find } = props;
-  const stale = computers.every((c) => c.state === "unknown");
-  const filter = stale && props.filter !== "failed" ? "all" : props.filter;
+  const { computers, stale, filter, find, matches, rows } = props.list;
   const privacy = usePrivacy();
-  const matches = computers.filter((c) => passes(c, "all", find, privacy));
-  const rows = matches.filter((c) => passes(c, filter));
+  const title = t(find.trim() || filter !== "all" ? "matching" : "title");
   const unavailable = matches.length > 0 && !matches.some((c) => c.traffic);
   const top = Math.max(1, ...computers.flatMap((c) => c.traffic?.hourly ?? []));
   const choices = COMPUTER_FILTERS.filter(
@@ -66,9 +77,9 @@ export function ComputerList(props: {
     }),
   );
   return (
-    <section class="dlist" aria-label={t("title")} data-part="devices-list">
+    <section class="dlist" aria-label={title} data-part="devices-list">
       <header class="dlist-head">
-        <h2 tabIndex={-1}>{t("title")}</h2>
+        <h2 tabIndex={-1}>{title}</h2>
         <SegmentedControl
           label={t("show")}
           choices={choices}
@@ -77,6 +88,7 @@ export function ComputerList(props: {
         />
         <Search label={t("find")} value={find} onInput={(next) => props.show({ find: next })} />
       </header>
+      {props.reload && <DeviceUpdates computers={rows} reload={props.reload} pick={props.onPick} />}
       {filter === "failed" && !unavailable && matches.some((c) => !c.traffic) && (
         <p class="dnet-caption">{t("incomplete")}</p>
       )}
@@ -93,6 +105,7 @@ export function ComputerList(props: {
             const hourly = c.traffic?.hourly;
             const running = c.traffic?.running.length ?? 0;
             const group = c.device?.group;
+            const version = c.version && t("version", { version: c.version });
             const access =
               c.device && c.problem?.kind !== "noAccounts"
                 ? (accessSummary(c.device.limited_to) ?? t("allAccounts"))
@@ -127,6 +140,7 @@ export function ComputerList(props: {
                   <span class="dlist-status">
                     <span class="dnet-muted">
                       <Kept by={[c.state, c.since, c.isHome]}>{() => <StateLine computer={c} />}</Kept>
+                      {version && <span class="dlist-compact-version"> · {version}</span>}
                     </span>
                     {c.routing?.pending && <span class="dnet-muted">{t(c.routing.state)}</span>}
                     {c.routing?.issue && <span class="dnet-problem">{c.routing.issue}</span>}
@@ -140,7 +154,7 @@ export function ComputerList(props: {
                   <span class="dlist-tools">
                     <Tools computer={c} />
                   </span>
-                  <span class="dlist-version">{c.version && t("version", { version: c.version })}</span>
+                  <span class="dlist-version">{version}</span>
                   {hourly ? (
                     <Kept by={[top, ...hourly]}>{() => <Hours hourly={hourly} top={top} />}</Kept>
                   ) : (
