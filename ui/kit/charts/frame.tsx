@@ -41,6 +41,15 @@ export interface TipRow {
   strong?: boolean;
 }
 
+export function IncompleteKey({ label }: { label: string }) {
+  return (
+    <span class="ch-legend-item">
+      <i class="ch-incomplete-key" aria-hidden="true" />
+      {label}
+    </span>
+  );
+}
+
 export function ChartTip(props: {
   title: string;
   rows: readonly TipRow[];

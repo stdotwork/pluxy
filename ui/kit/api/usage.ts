@@ -27,7 +27,8 @@ export interface UsageGroup {
   unpriced_subscription_requests?: number;
 }
 
-export interface UsageBucket {
+export interface UsageBucket
+  extends Pick<UsageGroup, "unpriced_requests" | "unpriced_subscription_requests"> {
   start: string;
   requests: number;
   failure_count: number;
@@ -54,7 +55,8 @@ export interface UsageFlow {
   total_tokens: number;
 }
 
-export interface UsageClockHour {
+export interface UsageClockHour
+  extends Pick<UsageGroup, "unpriced_requests" | "unpriced_subscription_requests"> {
   weekday: number;
   hour: number;
   requests: number;

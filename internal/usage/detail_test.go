@@ -1,6 +1,7 @@
 package usage
 
 import (
+	"encoding/json"
 	"slices"
 	"testing"
 	"time"
@@ -161,6 +162,68 @@ func TestClockCountsTheSameHourInMemoryAndOnDiskWhenClocksJump(t *testing.T) {
 			if len(p.Events) != 2 || p.Events[0].Seq != 3 || p.Events[1].Seq != 2 {
 				t.Errorf("hour starting at 01:30: %+v, want requests 3 and 2", p.Events)
 			}
+		})
+	}
+}
+
+func TestMissingPricesByBucketSplitAndLocalHour(t *testing.T) {
+	start := time.Date(2026, 10, 24, 22, 0, 0, 0, time.UTC)
+	now := start.Add(3 * time.Hour)
+	zone := time.FixedZone("UTC+2", 2*60*60)
+	for name, dir := range map[string]string{"live": "", "closed day": t.TempDir()} {
+		t.Run(name, func(t *testing.T) {
+			s, err := openStore(Options{Dir: dir}, func() time.Time { return now }, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			s.SetLimits(100, 24*time.Hour)
+			for range 2 {
+				s.Add(Event{Timestamp: start, Model: "plan", Account: "a", AccountKind: KindSubscription, CostMissing: MissingPrice})
+			}
+			s.Add(Event{Timestamp: start, Model: "extra", Account: "a", AccountKind: KindSubscription, PaidExtra: true, CostMissing: MissingPrice})
+			s.Add(Event{Timestamp: start.Add(time.Hour), Model: "plan", Account: "a", AccountKind: KindSubscription, CostUSD: f64(0)})
+			s.Add(Event{Timestamp: start.Add(time.Hour), Model: "plan", Account: "a", AccountKind: KindSubscription, CostMissing: MissingTokens})
+			s.Flush()
+			f := Filter{Since: start, Until: start.Add(2 * time.Hour)}
+			if dir != "" {
+				s.Summarize(f, time.Hour, 0)
+				if err := s.Close(); err != nil {
+					t.Fatal(err)
+				}
+				s, err = openStore(Options{Dir: dir}, func() time.Time { return now }, nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				s.onReadRaw = func(day string) { t.Errorf("read raw events instead of the saved summary for %s", day) }
+			}
+			defer s.Close()
+			sum := s.SummarizeDetail(f, time.Hour, 0, Detail{Split: ByModel, Clock: true, Zone: zone})
+			if len(sum.Series) != 2 || len(sum.Clock) != 2 || len(sum.Split) != 2 ||
+				sum.Clock[0].Weekday != int(time.Sunday) || sum.Clock[0].Hour != 0 || sum.Clock[1].Hour != 1 ||
+				sum.Split[0].Name != "plan" || len(sum.Split[0].Series) != 2 || len(sum.Split[1].Series) != 1 {
+				t.Fatalf("unexpected breakdown: %+v", sum)
+			}
+			check := func(v any, all, subscription string) {
+				t.Helper()
+				data, err := json.Marshal(v)
+				if err != nil {
+					t.Fatal(err)
+				}
+				var fields map[string]json.RawMessage
+				if err := json.Unmarshal(data, &fields); err != nil {
+					t.Fatal(err)
+				}
+				if string(fields["unpriced_requests"]) != all || string(fields["unpriced_subscription_requests"]) != subscription {
+					t.Errorf("%s: want missing price counts %q and %q (empty means omitted)", data, all, subscription)
+				}
+			}
+			check(sum.Series[0], "3", "2")
+			check(sum.Series[1], "", "")
+			check(sum.Split[0].Series[0], "2", "2")
+			check(sum.Split[0].Series[1], "", "")
+			check(sum.Split[1].Series[0], "1", "")
+			check(sum.Clock[0], "3", "2")
+			check(sum.Clock[1], "", "")
 		})
 	}
 }

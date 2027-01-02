@@ -76,6 +76,29 @@
     pointer-events: none;
   }
 
+  .ch-incomplete {
+    fill: var(--px-color-surface);
+    stroke: var(--px-color-text);
+    stroke-width: 1.5;
+    pointer-events: none;
+  }
+
+  .ch-incomplete-key,
+  .ch-heat-cell[data-incomplete]::after {
+    display: block;
+    width: 8px;
+    height: 8px;
+    border: 1.5px solid var(--px-color-text);
+    border-radius: 50%;
+    background: var(--px-color-surface);
+  }
+
+  .ch-heat-cell[data-incomplete]::after {
+    content: "";
+    width: min(8px, 100%);
+    margin: auto;
+  }
+
   .ch-foot {
     display: flex;
     align-items: center;
@@ -154,7 +177,7 @@
     display: grid;
     gap: 6px;
     min-width: var(--tip-min);
-    max-width: 18rem;
+    max-width: min(100%, 18rem);
     padding: 8px 12px;
     border: var(--px-shape-border) solid var(--px-color-card-border);
     border-radius: var(--px-shape-radius);
@@ -178,9 +201,10 @@
 
   .ch-tip-rows > div {
     display: flex;
+    flex-wrap: wrap;
     align-items: baseline;
     justify-content: space-between;
-    gap: 16px;
+    gap: 0 12px;
   }
 
   .ch-tip-rows dt {
@@ -193,9 +217,11 @@
   }
 
   .ch-tip-rows dd {
+    margin-inline-start: auto;
     font-weight: var(--px-font-weight-medium);
     font-variant-numeric: tabular-nums;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
+    text-align: end;
   }
 
   .ch-tip-rows [data-strong] dt {

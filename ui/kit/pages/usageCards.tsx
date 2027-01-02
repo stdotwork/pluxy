@@ -1,3 +1,5 @@
+import { useState } from "preact/hooks";
+import { Button } from "../base";
 import { type HeatAxis, Heatmap } from "../charts";
 import { strings } from "../strings";
 import { formatTime, hourRange } from "../time";
@@ -9,14 +11,25 @@ import {
   type WeekHour,
   weekOffsets,
 } from "./activity";
-import { UsageCost, unpricedNote } from "./usageCost";
+import { missingPricesLabel, priceLabel, UsageCost, unpricedNote } from "./usageCost";
 import { changeWord, figure, KindMark, kindName, measureName, type NameOf } from "./usageNames";
 import type { UsageRead } from "./usageRead";
-import { type Measure, moversOf, paidBy, spanFilters, WEEKDAYS, weekOf, yesterdayCosts } from "./usageView";
+import {
+  type Measure,
+  moversOf,
+  paidBy,
+  pricesIncomplete,
+  spanFilters,
+  unpricedCount,
+  WEEKDAYS,
+  weekOf,
+  yesterdayCosts,
+} from "./usageView";
 
 const t = strings("usage.cards", {
   changed: "What changed most",
   changedFrom: "{measure}, against {before}",
+  incomplete: "Groups with missing prices are excluded from this comparison.",
   noChange: "Nothing moved against {before}.",
   only: "Show only {name}",
   fromTo: "{before} to {now}",
@@ -29,7 +42,8 @@ const t = strings("usage.cards", {
   perUseAbout: "Estimated charges for API accounts and paid extra usage.",
   inPlanAbout: "What your subscriptions covered, at API prices. You do not pay this.",
   noCost: "No costs recorded in this period.",
-  others: { one: "and 1 other account", other: "and {count} other accounts" },
+  showAll: "Show all {count} accounts",
+  fewer: "Show fewer",
   week: "When you work",
   weekAbout: "{measure} by hour of the week",
   weekDay: "Day",
@@ -57,6 +71,7 @@ export function UsageMovers(props: {
   const { read, nameOf, beforeName } = props;
   const { measure, picks } = read.view;
   const movers = read.before ? moversOf(read.now, read.before, measure, picks) : [];
+  const incomplete = pricesIncomplete(read.now, read.before, measure);
   const most = Math.max(1e-9, ...movers.map((m) => Math.abs(m.now - m.before)));
   return (
     <section class="usage-card" data-part="usage-movers" aria-labelledby="usage-movers-title">
@@ -66,9 +81,9 @@ export function UsageMovers(props: {
           <p>{t("changedFrom", { measure: measureName(measure), before: beforeName })}</p>
         )}
       </header>
-      {movers.length === 0 ? (
-        <p class="usage-quiet">{t("noChange", { before: beforeName })}</p>
-      ) : (
+      {incomplete && <p class="usage-quiet">{t("incomplete")}</p>}
+      {!incomplete && !movers.length && <p class="usage-quiet">{t("noChange", { before: beforeName })}</p>}
+      {movers.length > 0 && (
         <ul class="usage-movers">
           {movers.map((m) => {
             const name = nameOf(m.by, m.id, m.label);
@@ -113,6 +128,7 @@ export function UsageMovers(props: {
 
 export function UsagePaid(props: { read: UsageRead; nameOf: NameOf }) {
   const { read, nameOf } = props;
+  const [all, setAll] = useState(false);
   const rows = paidBy(read.now);
   const noCost =
     read.now.cost_usd === undefined &&
@@ -125,7 +141,7 @@ export function UsagePaid(props: { read: UsageRead; nameOf: NameOf }) {
       <header>
         <h2 id="usage-paid-title">{t("paid")}</h2>
         {read.view.range !== "day" && (
-          <a class="usage-quiet" href={yesterdayCosts()}>
+          <a class="usage-quiet" href={yesterdayCosts(new Date(), read.view.picks)}>
             {t("yesterday")}
           </a>
         )}
@@ -154,8 +170,8 @@ export function UsagePaid(props: { read: UsageRead; nameOf: NameOf }) {
               </dd>
             </div>
           </dl>
-          <ul class="usage-paid-rows">
-            {rows.slice(0, PAID_SHOWN).map((r) => {
+          <ul class="usage-paid-rows" id="usage-paid-accounts">
+            {(all ? rows : rows.slice(0, PAID_SHOWN)).map((r) => {
               const name = nameOf("account", r.group.name, r.group.label);
               return (
                 <li key={r.group.name}>
@@ -190,7 +206,15 @@ export function UsagePaid(props: { read: UsageRead; nameOf: NameOf }) {
             })}
           </ul>
           {rows.length > PAID_SHOWN && (
-            <p class="usage-quiet">{t("others", { count: rows.length - PAID_SHOWN })}</p>
+            <Button
+              size="small"
+              variant="ghost"
+              expanded={all}
+              controls="usage-paid-accounts"
+              onClick={() => setAll(!all)}
+            >
+              {all ? t("fewer") : t("showAll", { count: rows.length })}
+            </Button>
           )}
         </>
       )}
@@ -238,6 +262,11 @@ function weekHours(read: UsageRead): {
 export function UsageWeek({ read }: { read: UsageRead }) {
   const { measure } = read.view;
   const hours = weekHours(read);
+  const partial = unpricedCount(read.now, measure) > 0;
+  const missing =
+    partial && read.now.clock?.some((c) => unpricedCount(c, measure))
+      ? weekOf(read.now, measure, unpricedCount)
+      : undefined;
   const rows: HeatAxis[] = WEEKDAYS.map((day) => ({
     key: String(day),
     name: formatTime(dayAt(day), "weekday"),
@@ -260,7 +289,11 @@ export function UsageWeek({ read }: { read: UsageRead }) {
         rows={rows}
         columns={columns}
         values={weekOf(read.now, measure)}
-        format={(value) => figure(value, measure)}
+        incomplete={missing ? { label: missingPricesLabel(), counts: missing } : undefined}
+        format={(value, row, column) =>
+          priceLabel(value, measure, missing?.[row]?.[column] ?? 0) ??
+          (value === 0 && partial && !missing ? "—" : figure(value, measure))
+        }
         hrefOf={(row, column) =>
           requestsHref({
             ...spanFilters(read.view, read.span),

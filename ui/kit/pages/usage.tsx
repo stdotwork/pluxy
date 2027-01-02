@@ -30,7 +30,7 @@ import { PaidAccounts, UsageBreakdown } from "./usageBreakdown";
 import { UsageMovers, UsagePaid, UsageWeek } from "./usageCards";
 import { useLocalLink } from "./usageComputerData";
 import { ComputerFilter, delayedComputers, UsageDelay } from "./usageComputers";
-import { unpricedNote } from "./usageCost";
+import { missingPricesLabel, priceLabel, unpricedNote } from "./usageCost";
 import { UsageHistory } from "./usageHistory";
 import { restName } from "./usageLabels";
 import {
@@ -65,6 +65,7 @@ import {
   spanFilters,
   type UsageRange,
   type UsageView,
+  unpricedCount,
   viewOf,
   withPick,
 } from "./usageView";
@@ -111,6 +112,7 @@ const t = strings("usage", {
   against: "Against {before}",
   cached: "{percent}% read from cache",
   noPrice: "No known price",
+  earlierPrices: "Some earlier prices are missing",
   perUseHelp: "Estimated charges for API accounts and paid extra usage.",
   inPlanHelp: "What your subscriptions covered, estimated at API prices. You do not pay this.",
   noRecord: "No full record from {before} to compare with",
@@ -155,6 +157,7 @@ function noteOf(read: UsageRead, measure: Measure, compared: boolean): string {
     if (note) return value ? note : t("noPrice");
   }
   if (!compared || !read.before) return "";
+  if (unpricedCount(read.before, measure)) return t("earlierPrices");
   return changeWord(value, amountOf(read.before, measure));
 }
 
@@ -170,6 +173,7 @@ function UsageTiles(props: {
       <legend class="sr-only">{t("measures")}</legend>
       {MEASURES.map((m) => {
         const value = amountOf(read.now, m);
+        const unknown = value === 0 && unpricedCount(read.now, m) > 0;
         return (
           <label
             key={m}
@@ -185,8 +189,8 @@ function UsageTiles(props: {
               onChange={() => props.onMeasure(m)}
             />
             <span class="usage-tile-label">{measureName(m)}</span>
-            <span class="usage-tile-value" title={exactFigure(value, m)}>
-              {figure(value, m)}
+            <span class="usage-tile-value" title={unknown ? undefined : exactFigure(value, m)}>
+              {unknown ? "—" : figure(value, m)}
             </span>
             <span class="usage-tile-sub" data-failed={m === "failed" && value > 0 ? "" : undefined}>
               {noteOf(read, m, compared)}
@@ -281,6 +285,9 @@ function UsageBody(props: {
       ...chart.series.map((s) => s.values[i] ?? 0),
       ...(chart.rest ? [chart.rest.values[i] ?? 0] : []),
     ];
+    const missing = chart.missing?.[i] ?? 0;
+    const counts = missing ? chart.series.map((s) => s.missing?.[i] ?? 0) : [];
+    if (missing && chart.rest) counts.push(chart.rest.missing?.[i] ?? 0);
     const ahead = at.getTime() > now;
     const word =
       span.unit === "hour" ? hourName(at) : daysFrom(at, now) === 0 ? t("today") : formatTime(at, "day");
@@ -297,8 +304,16 @@ function UsageBody(props: {
       name: word,
       tick,
       values,
-      before: compared && !ahead ? (chart.before[i] ?? 0) : undefined,
-      href: values.some((v) => v > 0) ? hrefOf(i) : undefined,
+      incompleteTotal: missing
+        ? priceLabel(
+            values.reduce((n, v) => n + v, 0),
+            measure,
+            missing,
+          )
+        : undefined,
+      valueLabels: counts.map((count, j) => priceLabel(values[j] ?? 0, measure, count)),
+      before: ahead ? undefined : chart.before[i],
+      href: missing || values.some((v) => v > 0) ? hrefOf(i) : undefined,
     };
   });
   const words = { measure: measureName(measure), by: lower(kindName(by)) };
@@ -337,7 +352,10 @@ function UsageBody(props: {
             step={span.unit === "hour" ? t("hour") : t("day")}
             series={series}
             columns={columns}
-            format={(value) => figure(value, measure)}
+            incompleteLabel={chart.missing ? missingPricesLabel() : undefined}
+            format={(value) =>
+              value === 0 && !chart.missing && unpricedCount(u, measure) ? "—" : figure(value, measure)
+            }
             axis={(value) => axisFigure(value, measure)}
             whole={measure !== "perUse" && measure !== "inPlan"}
             height={260}

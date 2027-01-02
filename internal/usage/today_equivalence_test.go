@@ -96,6 +96,8 @@ func replaySummary(s *Store, f Filter, bucket time.Duration, buckets int) Summar
 				state.Series[b].Tokens += r.Total
 				state.Series[b].CostUSD += r.CostUSD
 				state.Series[b].SubscriptionCostUSD += r.SubscriptionCostUSD
+				state.Series[b].Unpriced += r.Unpriced
+				state.Series[b].UnpricedSubscription += r.UnpricedSubscription
 			}
 		}
 	}

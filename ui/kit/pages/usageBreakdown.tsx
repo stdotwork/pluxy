@@ -12,13 +12,14 @@ import { UsageCost, unpricedNote } from "./usageCost";
 import { restName } from "./usageLabels";
 import { changeWord, exactFigure, figure, KindMark, kindName, measureName, type NameOf } from "./usageNames";
 import type { UsageRead } from "./usageRead";
-import { amountOf, groupsOf, type Measure, spanFilters } from "./usageView";
+import { amountOf, groupsOf, type Measure, pricesIncomplete, spanFilters, unpricedCount } from "./usageView";
 import { newView, viewCache } from "./visits";
 
 const t = strings("usage.breakdown", {
   title: "All of them",
   change: "Change",
   share: "Share",
+  knownShare: "Share of known costs",
   charges: "Estimated charges by account",
   noCharges: "No pay-per-use charges recorded.",
   known: "Known prices only",
@@ -257,7 +258,8 @@ export function UsageBreakdown(props: {
     groups.every(complete) &&
     rows.some((g) => g.failure_count > 0 && idOf(g));
   const failed = rates ? t("failedRate") : measureName("failed");
-  const share = t(measure === "failed" ? "failureShare" : "share");
+  const partial = unpricedCount(u, measure) > 0;
+  const share = t(partial ? "knownShare" : measure === "failed" ? "failureShare" : "share");
   const filters = spanFilters(read.view, read.span);
   const whole = amountOf(u, measure);
   const then = new Map((read.before ? groupsOf(read.before, by) : []).map((g) => [g.name, g]));
@@ -345,7 +347,10 @@ export function UsageBreakdown(props: {
                         )}
                       </span>
                     </th>
-                    <td class="usage-bar-col" data-label={measure === "failed" ? share : undefined}>
+                    <td
+                      class="usage-bar-col"
+                      data-label={partial || measure === "failed" ? share : undefined}
+                    >
                       <span class="usage-share">
                         <span class="usage-bar" aria-hidden="true">
                           <i
@@ -355,12 +360,16 @@ export function UsageBreakdown(props: {
                             }}
                           />
                         </span>
-                        <span class="usage-percent">{percentOf(value, whole)}</span>
+                        <span class="usage-percent">
+                          {value === 0 && unpricedCount(g, measure) ? "—" : percentOf(value, whole)}
+                        </span>
                       </span>
                     </td>
                     {compared && (
                       <td class="num usage-soft" data-label={t("change")}>
-                        {g.name === "" ? "—" : changeWord(value, was ? amountOf(was, measure) : 0)}
+                        {g.name === "" || pricesIncomplete(g, was, measure)
+                          ? "—"
+                          : changeWord(value, was ? amountOf(was, measure) : 0)}
                       </td>
                     )}
                     <td class="num" data-label={measureName("requests")}>
