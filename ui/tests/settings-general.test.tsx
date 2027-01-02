@@ -316,3 +316,35 @@ test("Start with the computer gives the command to an older pluxy's person, take
     restoreDom();
   }
 });
+
+test("a refused startup change is reported when returning after it settled, until a retry", async () => {
+  const status = { starts_with_computer: false, can_start_with_computer: true };
+  const save = Promise.withResolvers<Reply<unknown>>();
+  let writes = 0;
+  const w = starts(status, (path) => {
+    if (path !== "/start-with-computer") return;
+    if (++writes === 1) return save.promise;
+    status.starts_with_computer = true;
+    return { status: 200, body: { on: true } };
+  });
+  const first = await w.mount(<StartWithComputerRow setup />);
+  const box = switchOf(first.root);
+  box.checked = true;
+  await change(box);
+  await first.unmount();
+  save.resolve({ status: 422, error: { code: "refused", message: "Service unavailable" } });
+  await settle();
+  const next = await w.mount(<GeneralPage />);
+  expect(next.text()).toContain("Service unavailable");
+  const retry = switchOf(next.root);
+  expect(retry.checked).toBe(false);
+  expect(retry.disabled).toBe(false);
+  retry.checked = true;
+  await change(retry);
+  expect(next.text()).not.toContain("Service unavailable");
+  expect(writes).toBe(2);
+  await next.unmount();
+  const last = await w.mount(<GeneralPage />);
+  expect(last.text()).not.toContain("Service unavailable");
+  expect(switchOf(last.root).checked).toBe(true);
+});
