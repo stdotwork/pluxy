@@ -70,6 +70,7 @@ export const PROVIDER_LATE_IN_A_ROW = 6;
 const PLUXY_WAIT_MS = 4_000;
 const LOOK_EVERY_MS = 30_000;
 
+const QUOTA_PREFIX = "pluxy.quota.";
 const kept = new Map<string, Windows>();
 const owners = new Map<string, { key: string; persist: boolean; missed?: number }>();
 type WindowRead = "changed" | "read" | "failed" | "unreached" | "refused" | "late" | "left";
@@ -102,7 +103,7 @@ export function expireWindows() {
 export const windowsGeneration = (id: string) => owners.get(id) ?? generation;
 
 function observeProvider({ id, extension, public_id, created_at, settings_identity }: Account) {
-  const key = `pluxy.quota.${JSON.stringify([public_id, extension, settings_identity ?? created_at])}`;
+  const key = QUOTA_PREFIX + JSON.stringify([public_id, extension, settings_identity ?? created_at]);
   const previous = owners.get(id);
   if (previous?.key === key) return previous;
   if (previous) dropWindow(id);
@@ -162,6 +163,14 @@ export function forgetWindows() {
   checking.clear();
   slow.clear();
   asked.clear();
+}
+
+export function endQuotaSession() {
+  forgetWindows();
+  try {
+    for (const key of Object.keys(sessionStorage))
+      if (key.startsWith(QUOTA_PREFIX)) sessionStorage.removeItem(key);
+  } catch {}
 }
 
 export function forgetWindow(id: string) {
@@ -224,8 +233,8 @@ function missWindow(id: string, error?: string) {
   const now = Date.now();
   const have = kept.get(id);
   asked.delete(id);
+  if (have?.state === "read") markMiss(id, have.fetchedAt);
   if (have?.state === "read" && !pastReset(have, now)) {
-    markMiss(id, have.fetchedAt);
     kept.set(id, { ...have, missed: { at: now, error } });
   } else kept.set(id, { state: "failed", limits: [], error, at: now });
 }
