@@ -318,13 +318,14 @@ const linked = new Map([
   ["computer-id", "Study laptop"],
   ["another-id", "Desktop"],
 ]);
-const reasons = (...events: UsageEvent[]) =>
+const reasons = (...events: UsageEvent[]) => renderReasons(events, false);
+const renderReasons = (events: UsageEvent[], capped: boolean) =>
   renderToString(
     <RequestCauses
       causes={causesOf(events)}
       linked={linked}
       counted={events.length}
-      capped={false}
+      capped={capped}
       now={NOW}
       accountName={nameOf}
       modelName={nameOf}
@@ -454,6 +455,59 @@ test("a model missing from the pinned account does not lead to model setup", () 
     expect(plain(summary)).toContain("pin");
     expect(summary).not.toMatch(/#\/models|unavailable here/);
   }
+});
+
+test("pin advice belongs to the cause that counted the pinned requests", () => {
+  const quota = untried({ status: 429, error_code: "quota", pinned_account: "acc_private" });
+  const tried = {
+    ...quota,
+    seq: 2,
+    account: "acc_a",
+    tried: [{ account: "acc_a", provider: "pluxy/claude", result: "quota" }],
+    pinned_account: "acc_a",
+  };
+  const missing = untried({ seq: 3, status: 404, error_code: "not_found" });
+  const summary = reasons(quota, tried, missing);
+  const advice = (html: string, group: string) =>
+    plain(html.split(`data-reason="${group}"`)[1]?.split("</button>")[0] ?? "");
+  expect(advice(summary, "quota")).toContain("change the pin in your tool or session");
+  expect(advice(summary, "quota")).not.toContain("add another account");
+  expect(advice(summary, "not_found")).toContain("Check which models");
+  expect(summary).toContain('href="#/models"');
+  expect(summary).not.toContain("acc_private");
+
+  const pinned = { ...missing, pinned_account: "acc_private" };
+  const other = reasons({ ...quota, pinned_account: undefined }, pinned);
+  expect(advice(other, "not_found")).toMatch(/could not serve the model.*change the pin/i);
+  expect(advice(other, "quota")).toContain("add another account");
+  expect(other).not.toMatch(/acc_private|#\/models/);
+});
+
+test("mixed causes keep general advice alongside the pin instructions in either order", () => {
+  for (const [code, status, general] of [
+    ["quota", 429, "reset"],
+    ["not_found", 404, "available models"],
+  ] as const) {
+    const older = untried({ status, error_code: code });
+    const pinned = { ...older, seq: 2, pinned_account: "acc_a" };
+    for (const events of [
+      [older, pinned],
+      [pinned, older],
+    ]) {
+      const text = plain(reasons(...events));
+      expect(text).toContain("For pinned requests");
+      expect(text).toContain("change the pin");
+      expect(text).toContain(general);
+    }
+    expect(plain(reasons(older))).not.toContain("pin");
+  }
+});
+
+test("a capped summary limits pin claims to the requests counted", () => {
+  const quota = untried({ status: 429, error_code: "quota", pinned_account: "acc_private" });
+  const text = plain(renderReasons([quota, { ...quota, seq: 2 }], true));
+  expect(text).toContain("Each request counted here was pinned");
+  expect(text).toContain("Counted over the last 2 failed requests");
 });
 
 test("a pin limits a request even when no account was tried", () => {

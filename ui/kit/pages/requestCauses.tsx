@@ -16,7 +16,14 @@ const t = strings("requests.causes", {
   accounts: { one: "{names}", other: "{count} accounts" },
   models: { one: "{names}", other: "{count} models" },
   "do.not_found": "The model was unavailable here at the time. Check which models are available now.",
-  checkPin: "Open a request to see whether it was pinned to an account that could not serve the model.",
+  pinnedModel:
+    "Each request counted here was pinned to an account that could not serve the model. To allow another account, change the pin in your tool or session.",
+  mixedModel:
+    "For pinned requests, change the pin in your tool or session to allow another account. For other requests, check available models where they ran.",
+  pinnedQuota:
+    "Each request counted here was pinned to an account with no quota left. Wait for a reset or change the pin in your tool or session to allow another account.",
+  mixedQuota:
+    "Wait for a reset, top up, or add another account. For pinned requests, change the pin in your tool or session to allow another account.",
   onDevice: "The model was unavailable on {computer} at the time. Check Tools → Models there.",
   acrossComputers:
     "The model was unavailable where the request ran. Open a request to see which computer to check.",
@@ -50,7 +57,7 @@ export interface Cause {
   count: number;
   newest?: UsageEvent;
   remote?: boolean;
-  checkPin?: boolean;
+  pinned: number;
   device?: string;
   accounts: string[];
   models: string[];
@@ -64,13 +71,14 @@ export function causesOf(events: readonly UsageEvent[]): Cause[] {
     const cause = causes.get(group) ?? {
       group,
       count: 0,
+      pinned: 0,
       newest: e,
       device: e.device,
       accounts: [],
       models: [],
     };
     cause.count++;
-    if (group === "not_found" && e.pinned_account) cause.checkPin = true;
+    if (e.pinned_account) cause.pinned++;
     if (onAnotherComputer(e)) cause.remote = true;
     if (cause.device !== e.device) cause.device = undefined;
     if (e.account && !cause.accounts.includes(e.account)) cause.accounts.push(e.account);
@@ -100,6 +108,16 @@ const PLACES = {
   accounts: { label: "openAccounts", href: "#/accounts" },
 } as const;
 
+function advice(cause: Cause, computer?: string) {
+  if (cause.group === "quota" && cause.pinned)
+    return cause.pinned === cause.count ? t("pinnedQuota") : t("mixedQuota");
+  if (cause.group === "not_found") {
+    if (cause.pinned) return cause.pinned === cause.count ? t("pinnedModel") : t("mixedModel");
+    if (cause.remote) return computer ? t("onDevice", { computer }) : t("acrossComputers");
+  }
+  return t(`do.${cause.group}`);
+}
+
 function wayOut(cause: Cause, idOf: (account: string) => string, computer?: string) {
   const where = WHERE[cause.group];
   if (!where || !cause.count) return undefined;
@@ -107,7 +125,7 @@ function wayOut(cause: Cause, idOf: (account: string) => string, computer?: stri
     return computer && where !== "logs"
       ? { label: t("checkDevice"), href: devicesHash({ pick: cause.device }) }
       : undefined;
-  if (cause.checkPin) return undefined;
+  if (cause.group === "not_found" && cause.pinned) return undefined;
   const [only, second] = cause.accounts;
   if (where === "accounts" && only !== undefined && second === undefined)
     return { label: t("openAccount"), href: `#/accounts/${encodeURIComponent(idOf(only))}` };
@@ -137,13 +155,6 @@ export function RequestCauses(props: {
           const on = props.picked === cause.group;
           const computer = cause.device && props.linked?.get(cause.device);
           const out = wayOut(cause, props.idOf, computer);
-          const help = cause.checkPin
-            ? t("checkPin")
-            : cause.group === "not_found" && cause.remote
-              ? computer
-                ? t("onDevice", { computer })
-                : t("acrossComputers")
-              : t(`do.${cause.group}`);
           const at = cause.newest && parseTime(cause.newest.timestamp);
           const names = cause.accounts.length > 0 ? cause.accounts : cause.models;
           const who =
@@ -166,7 +177,7 @@ export function RequestCauses(props: {
                   <span class="cause-name">
                     {cause.group === "auth" ? t("auth") : failureGroupWord(cause.group)}
                   </span>
-                  <span class="cause-do">{help}</span>
+                  <span class="cause-do">{advice(cause, computer)}</span>
                 </span>
                 <span class="cause-facts">
                   {who && <span>{who}</span>}
