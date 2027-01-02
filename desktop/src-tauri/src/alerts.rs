@@ -30,6 +30,7 @@ pub(crate) struct Seen {
 
 pub(crate) struct Reading<'a> {
     pub core: &'a str,
+    pub hidden: bool,
     pub glance: &'a Value,
     pub accounts: Option<&'a Value>,
     pub outages: Option<&'a Value>,
@@ -58,6 +59,18 @@ fn signed_out(account: &Value) -> bool {
             .get("health")
             .and_then(|h| text(h, "state"))
             .is_some_and(|s| s == "needs_login")
+}
+
+pub(crate) fn account_name(account: &Value, label: &str, hidden: bool) -> String {
+    let mut name = if hidden {
+        crate::privacy::mask(label)
+    } else {
+        label.to_owned()
+    };
+    if account["source"] == "home" {
+        name.push_str(" (from home)");
+    }
+    name
 }
 
 pub(crate) fn provider_name(glance: &Value, extension: &str) -> String {
@@ -122,6 +135,7 @@ impl Seen {
                 .filter(|a| signed_out(a))
                 .filter_map(|a| {
                     let name = text(a, "label").or_else(|| text(a, "name"))?;
+                    let name = account_name(a, name, r.hidden);
                     let provider = provider_name(r.glance, text(a, "extension")?);
                     Some(Named {
                         id: text(a, "id")?.to_string(),
@@ -151,7 +165,9 @@ impl Seen {
             &mut self.asking,
             list(r.glance, "link_requests")
                 .filter_map(|q| {
-                    let name = text(q, "name").unwrap_or("A computer");
+                    let name = text(q, "name")
+                        .filter(|_| !r.hidden)
+                        .unwrap_or("A computer");
                     Some(Named {
                         id: text(q, "id")?.to_string(),
                         title: format!("{name} wants to link"),
@@ -266,6 +282,7 @@ mod tests {
     ) -> Vec<String> {
         let reading = Reading {
             core: "a",
+            hidden: false,
             glance,
             accounts,
             outages,
@@ -379,6 +396,7 @@ mod tests {
         assert_eq!(read(&mut seen, &glance(50, &[]), None, Some(&out)).len(), 1);
         let other = Reading {
             core: "b",
+            hidden: false,
             glance: &glance(2, &[]),
             accounts: None,
             outages: Some(&out),
@@ -398,5 +416,29 @@ mod tests {
         );
         assert_eq!(told.len(), 3);
         assert!(told[2].starts_with("mini wants to link"), "{told:?}");
+    }
+
+    #[test]
+    fn a_signed_out_account_and_link_request_do_not_reveal_hidden_names() {
+        let mut seen = Seen::default();
+        read(&mut seen, &glance(50, &[]), Some(&accounts(&[])), None);
+        let mut signed_out = accounts(&["Office", "Office"]);
+        signed_out["accounts"][1]["id"] = json!("shared");
+        signed_out["accounts"][1]["source"] = json!("home");
+        let reading = Reading {
+            core: "a",
+            hidden: true,
+            glance: &glance(50, &["Studio"]),
+            accounts: Some(&signed_out),
+            outages: None,
+        };
+        let alerts = seen.read(&reading, |_| String::new());
+        assert_eq!(alerts.len(), 2);
+        assert_eq!(alerts[0].title, "2 accounts are signed out");
+        assert_eq!(
+            alerts[0].body,
+            "Claude: O***e is signed out\nClaude: O***e (from home) is signed out"
+        );
+        assert_eq!(alerts[1].title, "A computer wants to link");
     }
 }

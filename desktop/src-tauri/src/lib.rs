@@ -163,7 +163,7 @@ struct App {
     tray: tray::Tray,
     window: Mutex<window::Store>,
     appearance: Mutex<Option<Appearance>>,
-    wanted_page: Mutex<Option<&'static str>>,
+    wanted_page: Mutex<Option<Destination>>,
     quitting: AtomicBool,
     key_entry_open: AtomicBool,
     key_entry_after: Mutex<Option<std::time::Instant>>,
@@ -380,17 +380,58 @@ fn system_is_dark(w: &Window) -> bool {
     w.theme().is_ok_and(|t| t == tauri::Theme::Dark)
 }
 
-fn go_to(main: &Webview, page: &str) {
-    let _ = main.eval(format!("location.hash = {}", serde_json::Value::from(page)));
+#[derive(Clone)]
+struct Destination {
+    connection: String,
+    page: &'static str,
 }
 
-pub(crate) fn open_window_at(app: &AppHandle, page: &'static str) -> tauri::Result<()> {
-    if let Some(main) = app.get_webview(MAIN) {
-        go_to(&main, page);
-    } else {
-        *app.state::<App>().wanted_page.lock().unwrap() = Some(page);
+impl Destination {
+    fn selected(&self, view: &View) -> bool {
+        view.signed_in && !view.other_core && view.connection.as_ref() == Some(&self.connection)
     }
-    open_window(app)
+
+    fn check(&self, app: &AppHandle) -> bool {
+        let st = app.state::<App>();
+        if st.quitting.load(Ordering::SeqCst) {
+            return false;
+        }
+        if self.selected(&st.conn.read()) {
+            return true;
+        }
+        #[cfg(native_stack)]
+        confirmation::ui_notice(
+            app,
+            "The connection changed. Switch back in pluxy to see this page.".into(),
+        );
+        false
+    }
+}
+
+fn go_to(main: &Webview, destination: Destination) {
+    // Opening the window can outlive the connection that requested the page.
+    if destination.check(main.app_handle()) {
+        let page = destination.page;
+        let _ = main.eval(format!("location.hash = {}", serde_json::Value::from(page)));
+    }
+}
+
+fn open_window_at(app: &AppHandle, destination: Destination) -> tauri::Result<()> {
+    if !destination.check(app) {
+        return Ok(());
+    }
+    if let Some(main) = app.get_webview(MAIN) {
+        open_window(app)?;
+        go_to(&main, destination);
+        return Ok(());
+    }
+    let st = app.state::<App>();
+    *st.wanted_page.lock().unwrap() = Some(destination);
+    let result = open_window(app);
+    if result.is_err() {
+        st.wanted_page.lock().unwrap().take();
+    }
+    result
 }
 
 fn close_pages(app: &AppHandle) {
@@ -584,7 +625,9 @@ async fn privacy_set(webview: Webview, on: bool) -> Result<bool, String> {
     trusted(&webview)?;
     static SAVING: Mutex<()> = Mutex::new(());
     let _saving = SAVING.lock().unwrap();
-    privacy::save(&privacy_file(webview.app_handle())?, on)?;
+    let app = webview.app_handle();
+    privacy::save(&privacy_file(app)?, on)?;
+    show_status(app, &app.state::<App>().conn.read());
     Ok(on)
 }
 

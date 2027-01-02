@@ -39,9 +39,13 @@ fn tray_actions_follow_the_core_state() {
         ("recovering", [true, true, false]),
         ("paused", [true, false, false]),
     ] {
-        assert_eq!(presentation(&managed(state, 1), false).1, want, "{state}");
         assert_eq!(
-            presentation(&managed(state, 1), true),
+            presentation(&managed(state, 1), false, false).1,
+            want,
+            "{state}"
+        );
+        assert_eq!(
+            presentation(&managed(state, 1), true, false),
             ("pluxy: Working…".to_string(), [false; 3]),
             "{state} while busy"
         );
@@ -51,8 +55,8 @@ fn tray_actions_follow_the_core_state() {
             mode: Some(mode),
             ..View::default()
         };
-        assert_eq!(presentation(&v, false).1, [false; 3]);
-        assert_eq!(presentation(&v, true).1, [false; 3]);
+        assert_eq!(presentation(&v, false, false).1, [false; 3]);
+        assert_eq!(presentation(&v, true, false).1, [false; 3]);
     }
 }
 
@@ -133,12 +137,12 @@ fn the_tray_says_pluxy_in_each_mode() {
             managed_quit,
         ),
     ] {
-        assert_eq!(presentation(&v, false).0, status, "{v:?}");
+        assert_eq!(presentation(&v, false, false).0, status, "{v:?}");
         assert_eq!(quit_text(&v), quit, "{v:?}");
         words.extend([status.to_string(), quit.to_string()]);
     }
     assert_eq!(
-        presentation(&managed("running", 1), true).0,
+        presentation(&managed("running", 1), true, false).0,
         "pluxy: Working…"
     );
     assert_eq!(
@@ -154,7 +158,9 @@ fn the_tray_says_pluxy_in_each_mode() {
 
 #[test]
 fn a_quitting_app_ignores_tray_open_quit_and_launches() {
-    for id in ["open", "quick", "refresh", "needs", "asking", "quit"] {
+    for id in [
+        "open", "quick", "refresh", "needs", "asking", "needs:1", "asking:1", "quit",
+    ] {
         assert!(item_acts(id, false), "{id}");
         assert!(!item_acts(id, true), "{id} while quitting");
     }
@@ -166,15 +172,109 @@ fn a_quitting_app_ignores_tray_open_quit_and_launches() {
 #[test]
 fn the_tray_drops_a_view_older_than_the_one_it_shows() {
     let mut shown = Shown::default();
-    assert!(shown.offer(managed("running", 2)));
-    assert!(!shown.offer(managed("stopped", 1)));
+    assert!(shown.offer(managed("running", 2), false));
+    assert!(!shown.offer(managed("stopped", 1), false));
     assert_eq!(
         shown.view.as_ref().unwrap().core.as_ref().unwrap().state,
         "running"
     );
-    assert!(shown.offer(managed("stopped", 3)));
+    assert!(shown.offer(managed("stopped", 3), false));
     assert_eq!(
         shown.view.as_ref().unwrap().core.as_ref().unwrap().state,
         "stopped"
+    );
+}
+
+fn connected(id: &str, revision: u64) -> View {
+    View {
+        connection: Some(id.into()),
+        signed_in: true,
+        target: Some("https://studio.example:7589".into()),
+        mode: Some(Mode::Remote),
+        revision,
+        version: revision,
+        ..View::default()
+    }
+}
+
+#[test]
+fn switching_clears_the_tray_and_rejects_late_readings_even_after_switching_back() {
+    let mut shown = Shown::default();
+    shown.offer(connected("a", 1), false);
+    let a = shown.source.clone().unwrap();
+    let live = Live {
+        needs_you: Some(2),
+        pools: vec!["Claude: 11% left (Weekly)".into()],
+        ..Live::default()
+    };
+    assert_eq!(shown.accept(&a, live.clone()), Some(true));
+    shown.offer(connected("a", 1), false);
+    assert_eq!(shown.live, live);
+    shown.offer(connected("b", 2), false);
+    assert!(shown.live.lines().is_empty());
+    assert_eq!(shown.accept(&a, live.clone()), None);
+    assert!(shown.live.lines().is_empty());
+    shown.offer(connected("a", 3), false);
+    assert_eq!(shown.accept(&a, live), None);
+    assert!(shown.live.lines().is_empty());
+}
+
+#[test]
+fn an_action_stays_with_its_computer_even_at_the_same_address() {
+    let a = connected("a", 1);
+    let b = connected("b", 2);
+    let first = Source::from_view(&a, false).unwrap();
+    let second = Source::from_view(&b, false).unwrap();
+    for (item, page) in [
+        ("needs:1", "#/accounts?show=needs"),
+        ("asking:1", "#/devices"),
+    ] {
+        assert_eq!(first.menu_destination(item).unwrap().page, page);
+        assert!(second.menu_destination(item).is_none());
+    }
+    for page in [
+        "#/accounts?show=needs",
+        "#/devices",
+        "#/requests",
+        "#/accounts",
+        "#/",
+    ] {
+        let action = first.destination(page);
+        assert!(action.selected(&a));
+        assert!(!action.selected(&b));
+        assert!(!action.selected(&View {
+            signed_in: false,
+            ..a.clone()
+        }));
+        assert!(!action.selected(&View {
+            other_core: true,
+            ..a.clone()
+        }));
+    }
+}
+
+#[test]
+fn the_computer_and_link_requests_follow_hide_names() {
+    let mut view = connected("a", 1);
+    let source = |v: &View, hidden| Source::from_view(v, hidden).unwrap().computer;
+    assert_eq!(source(&view, false), "studio.example:7589");
+    assert_eq!(source(&view, true), "st***le:7589");
+    assert_eq!(status_text(&view, true), "pluxy: Signed in to st***le:7589");
+    view.home = Some("Studio".into());
+    assert_eq!(source(&view, false), "Your home, Studio");
+    assert_eq!(source(&view, true), "Your home, S***o");
+    let glance = serde_json::json!({"link_requests":[{"name":"Studio"}]});
+    let mut shown = Shown::default();
+    shown.offer(view.clone(), false);
+    let before = shown.source.clone().unwrap();
+    let live = Live::read(Some(&glance), None, false);
+    assert_eq!(live.lines(), ["Studio wants to link"]);
+    shown.accept(&before, live.clone());
+    shown.offer(view, true);
+    assert_eq!(shown.accept(&before, live), None);
+    assert!(shown.live.lines().is_empty());
+    assert_eq!(
+        Live::read(Some(&glance), None, true).lines(),
+        ["A computer wants to link"]
     );
 }

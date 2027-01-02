@@ -332,6 +332,8 @@ pub struct View {
     #[serde(skip)]
     pub version: u64,
     #[serde(skip)]
+    pub revision: u64,
+    #[serde(skip)]
     pub working: bool,
 }
 
@@ -360,6 +362,7 @@ impl PartialEq for View {
             home,
             quit_stops,
             version: _,
+            revision: _,
             working: _,
         } = self;
         (
@@ -3786,6 +3789,7 @@ impl Connection {
             link: self.client.as_ref().and_then(Link::of),
             home: None,
             quit_stops: self.quit_stops_core(),
+            revision: self.revision,
             version: {
                 self.views += 1;
                 self.views
@@ -3821,6 +3825,7 @@ impl Connection {
             link: Link::of(&home.client),
             home: Some(home.name),
             quit_stops: self.quit_stops_core(),
+            revision: self.revision,
             version: {
                 self.views += 1;
                 self.views
