@@ -375,6 +375,13 @@ Served by `internal/manage/manage.go`, `managestop.go`, `manageglance.go` and `s
 | `GET /events`, `GET /notifications` | The [event stream](#events), and the last notifications packages raised |
 | `GET /update`, `POST /update/check`, `POST /update`, `POST /update/rollback` | [Update pluxy](../user/install.md#update-pluxy) itself |
 
+In `GET /glance`, each pool’s `accounts` counts accounts with a reading for any limit. Each
+limit’s `reporting_accounts` counts those with a reading for that limit. Their percentages count
+equally in `left_percent`. The first upcoming reset that restores any quota gives `resets_at`.
+When an account reports only model-specific limits, pluxy uses the group with the least quota left
+for each window. `model_group_accounts` counts those accounts for that limit and is omitted when
+zero. Older cores omit both counts, so the number of contributors and their model groups are unknown.
+
 ### Config and keys
 
 Served by `manageconfig.go`, `confighistory.go`, `managelistedkeys.go` and `trust.go`, and by
