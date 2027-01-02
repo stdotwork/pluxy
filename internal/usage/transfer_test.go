@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -698,6 +699,48 @@ func TestImportJustAheadOfMidnightCountsOnTheNextDay(t *testing.T) {
 			if p := s.EventsBefore(f, 0, 10); len(p.Events) != 0 {
 				t.Errorf("import appeared in history: %+v", p.Events)
 			}
+		})
+	}
+}
+
+func TestImportSkipsDaysPrunedWhileWaitingForTheWriter(t *testing.T) {
+	for name, keep := range map[string]int{"shorter retention": 1, "extended again": 3} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			old := transferEvent(transferDay(-2, 8), "original", "api", nil, 1_000_000, 0)
+			seedDayFiles(t, dir, []Event{old})
+			synctest.Test(t, func(t *testing.T) {
+				dst := openTransferStore(t, dir, intPtr(3))
+				release := make(chan struct{})
+				dst.syncFile = func(f *os.File) error { <-release; return f.Sync() }
+				dst.Add(Event{Timestamp: transferNow, Model: "current"})
+				go dst.Sync()
+				synctest.Wait()
+
+				var res ImportResult
+				var err error
+				go func() { res, err = dst.Import(transferRecords()) }()
+				time.Sleep(dst.flushTimeout + time.Second)
+				synctest.Wait()
+				dst.SetKeepDays(1)
+				dst.prune()
+				dst.SetKeepDays(keep)
+				close(release)
+				synctest.Wait()
+				want := ImportResult{Imported: 4, TooOld: 2}
+				if keep == 1 {
+					want = ImportResult{Imported: 2, TooOld: 4}
+				}
+				if err != nil || res != want {
+					t.Errorf("import %+v, %v, want %+v", res, err, want)
+				}
+				if got := transferTotals(dst, dayFilter(-2)); got.Requests != 1 || got.CostUSD != *old.CostUSD {
+					t.Errorf("retained day: %d requests, cost %v, want one at %v", got.Requests, got.CostUSD, *old.CostUSD)
+				}
+				if got := exportLines(t, dst, dayFilter(-2)); len(got) != 0 {
+					t.Error("import recreated expired records")
+				}
+			})
 		})
 	}
 }
