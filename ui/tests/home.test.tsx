@@ -1232,6 +1232,20 @@ describe("the page", () => {
     expect(cost("inPlan")?.textContent).toContain("yesterday");
   });
 
+  for (const [kind, measure, plan] of [
+    ["oauth", "perUse", 0],
+    ["api_key", "inPlan", 1],
+  ] as const) {
+    test(`Overview keeps an unpriced ${measure} total after that account is gone`, async () => {
+      const usage = ok(usageBody(1, { unpriced_requests: 1, unpriced_subscription_requests: plan }));
+      const accounts = list(account("remaining", { extension: claude, kind }));
+      const { root } = await mount([{ ...good, accounts, usage }]);
+      const cost = parts(root, "home-figure").find((n) => attr(n, "data-measure") === measure);
+      expect(cost?.textContent).toContain("Not known");
+      expect(cost?.textContent).toContain("1 request has no known price.");
+    });
+  }
+
   test("an unavailable status and one lapsed sign-in do not prove the provider is down", async () => {
     const page = await mount([
       {

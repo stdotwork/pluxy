@@ -106,7 +106,8 @@ records. The notice clears when the computer reconnects. Totals update as its re
 Choose **Yesterday’s costs** on Overview or Usage. From Usage, this keeps your filters,
 so you can check one computer, guest or account. You’ll see the model with the largest increase
 in paid costs and the hour with the most spending. If spending fell or prices are missing,
-pluxy shows the model with the largest known cost instead. Choose **See the model’s requests**
+pluxy shows the model with the largest known cost instead. If any API prices are missing
+for that day, pluxy leaves out the peak hour. Choose **See the model’s requests**
 to inspect the requests for that day. Subscription estimates stay separate.
 
 ## Spend limits

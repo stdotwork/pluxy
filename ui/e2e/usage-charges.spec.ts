@@ -95,6 +95,31 @@ test("unpriced or plan-only usage never suggests a charge", async ({ page }) => 
   await expect(page.getByRole("region", { name: "Estimated charges by account" })).toHaveCount(0);
 });
 
+test("older cores with only a period count cannot locate a missing price by day or hour", async ({
+  page,
+}) => {
+  await page.route("**/v0/management/usage?*", async (route) => {
+    const response = await route.fetch();
+    const data = await response.json();
+    for (const bucket of [
+      ...data.series,
+      ...(data.clock ?? []),
+      ...(data.split ?? []).flatMap((s: { series: unknown[] }) => s.series),
+    ]) {
+      delete bucket.unpriced_requests;
+      delete bucket.unpriced_subscription_requests;
+    }
+    await route.fulfill({ response, json: data });
+  });
+  await openPanel(page, core);
+  await signIn(page, core);
+  await page.goto(`${core.base}/panel/#/usage?show=perUse&model=custom`);
+  await expect(page.locator('[data-metric="perUse"]')).toContainText("No known price");
+  await expect(page.locator(".ch-column").last()).toHaveAttribute("aria-label", /—$/);
+  await expect(page.locator(".ch-heat-cell[aria-label]").first()).toHaveAttribute("aria-label", /—$/);
+  await expect(page.locator(".ch-incomplete-key")).toHaveCount(0);
+});
+
 test("missing prices stay beside the affected tool and account estimates", async ({ page }) => {
   await openPanel(page, core);
   await signIn(page, core);
@@ -159,6 +184,15 @@ test("a missing price on either side of a comparison cannot imply a change in sp
   const movers = page.getByRole("region", { name: "What changed most" });
   await expect(movers).toContainText("Design");
   await expect(movers).not.toContainText(/Research|Build/);
+  await page.getByRole("radio", { name: "Day", exact: true }).check();
+  const back = page.getByRole("button", { name: "The day before" });
+  await back.click();
+  await back.click();
+  const driver = page.locator('[data-part="cost-driver"]');
+  await expect(driver).toContainText("One request has no price.");
+  await expect(driver).not.toContainText("peaked");
+  await expect(driver).toContainText("known prices");
+  await page.goto(url);
 
   await page.setViewportSize({ width: 390, height: 844 });
   const paid = page.getByRole("region", { name: "Paid and included" });

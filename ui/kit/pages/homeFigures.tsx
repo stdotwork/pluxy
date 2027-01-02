@@ -185,7 +185,7 @@ export function HomeFigures(props: {
         href="#/usage?range=day&show=tokens"
         trend={tokens}
       />
-      {(props.perUse || perUse.sum > 0) && (
+      {(props.perUse || perUse.sum > 0 || unpricedCount(summary, "perUse") > 0) && (
         <Figure
           measure="perUse"
           name={t("perUse")}
@@ -194,7 +194,7 @@ export function HomeFigures(props: {
           href="#/usage?range=day&show=perUse"
         />
       )}
-      {(props.subscriptions || inPlan.sum > 0) && (
+      {(props.subscriptions || inPlan.sum > 0 || unpricedCount(summary, "inPlan") > 0) && (
         <Figure
           measure="inPlan"
           name={t("inPlan")}
@@ -210,7 +210,7 @@ export function HomeFigures(props: {
       <header class="home-section-head">
         <h2 class="home-section-title">{t("title")}</h2>
         <span class="home-section-links">
-          {perUse.beforeSum > 0 && (
+          {(perUse.beforeSum > 0 || unpricedCount(props.yesterday, "perUse") > 0) && (
             <a class="home-section-link" href={yesterdayCosts(new Date(now))}>
               {t("yesterdaySpend")}
             </a>
