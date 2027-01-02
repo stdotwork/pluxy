@@ -67,6 +67,9 @@ plan and may cost money. There is no spending cap. For a shorter visit, choose *
 the key. That stops new requests here. Running requests can finish, and an offline linked computer
 may still accept the key until it reconnects or the key expires.
 
+Choose **See usage** beside a guest to check the requests made with that key. If two visits
+have the same name, match the short ID in **Guest access** with the one in **Usage**.
+
 The list includes temporary keys with selected accounts created in **Tools** too. Use the name
 and masked key to tell them apart. See [A key for someone else](accounts.md#a-key-for-someone-else)
 for command-line controls and how to extend access.
@@ -428,6 +431,10 @@ connections. With the keyboard, use the arrow keys to move around the map and En
 - A solid line to a provider shows requests in the last 24 hours, even if access has since changed.
   Thicker lines mean more requests. A moving dot or tool icon marks a new or running request.
   The total includes requests with no provider shown, such as a request for an unknown model.
+
+Your home counts the requests it handled and those its devices reported. On a device, the
+total combines that computer’s own history with the other computers’ counts from home.
+It can include requests from before the device linked, so two screens can show different totals.
 
 ### Manage computers
 

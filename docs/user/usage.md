@@ -65,7 +65,8 @@ that pluxy still keeps. Imported history and requests still being saved can also
   <img alt="Usage compares seven days of requests by tool with the previous week and separates pay-per-use costs from usage covered by plans." src="../assets/screens/usage-light.webp" width="100%">
 </picture>
 
-Amounts marked `≈` are worked out from token prices, not read from a bill.
+Amounts marked `≈` are estimates. A count such as **2 unpriced** beside an amount means
+two requests are missing from that cost. They still count toward requests and tokens.
 
 ## Check which accounts cost the most
 
