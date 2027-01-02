@@ -19,12 +19,12 @@ func TestRefusedAccountKeyIsNotBlamedOnTheTool(t *testing.T) {
 
 func TestSpentCreditIsNotACooldown(t *testing.T) {
 	spent := &llm.Error{Code: llm.CodeQuota, Scope: llm.ScopeCredential, Status: 429, Message: "Your prepayment credits are depleted."}
-	if e := coolingError("m", 0, spent); !strings.Contains(e.Message, "run out of credit") || !strings.Contains(e.Message, "depleted") {
+	if e := coolingError("m", 0, spent, false); !strings.Contains(e.Message, "run out of credit") || !strings.Contains(e.Message, "depleted") {
 		t.Errorf("message = %q", e.Message)
 	}
 	window := *spent
 	window.RetryAfterMS = 60_000
-	if e := coolingError("m", 0, &window); strings.Contains(e.Message, "credit") {
+	if e := coolingError("m", 0, &window, false); strings.Contains(e.Message, "credit") {
 		t.Errorf("message = %q", e.Message)
 	}
 }

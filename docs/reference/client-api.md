@@ -129,6 +129,9 @@ account](../user/accounts.md#who-may-use-an-account)). It never holds an upstrea
 
 ### When to retry
 
+When a pin restricts the request to one account, the quota and cooldown messages refer
+only to that account. Other accounts may still have quota.
+
 | Situation | Reply |
 | --- | --- |
 | Every account waits, for up to 5 minutes | `Retry-After` |

@@ -573,9 +573,7 @@ func (c *call) Next() llm.Event {
 			if !c.at.a.Lent || !credentialRefused(ev.Error) {
 				c.r.failure(c.at.a, c.at.model, c.seq, ev.Error, c.r.cfg.TransientErrorCooldown())
 			}
-			if u := c.usageLimit(ev.Error); u != nil {
-				ev.Error = u
-			}
+			ev.Error = c.finalError(ev.Error)
 		}
 		c.release()
 	}
@@ -619,10 +617,7 @@ func (c *call) route() llm.Event {
 		c.virtualEnded(ev.Error)
 	}
 	if ev.Type == llm.EventError && c.cur == nil {
-		if u := c.usageLimit(ev.Error); u != nil {
-			ev.Error = u
-		}
-		ev.Error = c.explained(ev.Error)
+		ev.Error = c.explained(c.finalError(ev.Error))
 		if x := c.exhausted(ev.Error); x != nil {
 			e := *ev.Error
 			e.Exhausted = x
@@ -774,6 +769,18 @@ func (c *call) quotaOutUntil(e *llm.Error, now time.Time) (reset time.Time, wind
 	return reset, window, cause, provider, serving
 }
 
+func (c *call) finalError(e *llm.Error) *llm.Error {
+	if u := c.usageLimit(e); u != nil {
+		e = u
+	}
+	if e == nil || c.req.Pin == "" || len(c.capable)+len(c.held) == 0 {
+		return e
+	}
+	x := *e
+	x.PinnedAccount = c.r.state.PublicID(c.req.Pin)
+	return &x
+}
+
 func (c *call) usageLimit(e *llm.Error) *llm.Error {
 	r := c.r
 	if r.cfg.QuotaResponseMode == QuotaRetryable {
@@ -796,7 +803,7 @@ func (c *call) usageLimit(e *llm.Error) *llm.Error {
 	if i := strings.LastIndexByte(provider, '/'); i >= 0 {
 		provider = provider[i+1:]
 	}
-	u := &llm.UsageLimit{Model: c.req.LLM.Model, Provider: provider, ResetsAt: reset, WindowMinutes: window,
+	u := &llm.UsageLimit{Model: c.req.LLM.Model, Pinned: c.req.Pin != "", Provider: provider, ResetsAt: reset, WindowMinutes: window,
 		LastError: errorSummary(e), At: now}
 	if e.ProviderCode == providerPaidUsage {
 		u.Until = "To go on with paid extra usage until then, turn on spend_paid_usage for the account"
@@ -1243,7 +1250,14 @@ func outOfCredit(e *llm.Error) bool {
 	return e != nil && e.Code == llm.CodeQuota && (e.Scope == llm.ScopeCredential || e.ProviderCode == "insufficient_quota") && e.RetryAfterMS == 0 && e.Message != "" && e.ProviderCode != providerPaidUsage
 }
 
-func coolingError(model string, wait time.Duration, reason *llm.Error) *llm.Error {
+func accountScope(pinned bool) string {
+	if pinned {
+		return "the pinned account"
+	}
+	return "every account"
+}
+
+func coolingError(model string, wait time.Duration, reason *llm.Error, pinned bool) *llm.Error {
 	if reason != nil && reason.ProviderCode == ProviderPaused {
 		paused := *reason
 		return &paused
@@ -1253,7 +1267,7 @@ func coolingError(model string, wait time.Duration, reason *llm.Error) *llm.Erro
 	}
 	if outOfCredit(reason) {
 		return &llm.Error{Code: llm.CodeQuota, Status: http.StatusTooManyRequests, ProviderCode: "model_cooldown",
-			Message:      fmt.Sprintf("every account for model %q has run out of credit. The provider said: %s", model, reason.Message),
+			Message:      fmt.Sprintf("%s for model %q has run out of credit. The provider said: %s", accountScope(pinned), model, reason.Message),
 			RetryAfterMS: (wait + time.Millisecond - 1).Milliseconds()}
 	}
 	what := "is cooling down"
@@ -1264,7 +1278,7 @@ func coolingError(model string, wait time.Duration, reason *llm.Error) *llm.Erro
 		Code:         llm.CodeRateLimit,
 		Status:       429,
 		ProviderCode: "model_cooldown",
-		Message:      fmt.Sprintf("every account for model %q %s; try again in %s", model, what, llm.WholeSeconds(wait)),
+		Message:      fmt.Sprintf("%s for model %q %s; try again in %s", accountScope(pinned), model, what, llm.WholeSeconds(wait)),
 		RetryAfterMS: (wait + time.Millisecond - 1).Milliseconds(),
 	}
 	if reason == nil {

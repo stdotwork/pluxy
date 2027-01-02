@@ -206,6 +206,7 @@ func TestImportSkipsARecordRepeatedInTheSameImportAndIgnoresAccountNameAndSeq(t 
 	e := transferEvent(transferDay(-1, 9), "m1", "api", i64(5), 10, 10)
 	same := e
 	same.Seq = 99
+	same.PinnedAccount = "acc_12345678"
 	same.AccountName = "someone-else@example.test"
 	dst := openTransferStore(t, t.TempDir(), nil)
 	res, err := dst.Import([]Event{e, same})

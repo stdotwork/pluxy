@@ -428,6 +428,21 @@ const inHours = (hours: number) => new Date(Date.now() + hours * 3_600_000).toIS
 const untried = (fields: Partial<UsageEvent>) =>
   event({ failed: true, status: 503, account: undefined, tokens: {}, error: "from core", ...fields });
 
+test("a pin limits a request even when no account was tried", () => {
+  const e = untried({
+    status: 429,
+    error_code: "quota",
+    pinned_account: "acc_a",
+    left_out: [{ account: "acc_a", state: "exhausted", until: inHours(1) }],
+  });
+  const html = renderToString(<Pane e={e} />);
+  expect(plain(html)).toContain("pinned to Alpha");
+  expect(plain(html)).toContain("change the pin");
+  expect(plain(html)).toContain("Alpha: limit used up");
+  expect(plain(html)).not.toContain("No account could take it");
+  expect(plain(html)).not.toContain("Tried Alpha");
+});
+
 test("a request no account could take lists the first one back first, and says who that is", () => {
   const html = renderToString(
     <Pane

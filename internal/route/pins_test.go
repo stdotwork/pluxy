@@ -64,7 +64,7 @@ func TestSessionPinToAnAccountOutOfQuotaFailsAndNamesThePin(t *testing.T) {
 
 	h.attempts = nil
 	_, last = h.whys(sessionReq("m", "s1"))
-	if last.Error == nil || !strings.Contains(last.Error.Message, "unpin_session") {
+	if last.Error == nil || last.Error.PinnedAccount != h.public("b") || !strings.Contains(last.Error.Message, "unpin_session") {
 		t.Errorf("second request: %+v, want the pin named while b is out", last)
 	}
 	h.wantAttempts()
@@ -333,5 +333,27 @@ func TestSessionPinCheckEndsACancelledRequest(t *testing.T) {
 	defer s.Close()
 	if ev := s.Next(); len(whys) != 0 || ev.Error == nil || ev.Error.Code != llm.CodeCancelled {
 		t.Errorf("attempts %v, first event %+v; want no attempt and a cancelled error", whys, ev)
+	}
+}
+
+func TestPinnedCooldownScope(t *testing.T) {
+	for _, mode := range []string{QuotaUsageLimit, QuotaRetryable} {
+		h := newHarness(t, Config{QuotaResponseMode: mode},
+			Account{ID: "work", Models: []ModelEntry{{Name: "m"}}},
+			Account{ID: "side", Models: []ModelEntry{{Name: "other"}}})
+		h.r.PinSession("s", "side")
+		h.on("work", quotaOut(time.Hour))
+		req := sessionReq("m", "s")
+		h.run(req)
+		e := lastError(t, h.run(req))
+		if e.PinnedAccount != "" || !strings.Contains(strings.ToLower(e.Message), "every account") || strings.Contains(e.Message, "pinned") {
+			t.Errorf("%s: irrelevant session pin: %s", mode, e.Message)
+		}
+		req.Pin = "work"
+		e = lastError(t, h.run(req))
+		if e.PinnedAccount != h.public("work") || !strings.Contains(e.Message, "pinned account") || strings.Contains(strings.ToLower(e.Message), "every account") || e.Status != 429 || e.RetryAfterMS != time.Hour.Milliseconds() {
+			t.Errorf("%s: pinned cooldown: %+v", mode, e)
+		}
+		h.wantAttempts("work")
 	}
 }

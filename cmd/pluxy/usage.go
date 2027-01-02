@@ -277,6 +277,10 @@ func runUsageEvents(x *invocation) error {
 			if ev.Tokens.Total != nil {
 				tokens = strconv.FormatInt(*ev.Tokens.Total, 10)
 			}
+			why := ev.Why
+			if ev.PinnedAccount != "" {
+				why = "pinned"
+			}
 			row := []string{
 				strconv.FormatUint(ev.Seq, 10),
 				dash(ev.ID),
@@ -286,7 +290,7 @@ func runUsageEvents(x *invocation) error {
 				dash(sourceShown(ev.KeyID, ev.Label, ev.Package)),
 				status,
 				tries,
-				dash(ev.Why),
+				dash(why),
 				fmt.Sprintf("%dms", ev.LatencyMS),
 				millis(ev.TTFTMS),
 				tokens,

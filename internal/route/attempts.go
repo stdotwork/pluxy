@@ -360,7 +360,7 @@ func (s *search) run() llm.Event {
 			model := c.req.LLM.Model
 			if busy {
 				return errorEvent(&llm.Error{Code: llm.CodeRateLimit, Status: 429, ProviderCode: "accounts_busy",
-					Message: fmt.Sprintf("every account for model %q is at its concurrency limit", model)})
+					Message: fmt.Sprintf("%s for model %q is at its concurrency limit", accountScope(c.req.Pin != ""), model)})
 			}
 			if stopped != "" {
 				return errorEvent(&llm.Error{Code: llm.CodeRateLimit, Status: 429, ProviderCode: "spend_limit", Message: stopped})
@@ -387,7 +387,7 @@ func (s *search) run() llm.Event {
 			if s.last != nil {
 				return errorEvent(s.last)
 			}
-			return errorEvent(cmp.Or(c.modelRefused(soonest, now), coolingError(c.req.LLM.Model, wait, nextReason)))
+			return errorEvent(cmp.Or(c.modelRefused(soonest, now), coolingError(c.req.LLM.Model, wait, nextReason, c.req.Pin != "")))
 		}
 		wait += min(time.Duration(r.rand()*float64(wait/4)), 2*time.Second, budget-wait)
 		if wait > 0 {

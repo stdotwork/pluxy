@@ -238,6 +238,7 @@ func (m *meter) fail(e *llm.Error, status int) {
 	if ev.Provider == "" {
 		ev.Provider = e.Paused
 	}
+	ev.PinnedAccount = e.PinnedAccount
 	ev.Error = usage.ErrorText(e.Message)
 	ev.RetryAt = m.retryAt(e, status, time.Now())
 	m.record(ev)
