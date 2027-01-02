@@ -2824,6 +2824,9 @@ test("the map shows your home, each computer under it with its state, and what i
   ]);
   expect(nodeOf(m.root, offlineBox.id).textContent).toContain("Offline, seen 5m ago");
   expect(m.text()).toContain("2 of 4 computers online");
+  expect(m.text()).toContain("Recorded by this home");
+  expect(m.text()).toContain("Some computers have no activity data");
+  expect(m.text()).toContain("Offline computers may have more requests");
   expect(m.text()).toContain("30 requests since");
 });
 
@@ -4517,6 +4520,9 @@ test("only this computer's provider counts open Requests when home reports the o
       <DevicesPage />
     </PrivacyContext.Provider>,
   );
+  expect(m.text()).toContain("67 requests since");
+  expect(m.text()).toContain("before linking");
+  expect(m.text()).toContain("Other counts come from home");
   await w.click(nodeOf(m.root, "provider:pluxy/codex"));
   const links = requestLinks(m.root);
   expect(pane(m.root).textContent).toContain("from your home");
@@ -4533,6 +4539,9 @@ test("a linked computer sees its siblings with their traffic, and can change not
   const m = await w.mount();
   expect(nodeOf(m.root, attic.id).textContent).toContain("attic");
   expect(m.text()).toContain("3 of 3 computers online");
+  expect(m.text()).toContain("37 requests since");
+  expect(m.text()).toContain("Activity on this computer is unavailable");
+  expect(m.text()).not.toContain("before linking");
   await w.click(nodeOf(m.root, attic.id));
   expect(pane(m.root).textContent).toContain("7 requests");
   expect(pane(m.root).textContent).toContain("Only your home can change this computer");
@@ -4566,6 +4575,8 @@ test("while reconnecting, the list distinguishes the home link from computers it
   });
   const m = await away.mount();
   expect(m.text()).toContain("Last update from home 5m ago");
+  expect(m.text()).toContain("Activity shows this computer only");
+  expect(m.text()).not.toContain("Other counts come from home");
   expect(m.text()).toContain("1 unknown");
   expect(m.text()).toContain("Connecting 1");
   expect(m.text()).toContain("Offline 0");
@@ -4588,6 +4599,8 @@ test("a missing home connection status leaves both home and peers unknown, never
   });
   const m = await w.mount();
   expect(nodeOf(m.root, "home").textContent).toContain("Unknown");
+  expect(m.text()).toContain("Activity unavailable");
+  expect(m.text()).not.toContain("Activity shows this computer only");
   expect(nodeOf(m.root, attic.id).textContent).toContain("Unknown");
   expect(nodeOf(m.root, attic.id).textContent).not.toContain("7 requests");
   expect(m.text()).toContain("2 unknown");
