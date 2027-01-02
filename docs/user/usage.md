@@ -67,12 +67,18 @@ that pluxy still keeps. Imported history and requests still being saved can also
 
 Amounts marked `≈` are estimates. A count such as **2 unpriced** beside an amount means
 two requests are missing from that cost. They still count toward requests and tokens.
+If either period has missing prices, pluxy skips the comparison for that cost. For example,
+an account that cost $11 last week and has only unpriced requests this week won’t show
+a 100% drop. You can still compare accounts with complete prices.
 
 ## Check which accounts cost the most
 
 In **Usage**, clear any account filter and choose **Paid per use**. **Estimated charges by account**
 ranks accounts by cost and shows each one’s share of the total. Choose **Show all** to see more
 than the first three. Only known prices count. Usage covered by plans stays separate.
+
+To find an account with no known prices, go to **Paid and included**. Choose **Show all**
+if there are more than five accounts.
 
 Select an account to open **Requests** for the same period and filters. You’ll see only requests
 pluxy still keeps. Imported totals can appear even when there are no individual requests to show.
@@ -95,7 +101,8 @@ records. The notice clears when the computer reconnects. Totals update as its re
 
 ## Check yesterday’s costs
 
-Choose **Yesterday’s costs** on Overview or Usage. You’ll see the model with the largest increase
+Choose **Yesterday’s costs** on Overview or Usage. From Usage, this keeps your filters,
+so you can check one computer, guest or account. You’ll see the model with the largest increase
 in paid costs and the hour with the most spending. If spending fell or prices are missing,
 pluxy shows the model with the largest known cost instead. Choose **See the model’s requests**
 to inspect the requests for that day. Subscription estimates stay separate.
