@@ -2,7 +2,7 @@ import type { UsageGroup } from "../api";
 import { exactMoney } from "../parts/cost";
 import { strings } from "../strings";
 import { figure } from "./usageNames";
-import { amountOf } from "./usageView";
+import { amountOf, unpricedCount } from "./usageView";
 
 const t = strings("usage.cost", {
   unpriced: "{count} unpriced",
@@ -13,8 +13,7 @@ type Cost = "perUse" | "inPlan";
 type Totals = Omit<UsageGroup, "name">;
 
 export function unpricedNote(group: Totals, measure: Cost) {
-  const plan = group.unpriced_subscription_requests ?? 0;
-  const count = measure === "perUse" ? (group.unpriced_requests ?? 0) - plan : plan;
+  const count = unpricedCount(group, measure);
   return count > 0 ? t("unpriced", { count: count.toLocaleString() }) : "";
 }
 

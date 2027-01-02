@@ -210,6 +210,21 @@ const OF_GROUP: Record<Measure, (g: Counted) => number> = {
 
 export const amountOf = (g: Counted, measure: Measure) => OF_GROUP[measure](g);
 
+type PriceCounts = Pick<UsageGroup, "unpriced_requests" | "unpriced_subscription_requests">;
+
+export function unpricedCount(group: PriceCounts | undefined, measure: Measure): number {
+  const plan = group?.unpriced_subscription_requests ?? 0;
+  if (measure === "inPlan") return plan;
+  if (measure === "perUse") return Math.max(0, (group?.unpriced_requests ?? 0) - plan);
+  return 0;
+}
+
+export const pricesIncomplete = (
+  now: PriceCounts | undefined,
+  before: PriceCounts | undefined,
+  measure: Measure,
+) => unpricedCount(now, measure) > 0 || unpricedCount(before, measure) > 0;
+
 export function placed(series: readonly UsageBucket[], starts: readonly Date[], measure: Measure): number[] {
   const out = starts.map(() => 0);
   const last = starts.length - 1;
@@ -266,7 +281,7 @@ export function chartOf(
   return {
     series,
     rest: total(left) > 0 ? { values: left, folded: all.length - series.length } : undefined,
-    before: before ? placed(before.series, shift, measure) : [],
+    before: before && !pricesIncomplete(now, before, measure) ? placed(before.series, shift, measure) : [],
     total: total(every),
   };
 }
@@ -302,8 +317,9 @@ export function moversOf(
       const then = new Map(groupsOf(before, by).map((g) => [g.name, g]));
       const names = new Map([...groupsOf(before, by), ...groupsOf(now, by)].map((g) => [g.name, g]));
       const current = new Map(groupsOf(now, by).map((g) => [g.name, g]));
-      return [...names].map(([id, g]): Mover => {
+      return [...names].flatMap<Mover>(([id, g]) => {
         const [a, b] = [current.get(id), then.get(id)];
+        if (pricesIncomplete(a, b, measure)) return [];
         return {
           by,
           id,
