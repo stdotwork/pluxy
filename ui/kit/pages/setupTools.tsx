@@ -51,6 +51,7 @@ export function ToolsStep(props: { nav: SetupNav; options?: SetupOptions }) {
   const { noteOf, setRowNote } = useRowNote();
   const [connectingNow, setConnectingNow] = useState<string>();
   const [pressedAll, setPressedAll] = useState(false);
+  const [changing, setChanging] = useState<Record<string, "connect" | "disconnect" | undefined>>({});
   const [failures, setFailures] = useState<Record<string, { text: string; later: boolean }>>({});
   const choice = useAgentToolsChoice();
   const clients = [...s.setup.found.clients, ...(props.options?.extraTools ?? [])].filter(
@@ -114,12 +115,12 @@ export function ToolsStep(props: { nav: SetupNav; options?: SetupOptions }) {
         }));
       s.reload();
     }
+    await changed();
     setConnectingNow(undefined);
-    changed();
   };
   const changed = () => {
     s.reload();
-    void s.tools.scan();
+    return s.tools.rescan();
   };
   const action = (client: SetupClient): ComponentChildren => {
     const custom = props.options?.toolAction?.(client, working && client.id === firstConnectId);
@@ -132,11 +133,17 @@ export function ToolsStep(props: { nav: SetupNav; options?: SetupOptions }) {
             working && !showAll && !connectingNow && !failures[client.id] && client.state !== "configured"
           }
           agentTools={choiceFor(client, choice)}
+          pending={!!changing[client.id]}
+          onStart={(verb) => setChanging((now) => ({ ...now, [client.id]: verb }))}
           onDone={(note) => {
             setFailures({});
             setRowNote(client.id, note.tone === "ok" && note.verb === "connect" ? undefined : note);
           }}
-          onChanged={changed}
+          onChanged={async () => {
+            // The new key can expose a recovery record before the tool writes its settings.
+            await changed();
+            setChanging((now) => ({ ...now, [client.id]: undefined }));
+          }}
         />
       );
     }
@@ -197,7 +204,13 @@ export function ToolsStep(props: { nav: SetupNav; options?: SetupOptions }) {
       {(showAll || connectingNow || pressedAll) && (
         <div class="setup-all" data-part="setup-connect-all" role="status">
           {showAll || connectingNow ? (
-            <Button size="small" variant="primary" busy={!!connectingNow} onClick={connectAll}>
+            <Button
+              size="small"
+              variant="primary"
+              busy={!!connectingNow}
+              disabled={Object.values(changing).some(Boolean)}
+              onClick={connectAll}
+            >
               {connectingNow
                 ? t("connecting", { tool: clients.find((c) => c.id === connectingNow)?.name ?? "" })
                 : t("connectAll", { count: together.length })}
@@ -210,13 +223,15 @@ export function ToolsStep(props: { nav: SetupNav; options?: SetupOptions }) {
       {clients.length > 0 && (
         <div class="tool-rows setup-tools">
           {clients.map((client) => {
-            const note = noteOf(client.id);
-            const failure = failures[client.id];
+            const pending = connectingNow === client.id ? "connect" : changing[client.id];
+            const note = !pending && noteOf(client.id);
+            const failure = !pending && failures[client.id];
             return (
               <ToolRowItem
                 key={client.id}
                 client={client}
                 unchecked={isUnchecked(client)}
+                changing={pending}
                 action={action(client)}
                 link={false}
               >

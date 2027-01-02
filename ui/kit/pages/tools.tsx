@@ -115,6 +115,8 @@ const t = strings("tools", {
   agentOff: "Agent tools off",
   connect: "Connect",
   connectAgain: "Connect again",
+  connecting: "Connecting…",
+  disconnecting: "Disconnecting…",
   disconnect: "Disconnect",
   removeSettings: "Remove pluxy's settings",
   connected: "Connected. Start {tool} again so it reads the new settings.",
@@ -586,6 +588,7 @@ export function ToolRowItem(props: {
   client: SetupClient;
   unchecked?: boolean;
   checking?: boolean;
+  changing?: "connect" | "disconnect";
   action?: ComponentChildren;
   children?: ComponentChildren;
   extra?: ComponentChildren;
@@ -599,7 +602,8 @@ export function ToolRowItem(props: {
 }) {
   const statusId = useId();
   const c = props.client;
-  const state = props.checking ? "checking" : toolState(c, props.unchecked);
+  const state = props.checking || props.changing ? "checking" : toolState(c, props.unchecked);
+  const progress = props.changing && t(props.changing === "connect" ? "connecting" : "disconnecting");
   const failed = props.testFailed && state === "configured";
   const more = toChildArray(props.children).length > 0;
   const content = (
@@ -617,7 +621,9 @@ export function ToolRowItem(props: {
             data-tone={failed ? "danger" : stateTone(state, "tool")}
             aria-hidden="true"
           />
-          <span>{failed ? t("testProblem") : stateText(state, "tool")}</span>
+          <span role={progress ? "status" : undefined}>
+            {progress ?? (failed ? t("testProblem") : stateText(state, "tool"))}
+          </span>
           {props.says && <span class="tools-row-says">{props.says}</span>}
           {props.agentStatus && <span class="tools-row-agent">{props.agentStatus}</span>}
         </div>
@@ -712,6 +718,8 @@ export function ConnectButtons(props: {
   single?: boolean;
   dangerDisconnect?: boolean;
   testButton?: (disabled: boolean) => ComponentChildren;
+  pending?: boolean;
+  onStart?: (verb: "connect" | "disconnect") => void;
   onDone: (note: RowNote) => void;
   onChanged: () => void;
 }) {
@@ -748,6 +756,7 @@ export function ConnectButtons(props: {
     action.run(async () => {
       verb.current = which;
       setRunning(which);
+      props.onStart?.(which);
       const r =
         which === "connect"
           ? await api.connectClient(props.client.id, {
@@ -759,6 +768,7 @@ export function ConnectButtons(props: {
       reply.current = r.body;
       return r;
     });
+  if (props.pending) return null;
   const busy = (which: "connect" | "disconnect") => action.busy && running === which;
   const showConnect = !byPluxy || props.client.state !== "configured" || props.changed === true;
   const showDisconnect = byPluxy && (!props.single || !showConnect);
