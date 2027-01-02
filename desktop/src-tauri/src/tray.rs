@@ -6,7 +6,7 @@ use crate::native_test;
 use crate::panel::{self, Panel};
 use crate::tray_lines::{self, Live};
 use crate::{long_conn, open_window, open_window_at, quit, App, DISPLAY_NAME, MAIN};
-use crate::{privacy, privacy_file, Destination};
+use crate::{privacy, Destination};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::sync::Mutex;
@@ -109,10 +109,6 @@ fn name(value: &str, hidden: bool) -> String {
     }
 }
 
-fn names_hidden(app: &AppHandle) -> bool {
-    privacy_file(app).map_or(true, |file| privacy::load(&file))
-}
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Source {
     connection: String,
@@ -145,16 +141,20 @@ impl Source {
     }
 
     pub fn start(app: &AppHandle) -> (Option<Self>, Caller) {
-        let hidden = names_hidden(app);
+        let hidden = crate::sync_privacy(app, None).unwrap_or(true);
         let st = app.state::<App>();
-        let mut conn = st.conn.grab();
-        (Self::from_view(&conn.view(), hidden), conn.caller())
+        let conn = st.conn.grab();
+        (Self::from_view(&conn.action_view(), hidden), conn.caller())
     }
 
     pub fn current(&self, app: &AppHandle) -> bool {
         let st = app.state::<App>();
         !st.quitting.load(Ordering::SeqCst)
-            && Self::from_view(&st.conn.read(), names_hidden(app)).as_ref() == Some(self)
+            && st.hide_names.load(Ordering::SeqCst) == self.hidden
+            && st
+                .conn
+                .try_action_view()
+                .is_some_and(|view| Self::from_view(&view, self.hidden).as_ref() == Some(self))
     }
 
     fn menu_destination(&self, id: &str) -> Option<Destination> {
@@ -243,12 +243,15 @@ pub(crate) fn refresh_live(app: &AppHandle) {
     }
 }
 
-pub(crate) fn show(app: &AppHandle, v: View) {
+pub(crate) fn show(app: &AppHandle, update: Option<View>) {
     let handle = app.clone();
     let _ = app.run_on_main_thread(move || {
         let st = handle.state::<App>();
         let mut shown = st.tray.shown.lock().unwrap();
-        if shown.offer(v, names_hidden(&handle)) {
+        let Some(v) = update.or_else(|| shown.view.take()) else {
+            return;
+        };
+        if shown.offer(v, st.hide_names.load(Ordering::SeqCst)) {
             apply(&handle, &shown);
             #[cfg(target_os = "linux")]
             crate::quick::changed(shown.source.as_ref());
