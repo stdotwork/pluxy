@@ -3444,6 +3444,25 @@ test("a provider keeps its counts without request links while recording is off",
   expect(requestLinks(m.root)).toEqual([]);
 });
 
+test("unlinking an offline computer distinguishes the home decision from the computer learning of it", async () => {
+  const offline = { ...laptop, online: false };
+  const w = world({
+    devices: home(offline),
+    hash: `#/devices/${offline.id}`,
+    removed: { device: offline },
+  });
+  const m = await w.mount();
+  await w.click(button(m.root, "Unlink"));
+  expect(m.text()).toContain("may keep using shared accounts");
+  expect(m.text()).not.toContain("at once");
+  await w.click(button(m.root, "Yes, unlink"));
+  expect(m.text()).toContain("Unlinked work laptop here");
+  expect(m.text()).toContain("until it contacts this home");
+  expect(m.text()).not.toContain("was lent keys");
+  await w.click(button(m.root, "Dismiss"));
+  expect(m.text()).not.toContain("Unlinked work laptop here");
+});
+
 test("keys the removed computer was lent are listed to replace", async () => {
   const w = world({
     devices: home(laptop),

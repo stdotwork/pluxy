@@ -101,7 +101,9 @@ const t = strings("devices", {
   ends: "Ends {time}",
   revoke: "Revoke",
   revokeQuestion: "Revoke this join code? It links no more computers. Those it linked stay linked.",
-  removed: "{name} is unlinked.",
+  removed: "Unlinked {name} here.",
+  offlineRemoved:
+    "Unlinked {name} here. It was offline and may keep using shared accounts until it contacts this home.",
   replaceKeys:
     "{name} was lent keys that keep working after it is gone. Replace them where they were made, so only you hold them:",
   dismiss: "Dismiss",
@@ -316,7 +318,7 @@ export function DevicesPage() {
   };
   const onRemoved = (r: DeviceRemoved) => {
     go({ pick: undefined }, "replace");
-    if (r.keys && r.keys.length > 0) return setRemoved(r);
+    if (!r.device.online || r.keys?.length) return setRemoved(r);
     setRemoved(undefined);
     toasts?.show({ kind: "note", tone: "good", title: t("removed", { name: p.id(r.device.name) }) });
   };
@@ -834,19 +836,25 @@ function JoinCodeRow(props: { code: JoinCode; reload: () => void }) {
 
 function RemovedNotice(props: { removed: DeviceRemoved; dismiss: () => void }) {
   const p = usePrivacy();
+  const name = p.id(props.removed.device.name);
   const keys = props.removed.keys ?? [];
   return (
     <div class="notice devices-removed" data-tone="warn" role="alert">
       <div class="devices-removed-text">
-        <span>{t("replaceKeys", { name: p.id(props.removed.device.name) })}</span>
-        <ul class="devices-keys">
-          {keys.map((k) => (
-            <li key={k.id}>
-              <a href={accountHref(k.id)}>{p.id(k.name || k.id)}</a>
-              {k.why && <span class="devices-muted"> · {p.text(k.why, [k.name, k.id])}</span>}
-            </li>
-          ))}
-        </ul>
+        {!props.removed.device.online && <span>{t("offlineRemoved", { name })}</span>}
+        {keys.length > 0 && (
+          <>
+            <span>{t("replaceKeys", { name })}</span>
+            <ul class="devices-keys">
+              {keys.map((k) => (
+                <li key={k.id}>
+                  <a href={accountHref(k.id)}>{p.id(k.name || k.id)}</a>
+                  {k.why && <span class="devices-muted"> · {p.text(k.why, [k.name, k.id])}</span>}
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
       </div>
       <Button variant="ghost" onClick={props.dismiss}>
         {t("dismiss")}

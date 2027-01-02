@@ -533,6 +533,9 @@ func runDevicesRemove(x *invocation) error {
 	var d management.DeviceRemoved
 	return x.call(http.MethodDelete, management.DevicePath(found.ID), nil, nil, &d, func() {
 		x.printf("unlinked %s\n", x.cell(d.Device.Name))
+		if !d.Device.Online {
+			x.printf("It was offline and may keep using shared accounts until it contacts this home.\n")
+		}
 		if d.CodeEnded != "" {
 			x.printf("the join code it linked with (%s) still worked, so it is revoked: make another for your other computers with pluxy device add\n", d.CodeEnded)
 		}
