@@ -61,24 +61,28 @@ func (s *Store) traffic(hours int, mark todayMark) (Traffic, bool) {
 	s.mu.Unlock()
 
 	out := Traffic{Since: since, Hours: map[string][]int64{}, Labels: labels}
-	uses := map[TrafficUse]*TrafficUse{}
+	uses := map[TrafficUse]int{}
 	add := func(at time.Time, device, provider, account, keyID string, requests int64, failed bool) {
 		h := int(at.Sub(since) / time.Hour)
 		if at.Before(since) || h >= hours {
 			return
 		}
-		if out.Hours[device] == nil {
-			out.Hours[device] = make([]int64, hours)
+		hourly := out.Hours[device]
+		if hourly == nil {
+			hourly = make([]int64, hours)
+			out.Hours[device] = hourly
 		}
-		out.Hours[device][h] += requests
+		hourly[h] += requests
 		k := TrafficUse{Device: device, Provider: provider, Account: account, KeyID: keyID}
-		if uses[k] == nil {
-			u := k
-			uses[k] = &u
+		i, ok := uses[k]
+		if !ok {
+			i = len(out.Uses)
+			uses[k] = i
+			out.Uses = append(out.Uses, k)
 		}
-		uses[k].Requests += requests
+		out.Uses[i].Requests += requests
 		if failed {
-			uses[k].Failed += requests
+			out.Uses[i].Failed += requests
 		}
 	}
 
@@ -108,9 +112,6 @@ func (s *Store) traffic(hours int, mark todayMark) (Traffic, bool) {
 		add(e.Timestamp.UTC(), e.Device, e.Provider, e.Account, e.KeyID, 1, e.Failed)
 	}
 
-	for _, u := range uses {
-		out.Uses = append(out.Uses, *u)
-	}
 	slices.SortFunc(out.Uses, func(a, b TrafficUse) int {
 		return cmp.Or(cmp.Compare(a.Device, b.Device), cmp.Compare(b.Requests, a.Requests), cmp.Compare(a.Provider, b.Provider), cmp.Compare(a.Account, b.Account), cmp.Compare(a.KeyID, b.KeyID))
 	})
