@@ -4,13 +4,14 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { StateChip } from "../../ui/kit/base";
 import type { Reply } from "../../ui/kit/host";
 import { Phases, SettingRow } from "../../ui/kit/parts";
+import { type Privacy, usePrivacy } from "../../ui/kit/privacy";
 import type { PageDef } from "../../ui/kit/shell";
 import { rich, strings } from "../../ui/kit/strings";
 import { formatTime } from "../../ui/kit/time";
 import { Button, Choices, Notice, PageHead, useKit, useLoad, useThemeState, when } from "../../ui/kit/ui";
 import { Section } from "./clientPage";
 import { VersionList } from "./connection";
-import { quitStops } from "./connectionCopy";
+import { hostOf, quitStops } from "./connectionCopy";
 import { type Connection, reply } from "./host";
 import { Details, Intro, TextField } from "./pageBits";
 
@@ -497,15 +498,19 @@ async function readBoth(): Promise<Reply<Both>> {
   return { status: 200, body: { view: view.body, update: update.body } };
 }
 
-function pluxyAbout(c: Connection): string {
+function pluxyAbout(c: Connection, privacy: Privacy): string {
   if (!c.target || !c.signed_in) return t("notConnected");
   if (c.mode === "managed") return t("managed");
-  if (c.mode === "remote") return t("remote", { host: new URL(c.target).host });
+  if (c.mode === "remote") {
+    const host = hostOf(c.target, privacy);
+    return host ? t("remote", { host }) : t("notConnected");
+  }
   return t("local");
 }
 
 export function UpdatesPage(props: { connection: Connection }) {
   const { mismatch } = useKit();
+  const privacy = usePrivacy();
   const themes = useThemeState();
   const loaded = useLoad("updates", readBoth);
   const [view, setView] = useState<ReleaseView>();
@@ -654,7 +659,7 @@ export function UpdatesPage(props: { connection: Connection }) {
                 <VersionRow
                   product="core"
                   name={t("pluxy")}
-                  about={pluxyAbout(c)}
+                  about={pluxyAbout(c, privacy)}
                   installed={!c.target || !c.signed_in ? t("notConnected") : undefined}
                   fit={mismatch && (mismatch.older === "pluxy" ? t("pluxyOlder") : t("appOlder"))}
                   view={v.core}

@@ -155,17 +155,23 @@ export function plainReason(error: string | undefined, certificateFile?: string)
 export const plainError = (error: string | undefined, certificateFile?: string) =>
   plainReason(error, certificateFile) ?? error;
 
-export function displayAddress(address: string | undefined, privacy?: Privacy) {
+export function displayAddress(address: string | undefined, privacy?: Privacy, home?: string) {
   if (!address) return undefined;
   try {
     const { protocol, hostname, port } = new URL(address);
-    const name = privacy?.id(hostname) ?? hostname;
+    const masked = home && privacy?.text(hostname, [home]);
+    const name = masked && masked !== hostname ? masked : (privacy?.id(hostname) ?? hostname);
     const host = port ? `${name}:${port}` : name;
     const settingsHost = port ? host : `${name}:${protocol === "https:" ? 443 : 80}`;
     return { host, settingsHost, origin: `${protocol}//${host}` };
   } catch {
     return undefined;
   }
+}
+
+export function shownAddress(address: string, privacy: Privacy, home?: string) {
+  if (!privacy.on) return address;
+  return displayAddress(address, privacy, home)?.origin ?? privacy.id(address);
 }
 
 export const hostOf = (address?: string, privacy?: Privacy) => displayAddress(address, privacy)?.host;
@@ -318,13 +324,14 @@ export function paneOf(c: Connection, privacy?: Privacy): Pane | undefined {
 function otherPane(c: Connection, privacy?: Privacy): Pane {
   const address = c.target ?? c.url;
   const host = hostOf(address, privacy);
+  const mono = address && privacy ? shownAddress(address, privacy, c.home) : address;
   const home = c.home !== undefined;
   return {
     key: "other-core",
     tone: "danger",
     heading: c.mode === "local" || !host ? PANE.otherHere : fill(PANE.other, { host }),
     lines: [PANE.otherAbout, home ? PANE.otherHome : PANE.otherNext],
-    mono: address,
+    mono,
     primary: home ? "device" : c.mode === "managed" ? "restart" : "key",
     secondary: "ask-again",
   };
@@ -447,6 +454,7 @@ function connectedPane(c: Connection, privacy?: Privacy): Pane {
   const here = c.mode === "local";
   const address = c.target ?? c.url;
   const host = hostOf(address, privacy);
+  const mono = address && privacy ? shownAddress(address, privacy, c.home) : address;
   const named = (onThisComputer: string, atHost: string, bare: string) =>
     here ? onThisComputer : host ? fill(atHost, { host }) : bare;
   const reason = plainReason(c.error, c.ca_file);
@@ -457,7 +465,7 @@ function connectedPane(c: Connection, privacy?: Privacy): Pane {
       tone: "danger",
       heading: named(PANE.cannotHere, PANE.cannot, "Cannot connect to pluxy"),
       lines: reason ? [reason] : [],
-      mono: address,
+      mono,
       details: raw,
       primary: "where",
     };
@@ -468,7 +476,7 @@ function connectedPane(c: Connection, privacy?: Privacy): Pane {
       tone: "danger",
       heading: named(PANE.silentHere, PANE.silent, "pluxy is not answering"),
       lines: reason ? [reason] : [],
-      mono: address,
+      mono,
       primary: "reconnect",
       secondary: "where",
     };
@@ -477,7 +485,7 @@ function connectedPane(c: Connection, privacy?: Privacy): Pane {
     tone: "warn",
     heading: named(PANE.signedOutHere, PANE.signedOut, "Not signed in to pluxy"),
     lines: [reason ?? PANE.signedOutAbout],
-    mono: address,
+    mono,
     details: raw,
     primary: "key",
     secondary: "where",

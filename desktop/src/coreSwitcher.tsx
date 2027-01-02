@@ -4,7 +4,7 @@ import { Icon, type IconName } from "../../ui/kit/icons";
 import { type Privacy, usePrivacy } from "../../ui/kit/privacy";
 import { strings } from "../../ui/kit/strings";
 import { useCopy } from "../../ui/kit/ui";
-import { noAnswer, plainError } from "./connectionCopy";
+import { noAnswer, plainError, shownAddress } from "./connectionCopy";
 import { coreName, coreTitle, type SwitcherItem, type Views } from "./frameStatus";
 import type { Connection } from "./host";
 
@@ -25,7 +25,7 @@ const t = strings("coreSwitcher", {
 });
 
 function Address(props: { value: string; home?: string }) {
-  const shown = usePrivacy().text(props.value, [props.home]);
+  const shown = shownAddress(props.value, usePrivacy(), props.home);
   const { state, copy } = useCopy(props.value);
   return (
     <>
@@ -143,8 +143,8 @@ export function CoreSwitcher(props: { connection: Connection; items: SwitcherIte
   const { views } = props;
   const p = usePrivacy();
   const shown = views && viewRows(views, p).find((r) => r.view === views.current);
-  const name = shown ? (shown.view === "home" ? t("homeView") : shown.label) : coreName(props.connection);
-  const title = coreTitle(props.connection);
+  const name = shown ? (shown.view === "home" ? t("homeView") : shown.label) : coreName(props.connection, p);
+  const title = coreTitle(props.connection, p);
   const close = () => {
     setOpen(false);
     anchor.current?.focus();

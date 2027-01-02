@@ -9,7 +9,6 @@ import { ConnectForm } from "./connectForm";
 import {
   ACTIONS,
   type Act,
-  displayAddress,
   leaves,
   needsSeparateProgram,
   noAnswer,
@@ -17,6 +16,7 @@ import {
   type Pane,
   paneOf,
   plainError,
+  shownAddress,
   stateHeading,
   WHERE,
   whoRuns,
@@ -94,10 +94,7 @@ const fill = (text: string, values: Record<string, string | number>) =>
 
 function Address(props: { value: string }) {
   const { state, copy } = useCopy(props.value);
-  const privacy = usePrivacy();
-  const shown = privacy.on
-    ? (displayAddress(props.value, privacy)?.origin ?? privacy.id(props.value))
-    : props.value;
+  const shown = shownAddress(props.value, usePrivacy());
   return (
     <span class="where-address">
       <span>{shown}</span>

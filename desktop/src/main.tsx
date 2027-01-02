@@ -18,7 +18,7 @@ import { agentPages, listsTools, setupOffersNeeded } from "./agentPages";
 import { useReportAppearance } from "./appearance";
 import { readExtraTools } from "./clientPage";
 import { ConnectionPage } from "./connection";
-import { displayAddress, WHERE } from "./connectionCopy";
+import { displayAddress, hostOf, WHERE } from "./connectionCopy";
 import { CoreSwitcher } from "./coreSwitcher";
 import { type DeviceCatalog, type DeviceRegistry, device, newest } from "./device";
 import { DevicePage, devicePage } from "./devicePage";
@@ -52,10 +52,6 @@ import { UPDATES, VersionActions } from "./versionActions";
 import { AppRows, ClosePrompt } from "./window";
 
 const appVersion = () => reply<ReleaseView>("release_get").then((r) => r.body?.app.installed ?? undefined);
-
-function brand(c: Connection): string {
-  return c.mode === "remote" && c.target ? `pluxy · ${new URL(c.target).host}` : "pluxy";
-}
 
 function devicePages(catalog?: DeviceCatalog): PageDef[] {
   if (!catalog || catalog.safe_mode) return [];
@@ -266,6 +262,7 @@ function App(props: { initial: Connection; privacy: PrivacyState }) {
           <FirstLaunch connection={shown} onChange={changed} />
         </KitContext.Provider>
       );
+    const name = conn.mode === "remote" && hostOf(conn.target, masks);
     return (
       <KitContext.Provider value={kit}>
         <StartupStoreContext.Provider value={startup}>
@@ -275,7 +272,7 @@ function App(props: { initial: Connection; privacy: PrivacyState }) {
                 connection={shown}
                 onChange={changed}
                 themes={themes}
-                brand={brand(conn)}
+                brand={name ? `pluxy · ${name}` : "pluxy"}
                 safeMode={catalog?.safe_mode}
                 device={<DevicePage onChanged={loadDevice} />}
               />

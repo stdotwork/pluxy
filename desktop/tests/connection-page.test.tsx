@@ -1894,3 +1894,15 @@ test("Settings distinguish default ports for the same host, including with names
   expect(displayAddress("https://studio.test:443", privacyMasks(true))?.settingsHost).toBe("st***st:443");
   expect(displayAddress("http://[::1]:7589")?.settingsHost).toBe("[::1]:7589");
 });
+
+test("Hide names masks the host in the sign-in prompt and sidebar while retaining the port", async () => {
+  const target = "https://studio.test:7589";
+  const m = await mount(
+    <PrivacyContext.Provider value={privacyMasks(true)}>
+      {notRunning(view({ mode: "remote", target }))}
+    </PrivacyContext.Provider>,
+  );
+  expect(m.text()).not.toContain("studio.test");
+  expect(m.text()).toContain("Not signed in to pluxy at st***st:7589");
+  expect(m.text()).toContain("https://st***st:7589");
+});

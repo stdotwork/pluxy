@@ -1,4 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
+import { PrivacyContext, privacyMasks } from "../../ui/kit/privacy";
 import type { Connection, Versions } from "../src/host";
 import { VersionActions } from "../src/versionActions";
 import { restoreDom } from "./fakeDom";
@@ -107,4 +108,14 @@ test("a pluxy the app does not run is updated where it runs", async () => {
     <VersionActions connection={{ ...managed, mode: "local" }} mismatch={{ older: "pluxy" }} />,
   );
   expect(local.text()).toContain("not run by the app");
+});
+
+test("Hide names masks the computer in the version mismatch prompt", async () => {
+  const remote: Connection = { ...managed, mode: "remote", target: "https://pluxy.home.example:8317" };
+  const m = await mount(
+    <PrivacyContext.Provider value={privacyMasks(true)}>
+      <VersionActions connection={remote} mismatch={{ older: "pluxy" }} />
+    </PrivacyContext.Provider>,
+  );
+  expect(m.text()).toContain("pluxy runs on pl***le:8317. Update it there.");
 });
