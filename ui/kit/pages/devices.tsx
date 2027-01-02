@@ -33,7 +33,7 @@ import { Meta, useRun } from "./deviceParts";
 import { MissingProviders } from "./deviceProviders";
 import { DeviceSharing } from "./deviceSharing";
 import { isHome, type LentRow, linkAddress, linkingNow, sharingRows } from "./devices.helpers";
-import { ComputerList } from "./devicesList";
+import { ComputerList, listComputers } from "./devicesList";
 import { DevicesMap } from "./devicesMap";
 import { useDevicesVisit } from "./devicesVisit";
 import { DeviceUpdates, UpdatePermission, UpdateScope } from "./deviceUpdates";
@@ -240,6 +240,8 @@ export function DevicesPage() {
       },
       p,
     );
+  const list =
+    showList && network ? listComputers(network.computers, address.filter, address.find, p) : undefined;
   let ready: number | undefined;
   if (
     address.pick === HOME &&
@@ -320,7 +322,7 @@ export function DevicesPage() {
   };
 
   return (
-    <UpdateScope devices={view?.devices.devices}>
+    <UpdateScope devices={view?.devices.devices} rows={list?.rows}>
       <PageHead
         title={pageTitle("devices")}
         actions={
@@ -444,7 +446,9 @@ export function DevicesPage() {
                   {stale ? null : linked ? (
                     <UpdatePermission link={view.link} reload={state.reload} />
                   ) : (
-                    <DeviceUpdates computers={network.computers} reload={state.reload} pick={pick} />
+                    !showList && (
+                      <DeviceUpdates computers={network.computers} reload={state.reload} pick={pick} />
+                    )
                   )}
                   {showSharing ? (
                     <Kept by={[view, stale, previewFailed, accounts.data, p, address]}>
@@ -461,11 +465,10 @@ export function DevicesPage() {
                         />
                       )}
                     </Kept>
-                  ) : showList ? (
+                  ) : list ? (
                     <ComputerList
-                      computers={network.computers}
-                      filter={address.filter}
-                      find={address.find}
+                      list={list}
+                      reload={!linked && !stale ? state.reload : undefined}
                       pick={address.pick}
                       show={(change) => {
                         const selected = network.computers.find((c) => c.id === address.pick);

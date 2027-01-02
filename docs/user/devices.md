@@ -78,10 +78,19 @@ or run `pluxy link updates allow`. This applies to the current link only. Choose
 home** or run `pluxy link updates deny` to refuse future requests. Computers that use the desktop app,
 a package manager or a container still update the way you installed them.
 
-On the home, open **Devices** and expand the count of computers behind to see versions and what each
-one needs. Choose a computer and **Update pluxy**, or use **Update all** for the online computers
-that are ready. From the command line, use `pluxy device update laptop` and check progress with
-`pluxy device show laptop`. An offline computer gets no queued update.
+On your home, open **Devices** and choose **List**. Choose **Older pluxy** when it appears,
+or search for a computer, group or installed version. Expand the count of computers behind to
+see what each one needs. List updates apply only to the computers shown. On **Map** and
+**Sharing**, the review includes all eligible computers, even those outside the current view.
+
+To update one computer, open its details and choose **Update pluxy**. If only one is ready,
+you can also choose the **Update** button that names it.
+For several, choose **Review updates** or **Review retries**. Check the names, groups and versions,
+then confirm or choose **Cancel**. Each computer restarts pluxy after its requests finish.
+An offline computer gets no queued update.
+
+From the command line, use `pluxy device update laptop` and check progress with
+`pluxy device show laptop`.
 
 **Requested** means the update request was accepted. Check the version after the computer restarts
 to confirm the install. If the reply was lost, choose **Check status** beside **Not confirmed**
@@ -116,7 +125,7 @@ Run `pluxy device show <name>` to see the details. For a routing warning, run
 If the report says **before disconnect** or **before reconnect**, wait for a fresh report.
 
 In the panel, open **Devices** and choose **List**. **Needs attention** shows current problems
-and computers behind on updates. **Failed requests** shows computers with recent failures,
+and computers behind on updates. **Computers with failures** shows computers with recent failures,
 even after they recover.
 
 Select a computer and check **Last report** for account, extension and routing problems. If it

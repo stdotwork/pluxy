@@ -1,10 +1,11 @@
 import { type ComponentChildren, createContext } from "preact";
 import { useContext, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Device, LinkStatus } from "../api/devices";
-import { Button } from "../base";
+import { Button, Dialog } from "../base";
+import { usePrivacy } from "../privacy";
 import { strings } from "../strings";
 import { Notice, useKit } from "../ui";
-import { type Computer, needsUpdate } from "./computers";
+import { type Computer, needsUpdate, shownNames } from "./computers";
 import { useRun } from "./deviceParts";
 
 const t = strings("deviceUpdates", {
@@ -17,7 +18,13 @@ const t = strings("deviceUpdates", {
   update: "Update pluxy",
   available: "pluxy {version} → {latest}",
   installed: "pluxy {version}",
-  all: "Update all ({count})",
+  review: "Review updates ({count})",
+  reviewRetries: "Review retries ({count})",
+  apply: "Update {count} computers",
+  retryBatch: "Retry {count} updates",
+  changed: "A computer changed. Review the list again before updating.",
+  restart: "Each computer installs the latest signed release. pluxy restarts there after requests finish.",
+  cancel: "Cancel",
   one: "Update {name}",
   working: "Updating…",
   waiting: "Waiting for requests to finish before restarting.",
@@ -30,7 +37,6 @@ const t = strings("deviceUpdates", {
   ready: "Installs the latest signed release and restarts after requests finish.",
   retry: "Try again",
   again: "Retry {name}",
-  failedCount: "Retry failed ({count})",
   requested: "Requested · {name}",
   unsent: "Not sent · {name}",
   skipped: "Skipped · {name}",
@@ -97,12 +103,20 @@ type Action = "ready" | "retry";
 type Outcome = "requested" | "unsent" | "skipped" | "unconfirmed" | "checkFailed" | "checked";
 type Result = { computer: Computer; outcome: Outcome };
 
-function useRequests(devices?: Device[]) {
+function sameSelection(c: Computer, d?: Device) {
+  return sameTarget(c, d) && d?.group === c.device?.group;
+}
+
+function useRequests(devices?: Device[], rows?: Computer[]) {
   const { api, unauthorized } = useKit();
   const latest = useRef(new Map<string, Device>());
+  const visible = useRef<Set<string> | undefined>(undefined);
   const active = useRef(false);
   const [busy, setBusy] = useState(false);
   const [results, setResults] = useState(new Map<string, Result>());
+  useLayoutEffect(() => {
+    visible.current = rows && new Set(rows.map((row) => row.id));
+  }, [rows]);
   useLayoutEffect(() => {
     latest.current = new Map(devices?.map((device) => [device.id, device]));
     return () => latest.current.clear();
@@ -118,14 +132,15 @@ function useRequests(devices?: Device[]) {
       if (kept.size !== results.size) setResults(kept);
     }
   }, [devices, results]);
-  const current = (c: Computer) => sameTarget(c, latest.current.get(c.id));
+  const current = (c: Computer) =>
+    (!visible.current || visible.current.has(c.id)) && sameSelection(c, latest.current.get(c.id));
   async function request(c: Computer, check: boolean): Promise<Outcome | undefined> {
     if (!current(c)) return "skipped";
     const list = await api.devices();
     if (list.status === 401) return;
     if (list.status !== 200 || !list.body) return check ? "checkFailed" : "unsent";
     const device = list.body.devices.find((d) => d.id === c.id);
-    if (!current(c) || !sameTarget(c, device)) return "skipped";
+    if (!current(c) || !sameSelection(c, device)) return "skipped";
     if (check) return "checked";
     const r = await api.updateDevice(c.id);
     if (r.status === 401) return;
@@ -158,14 +173,85 @@ function useRequests(devices?: Device[]) {
     for (const c of computers) next.delete(c.id);
     setResults(next);
   }
-  return { busy, results, send, clear };
+  return { busy, results, send, clear, rows };
 }
 
 const Requests = createContext<ReturnType<typeof useRequests> | undefined>(undefined);
 
-export function UpdateScope(props: { devices?: Device[]; children: ComponentChildren }) {
-  const requests = useRequests(props.devices);
+export function UpdateScope(props: { devices?: Device[]; rows?: Computer[]; children: ComponentChildren }) {
+  const requests = useRequests(props.devices, props.rows);
   return <Requests.Provider value={requests}>{props.children}</Requests.Provider>;
+}
+
+type Batch = { targets: Computer[]; kind: Action };
+
+function UpdateReview({
+  review,
+  eligible,
+  busy,
+  close,
+  ask,
+}: {
+  review: Batch | undefined;
+  eligible: Computer[];
+  busy: boolean;
+  close: () => void;
+  ask: (targets: Computer[]) => Promise<void>;
+}) {
+  const privacy = usePrivacy();
+  const retry = review?.kind === "retry";
+  const targets = review?.targets ?? [];
+  const names = shownNames(targets, privacy);
+  const current = new Map(review && eligible.map((c) => [c.id, c.device]));
+  const changed = targets.some((c) => !sameSelection(c, current.get(c.id)));
+  return (
+    <Dialog
+      open={!!review}
+      title={t(retry ? "reviewRetries" : "review", { count: targets.length })}
+      description={t("restart")}
+      onClose={close}
+      actions={
+        <>
+          <Button onClick={close}>{t("cancel")}</Button>
+          <Button
+            variant="primary"
+            disabled={busy || changed}
+            onClick={() => {
+              if (!review || changed) return;
+              close();
+              return ask(targets);
+            }}
+          >
+            {t(retry ? "retryBatch" : "apply", { count: targets.length })}
+          </Button>
+        </>
+      }
+    >
+      {changed && (
+        <p role="alert" class="device-failed">
+          {t("changed")}
+        </p>
+      )}
+      <ul class="device-update-review">
+        {targets.map((c) => {
+          const latest = c.device?.update?.latest;
+          const group = privacy.id(c.device?.group);
+          return (
+            <li key={c.id}>
+              <strong>{names.get(c.id)}</strong>
+              <span class="devices-muted">
+                {group && <>{group} · </>}
+                {c.version &&
+                  (latest
+                    ? t("available", { version: c.version, latest })
+                    : t("installed", { version: c.version }))}
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+    </Dialog>
+  );
 }
 
 function UpdateActions({
@@ -179,6 +265,7 @@ function UpdateActions({
 }) {
   const requests = useContext(Requests);
   const feedback = useRef<HTMLDivElement>(null);
+  const [review, setReview] = useState<Batch>();
   if (!requests) return null;
   const { busy, results, send, clear } = requests;
   const ready: Computer[] = [];
@@ -202,7 +289,7 @@ function UpdateActions({
   async function ask(targets: Computer[], check = false) {
     const button = document.activeElement;
     if (!(await send(targets, check))) return;
-    if (document.activeElement === button && button !== document.body)
+    if (document.activeElement === button || document.activeElement === document.body)
       queueMicrotask(() => {
         feedback.current?.focus();
         feedback.current?.scrollIntoView?.({ block: "nearest" });
@@ -218,13 +305,15 @@ function UpdateActions({
     const retry = kind === "retry";
     const first = targets[0];
     if (!first) return null;
+    if (targets.length > 1)
+      return (
+        <Button disabled={busy} onClick={() => setReview({ targets, kind })}>
+          {t(retry ? "reviewRetries" : "review", { count: targets.length })}
+        </Button>
+      );
     return (
-      <Button disabled={busy} onClick={() => ask(targets)} title={targets.map((c) => c.shown).join(", ")}>
-        {single
-          ? t(retry ? "retry" : "update")
-          : targets.length === 1
-            ? t(retry ? "again" : "one", { name: first.shown })
-            : t(retry ? "failedCount" : "all", { count: targets.length })}
+      <Button disabled={busy} onClick={() => ask(targets)}>
+        {single ? t(retry ? "retry" : "update") : t(retry ? "again" : "one", { name: first.shown })}
       </Button>
     );
   }
@@ -232,6 +321,15 @@ function UpdateActions({
     <>
       {action(ready, "ready")}
       {action(failed, "retry")}
+      {!single && (
+        <UpdateReview
+          review={review}
+          eligible={review?.kind === "retry" ? failed : ready}
+          busy={busy}
+          close={() => setReview(undefined)}
+          ask={ask}
+        />
+      )}
       {shown.length > 0 && (
         <div class="devices-actions" style={{ flexBasis: "100%" }}>
           <div ref={feedback} role="status" tabIndex={-1} class="devices-muted">
@@ -261,6 +359,8 @@ function UpdateActions({
 }
 
 export function UpdateOne({ computer, reload }: { computer: Computer; reload: () => void }) {
+  const rows = useContext(Requests)?.rows;
+  if (rows && !rows.some((c) => c.id === computer.id)) return null;
   const state = updateState(computer);
   if (!state) return null;
   const latest = computer.device?.update?.latest;

@@ -2368,6 +2368,50 @@ const pane = (root: FakeNode) => {
 const updating = (i: number, state = "failed", latest = "1.5.0") =>
   deviceN(i, { update: { allowed: true, state, latest } });
 
+test("list updates keep the reviewed group even when another computer joins and one leaves", async () => {
+  const one = { ...updating(1, "ready"), group: "Editing" };
+  const second = { ...updating(2, "ready"), group: "Editing" };
+  const other = { ...updating(3, "ready"), group: "Studio" };
+  const sent: string[] = [];
+  const w = world({
+    devices: home(one, second, other),
+    hash: "#/devices?show=old&find=Editing",
+    update: (path) => {
+      sent.push(path);
+      return 202;
+    },
+  });
+  const m = await w.mount();
+  await w.click(button(m.root, "Review updates (2)"));
+  expect(sent).toEqual([]);
+  const more = { ...updating(4, "ready"), group: "Editing" };
+  w.state.devices = home(one, second, other, more);
+  await w.emit("devices.changed");
+  const review = first(m.root, "dialog");
+  expect(review.textContent).toContain("Editing");
+  expect(review.textContent).not.toMatch(/Studio|box-04/);
+  w.state.devices = home(one, { ...second, group: "Studio" }, other, more);
+  await w.click(button(review, "Update 2 computers"));
+  expect(sent).toEqual([`/devices/${one.id}/update`]);
+  expect(m.text()).toContain("Requested · box-01");
+});
+
+test("a changed version during review requires a fresh review", async () => {
+  const one = updating(1, "ready");
+  const w = world({ devices: home(one, updating(2, "ready")), update: () => 202 });
+  const m = await w.mount();
+  await w.click(button(m.root, "Review updates (2)"));
+  w.state.devices = home(one, updating(2, "ready", "1.6.0"));
+  await w.emit("devices.changed");
+  const review = first(m.root, "dialog");
+  expect(review.textContent).toContain("Review the list again");
+  expect(button(review, "Update 2 computers").disabled).toBe(true);
+  await w.click(button(review, "Cancel"));
+  await w.click(button(m.root, "Review updates (2)"));
+  expect(first(m.root, "dialog").textContent).toContain("1.6.0");
+  expect(w.calls.filter((c) => c.method === "POST")).toEqual([]);
+});
+
 test("retry reserves the whole batch before the first reply, including devices open in details", async () => {
   const one = updating(1);
   const two = updating(2);
@@ -2382,7 +2426,8 @@ test("retry reserves the whole batch before the first reply, including devices o
   });
   const m = await w.mount();
   await w.click(nodeOf(m.root, two.id));
-  await w.click(button(m.root, "Retry failed (2)"));
+  await w.click(button(m.root, "Review retries (2)"));
+  await w.click(button(m.root, "Retry 2 updates"));
   const retry = button(pane(m.root), "Try again");
   await w.click(retry);
   expect(sent).toEqual([`/devices/${one.id}/update`]);
@@ -2468,7 +2513,8 @@ test("a late preflight cannot override a newer refusal, even for queued retries"
   });
   const m = await w.mount();
   hold = true;
-  await w.click(button(m.root, "Retry failed (2)"));
+  await w.click(button(m.root, "Review retries (2)"));
+  await w.click(button(m.root, "Retry 2 updates"));
   hold = false;
   w.state.devices = home(updating(1, "refused", "1.6.0"), updating(2, "refused", "1.6.0"));
   await w.emit("devices.changed");
@@ -2507,7 +2553,9 @@ test("retry sends only the failures still eligible when each request goes out", 
     },
   });
   const m = await w.mount();
-  await w.click(button(m.root, "Retry failed (3)"));
+  await w.click(button(m.root, "Review retries (3)"));
+  expect(sent).toEqual([]);
+  await w.click(button(m.root, "Retry 3 updates"));
   const a = `/devices/${first.id}/update`;
   const b = `/devices/${second.id}/update`;
   expect(sent).toEqual([a, b]);
@@ -2520,14 +2568,15 @@ test("retry sends only the failures still eligible when each request goes out", 
   expect(m.text()).not.toContain("Not sent");
 });
 
-test("retry after Update all stays with the unsent requests and checks permission again", async () => {
+test("retry after a batch update stays with the unsent requests and checks permission again", async () => {
   const ready = [1, 2, 3].map((i) => updating(i, "ready"));
   const w = world({
     devices: home(...ready, updating(4)),
     update: (path) => (path.includes(deviceN(1).id) ? 202 : 409),
   });
   const m = await w.mount();
-  await w.click(button(m.root, "Update all (3)"));
+  await w.click(button(m.root, "Review updates (3)"));
+  await w.click(button(m.root, "Update 3 computers"));
   w.state.devices = home(
     updating(1, "checking"),
     updating(2, "ready"),

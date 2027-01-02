@@ -264,7 +264,7 @@ test("the list finds a group by name", () => {
 
 test("filters find what is offline and what needs a look", () => {
   const off = computer("attic", {}, { state: "offline" });
-  const old = computer("desk", {}, { outdated: true });
+  const old = computer("desk", {}, { outdated: true, version: "1.4.0" });
   const unknown = computer("work", {}, { state: "unknown" });
   const connecting = computer("laptop", {}, { state: "connecting" });
   const never = computer("new", {}, { state: "never" });
@@ -274,6 +274,8 @@ test("filters find what is offline and what needs a look", () => {
   expect(computers.filter((c) => passes(c, "connecting"))).toEqual([connecting]);
   expect(computers.filter((c) => passes(c, "never"))).toEqual([never]);
   expect([off, old].filter((c) => passes(c, "attention"))).toEqual([old]);
+  expect(computers.filter((c) => passes(c, "old"))).toEqual([old]);
+  expect(computers.filter((c) => passes(c, "all", " 1.4 "))).toEqual([old]);
   expect([off, old].filter((c) => passes(c, "all", " ATT"))).toEqual([off]);
 });
 
@@ -311,7 +313,7 @@ test("arrow keys move up and down among the computers as they stand, and across 
   expect(nextSpot(spots, "home", "x")).toBeUndefined();
 });
 
-test("only older computers that are online, ready and willing join Update all", () => {
+test("only older computers that are online, ready and willing can update from home", () => {
   const state = (state: string, allowed = true, online = true, version = "1.0.0") =>
     updateState(
       computer(

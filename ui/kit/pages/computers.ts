@@ -380,6 +380,7 @@ export const COMPUTER_FILTERS = [
   "unknown",
   "never",
   "attention",
+  "old",
   "routing",
   "failed",
   "running",
@@ -389,7 +390,13 @@ export type ComputerFilter = (typeof COMPUTER_FILTERS)[number];
 export function passes(c: Computer, filter: ComputerFilter, find = "", privacy?: Privacy): boolean {
   const query = find.trim().toLowerCase();
   const group = privacy ? privacy.id(c.device?.group) : c.device?.group;
-  if (query && !c.shown.toLowerCase().includes(query) && !group?.toLowerCase().includes(query)) return false;
+  if (
+    query &&
+    !c.shown.toLowerCase().includes(query) &&
+    !group?.toLowerCase().includes(query) &&
+    !c.version?.toLowerCase().includes(query)
+  )
+    return false;
   switch (filter) {
     case "all":
       return true;
@@ -405,6 +412,8 @@ export function passes(c: Computer, filter: ComputerFilter, find = "", privacy?:
       return failures(c) > 0;
     case "routing":
       return !!c.routing?.pending;
+    case "old":
+      return needsUpdate(c);
     case "attention":
       return !!c.routing?.issue || (c.problem !== undefined && c.problem.kind !== "adding") || needsUpdate(c);
     default: {
