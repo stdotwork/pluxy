@@ -239,7 +239,7 @@ func checkImported(e Event, now time.Time) error {
 		return errors.New("has a negative time")
 	case e.CostUSD != nil && (*e.CostUSD < 0 || math.IsNaN(*e.CostUSD) || math.IsInf(*e.CostUSD, 0)):
 		return errors.New("has a negative or unreadable cost")
-	case e.CostSource != "" && e.CostSource != SourceUpstream && e.CostSource != SourceEstimated:
+	case e.CostSource != "" && e.CostSource != SourceUpstream:
 		return errors.New("has an unknown cost source")
 	}
 	for _, n := range []*int64{e.Tokens.Input, e.Tokens.Output, e.Tokens.Reasoning, e.Tokens.Cached, e.Tokens.CacheWrite, e.Tokens.CacheWrite1h, e.Tokens.Total} {
@@ -278,9 +278,7 @@ func (s *Store) writeImport(w *dayWriter, job importJob) {
 func recordKey(e Event) [sha256.Size]byte {
 	e.Seq, e.AccountName = 0, ""
 	e.ChainModel, e.ReplyNote, e.PinnedAccount = "", "", ""
-	if e.CostSource == SourceEstimated {
-		e.CostSource = ""
-	}
+	e.CostEstimated = false
 	b, _ := json.Marshal(e)
 	return sha256.Sum256(b)
 }

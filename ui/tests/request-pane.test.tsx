@@ -68,13 +68,23 @@ test("the cost source is visible without hovering, including for paid extra usag
     plain(renderToString(<Pane e={event({ cost_usd: 0.0018, ...fields })} />));
   const price = { model: "opus-5", input: 3, output: 15, source: "models.dev" };
   expect(cost({ price })).toContain("Estimated cost$0.0018");
-  expect(cost({ device: "studio", cost_source: "estimated" })).toContain("Estimated cost$0.0018");
-  expect(cost({ device: "studio" })).toContain("Cost$0.0018");
+  expect(cost({ device: "studio", cost_estimated: true })).toContain("Estimated cost$0.0018");
+  expect(cost({ device: "studio" })).toContain("source unknown");
+  expect(cost({ cost_usd: 0, cost_estimated: true })).toContain("Estimated cost$0.00");
+  expect(cost({ cost_usd: undefined, account_kind: "api_key" })).toContain("Cost—not recorded");
   expect(cost({ price, account_kind: "oauth", paid_extra: true })).toContain(
     "Estimated cost$0.0018Extra usage",
   );
   expect(cost({ price, account_kind: "oauth" })).toContain("At API prices$0.0018subscription");
   expect(cost({ cost_source: "upstream" })).toContain("Reported cost$0.0018");
+});
+
+test("a total without token breakdown or a missing reading does not mean zero tokens", () => {
+  const detail = (tokens: UsageEvent["tokens"]) => plain(renderToString(<Pane e={event({ tokens })} />));
+  expect(detail({ total_tokens: 42 })).toContain("Tokens42Cost—not recorded");
+  expect(detail({})).toContain("Cost—not recorded");
+  expect(detail({ total_tokens: 0 })).toContain("Cost—no tokens");
+  expect(detail({ input_tokens: 0, output_tokens: 0 })).toContain("Cost—no tokens");
 });
 
 function Lines(props: {

@@ -481,7 +481,7 @@ func usageRecord(e usage.Event) protocol.UsageRecord {
 		ReplyNote: e.ReplyNote, Why: e.Why, PinnedAccount: e.PinnedAccount,
 		Attempts: e.Attempts, Tried: e.Tried, LeftOut: e.LeftOut, KeyID: e.KeyID, Label: e.Label, Package: e.Package, Device: e.Device, ClientIP: e.ClientIP,
 		Failed: e.Failed, Status: e.Status, ErrorCode: e.ErrorCode, RetryAt: e.RetryAt, LatencyMS: e.LatencyMS, TTFTMS: e.TTFTMS, AccountKind: e.AccountKind,
-		Tokens: protocol.UsageTokens(e.Tokens), CostUSD: e.CostUSD, CostMissing: e.CostMissing, CostSource: e.CostSource, Price: usagePrice(e.Price)}
+		Tokens: protocol.UsageTokens(e.Tokens), CostUSD: e.CostUSD, CostMissing: e.CostMissing, CostSource: e.CostSource, CostEstimated: e.CostEstimated, Price: usagePrice(e.Price)}
 }
 
 func usagePrice(p *usage.AppliedPrice) *protocol.UsagePrice {

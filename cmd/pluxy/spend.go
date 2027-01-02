@@ -37,10 +37,10 @@ func costShown(e usage.Event) string {
 		return "subscription (" + usd(*e.CostUSD) + " at API prices)"
 	case e.CostSource == usage.SourceUpstream:
 		return "provider reported " + usd(*e.CostUSD)
-	case e.Price != nil || e.CostSource == usage.SourceEstimated:
+	case e.Price != nil || e.CostEstimated:
 		return "estimated cost " + usd(*e.CostUSD)
 	}
-	return usd(*e.CostUSD)
+	return usd(*e.CostUSD) + " (source unknown)"
 }
 
 func spendCells(t usage.Totals) []string {

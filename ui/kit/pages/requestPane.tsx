@@ -8,7 +8,7 @@ import { Slot } from "../extensions/slot";
 import { Icon } from "../icons";
 import { traceLogAddress } from "../nav";
 import { accountHref, ProviderMark, providerName, ResultMark, requestSource, timeTaken } from "../parts";
-import { estimatedCost, exactMoney, priceLine, requestCost } from "../parts/cost";
+import { estimatedCost, exactMoney, noTokens, priceLine, requestCost } from "../parts/cost";
 import { usePrivacy } from "../privacy";
 import { failureWord } from "../states";
 import { strings } from "../strings";
@@ -40,6 +40,7 @@ const t = strings("requests.pane", {
   cost: "Cost",
   estimated: "Estimated cost",
   reported: "Reported cost",
+  unknownSource: "{kind} · source unknown",
   atRates: "At API prices",
   extra: "paid extra usage beyond the plan",
   unsupportedRate: "no rate for this service tier, media or tool",
@@ -95,14 +96,17 @@ const n = (v: number | undefined) => (v ?? 0).toLocaleString();
 export function costTile(e: UsageEvent) {
   const cost = requestCost(e);
   switch (cost.kind) {
-    case "charged":
+    case "charged": {
+      const source = e.cost_source === "upstream" ? "reported" : estimatedCost(e) ? "estimated" : "cost";
+      const kind = t(e.paid_extra ? "extraShort" : "costChargedShort");
       return {
-        label: t(e.cost_source === "upstream" ? "reported" : estimatedCost(e) ? "estimated" : "cost"),
+        label: t(source),
         value: exactMoney(cost.usd),
         sub: t(e.paid_extra ? "extra" : "costChargedShort"),
-        short: t(e.paid_extra ? "extraShort" : "costChargedShort"),
+        short: source === "cost" ? t("unknownSource", { kind }) : kind,
         kind: cost.kind,
       };
+    }
     case "subscription":
       return {
         label: t("atRates"),
@@ -120,8 +124,7 @@ export function costTile(e: UsageEvent) {
         kind: cost.kind,
       };
     case "none": {
-      const unrecorded =
-        e.cost_missing !== "no_tokens" && !!(e.tokens?.input_tokens || e.tokens?.output_tokens);
+      const unrecorded = !noTokens(e);
       return {
         label: t("cost"),
         value: t("noCost"),
@@ -365,7 +368,7 @@ export function RequestPane(props: {
           )
         }
       />
-      {(e.account || reported) && (
+      {(e.account || reported || tokens.total_tokens !== undefined || e.cost_usd !== undefined) && (
         <dl class="request-tiles" aria-label={t("tiles")}>
           <div>
             <dt>{t("time")}</dt>
@@ -384,7 +387,9 @@ export function RequestPane(props: {
                     input: shortCount(tokens.input_tokens ?? 0),
                     output: shortCount(tokens.output_tokens ?? 0),
                   })
-                : "—"}
+                : tokens.total_tokens !== undefined
+                  ? shortCount(tokens.total_tokens)
+                  : "—"}
             </dd>
             {reported && (
               <dd

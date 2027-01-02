@@ -157,6 +157,8 @@ needs a reported cost or your own rates.
 
 Open a request or run `pluxy why` to see whether the provider reported the cost or pluxy
 estimated it from the rates. Totals can include both. In the panel, ≈ marks an estimate.
+A question mark beside a cost means at least one request has no recorded cost source.
+Older linked computers may send the amount without its source.
 
 - **Cost** (`COST` in a pipe) includes API keys, Vertex service accounts and paid extra usage when the provider’s quota reading shows the plan has run out.
 - **Covered** (`SUB AT API PRICES`) is what requests on subscriptions would have cost at the provider's API prices.

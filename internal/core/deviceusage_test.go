@@ -111,7 +111,7 @@ func TestALentAccountKeepsItsHomesPublicIDOnTheDevice(t *testing.T) {
 	if line.Seq != 1 || fields["pinned_account"] != "acc_12345678" || fields["chain_model"] != "reserve" || fields["account"] != "acc_12345678" || fields["account_name"] != "Work" || fields["label"] != "laptop tools" {
 		t.Fatalf("the record for the home is %+v, want seq 1 with the home's public ID, the account's name and the key's label", fields)
 	}
-	if _, has := fields["price"]; has || fields["cost_source"] != "estimated" || fields["cost_usd"] != 0.0018 {
+	if _, has := fields["price"]; has || fields["cost_source"] != nil || fields["cost_estimated"] != true || fields["cost_usd"] != 0.0018 {
 		t.Errorf("expected an estimated cost without device rates, got %+v", fields)
 	}
 	if _, has := fields["client_ip"]; has {
@@ -126,7 +126,7 @@ func TestALentAccountKeepsItsHomesPublicIDOnTheDevice(t *testing.T) {
 		t.Fatalf("home received %d events", len(events))
 	}
 	got := usageRecord(events[0])
-	if got.CostSource != "estimated" || got.Price != nil || got.CostUSD == nil || *got.CostUSD != 0.0018 {
+	if got.CostSource != "" || !got.CostEstimated || got.Price != nil || got.CostUSD == nil || *got.CostUSD != 0.0018 {
 		t.Errorf("home usage record: %+v", got)
 	}
 }

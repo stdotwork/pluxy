@@ -129,6 +129,7 @@ type Event struct {
 	CostUSD       *float64      `json:"cost_usd,omitempty"`
 	CostMissing   string        `json:"cost_missing,omitempty"`
 	CostSource    string        `json:"cost_source,omitempty"`
+	CostEstimated bool          `json:"cost_estimated,omitempty"`
 	Price         *AppliedPrice `json:"price,omitempty"`
 
 	Reported       *float64 `json:"-"`

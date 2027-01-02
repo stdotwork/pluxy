@@ -292,16 +292,16 @@ func TestImportKeepsTheSourceOfAReportedCost(t *testing.T) {
 func TestImportKeepsALinkedEstimateAndRecognisesTheOlderRecord(t *testing.T) {
 	dst := openTransferStore(t, t.TempDir(), nil)
 	e := transferEvent(transferDay(-1, 9), "m1", "api", i64(5), 10, 10)
-	e.Device, e.CostSource, e.Price = "laptop", "estimated", nil
+	e.Device, e.CostEstimated, e.Price = "laptop", true, nil
 	if res, err := dst.Import([]Event{e}); err != nil || res.Imported != 1 {
 		t.Fatalf("import %+v, %v", res, err)
 	}
-	e.CostSource = ""
+	e.CostEstimated = false
 	if res, err := dst.Import([]Event{e}); err != nil || res.Duplicates != 1 {
 		t.Fatalf("import older record %+v, %v", res, err)
 	}
 	got := decodeLines(t, exportLines(t, dst, Filter{}))
-	if len(got) != 1 || got[0].CostSource != "estimated" || got[0].Price != nil {
+	if len(got) != 1 || !got[0].CostEstimated || got[0].CostSource != "" || got[0].Price != nil {
 		t.Errorf("exported %+v", got)
 	}
 }
