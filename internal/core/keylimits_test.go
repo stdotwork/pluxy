@@ -65,6 +65,30 @@ func TestAClientKeyTakesAnEndAndAListOfAccounts(t *testing.T) {
 	sendKey(t, c, http.MethodPatch, path, `{}`, http.StatusBadRequest)
 }
 
+func TestEndingAccessRecordsWhenWithoutMovingTheCutoff(t *testing.T) {
+	c, _ := startCoreWith(t, twoAccountsConfig)
+	future := time.Now().Add(time.Hour).UTC().Format(time.RFC3339)
+	k := sendKey(t, c, http.MethodPost, "/client-keys", `{"ends_at":"`+future+`","accounts":["play"]}`, http.StatusCreated)
+	path := "/client-keys/" + k.ID
+	const end = `{"ends_at":"1970-01-01T00:00:00.000Z"}`
+	before := time.Now().Truncate(time.Second)
+	k = sendKey(t, c, http.MethodPatch, path, end, http.StatusOK)
+	if !k.Ended || k.EndedAt == nil || k.EndedAt.Before(before) || k.EndedAt.After(time.Now()) {
+		t.Fatalf("manual end = %+v", k)
+	}
+	for _, patch := range []string{end, `{"accounts":["work"]}`} {
+		got := sendKey(t, c, http.MethodPatch, path, patch, http.StatusOK)
+		l := c.Config().ClientKeyLimits[k.ID]
+		if !got.Ended || got.EndedAt == nil || !got.EndedAt.Equal(*k.EndedAt) || l.EndsAt == nil || !l.EndsAt.Equal(time.Unix(0, 0)) {
+			t.Errorf("after %s: key %+v, limit %+v", patch, got, l)
+		}
+	}
+	k = sendKey(t, c, http.MethodPatch, path, `{"ends_at":"2020-07-01T00:00:00Z"}`, http.StatusOK)
+	if !k.Ended || k.EndedAt != nil || k.EndsAt == nil || k.EndsAt.Year() != 2020 {
+		t.Errorf("replacing the end kept a stale time: %+v", k)
+	}
+}
+
 func TestAKeysLimitsGoWithTheKeyAndSurviveAConfigRestore(t *testing.T) {
 	h := newHistoryHarness(t)
 	h.mark(t, "cli", "before")

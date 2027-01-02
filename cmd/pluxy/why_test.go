@@ -167,6 +167,57 @@ func TestWhyForLinkedComputer(t *testing.T) {
 	}
 }
 
+func TestEmptyModelsAndWhyUseCurrentAccountsAndLink(t *testing.T) {
+	for _, tc := range []struct {
+		name, accounts, link, want, avoid string
+	}{
+		{"shared accounts removed", `[]`, `{"state":"linked","connection":"online","core_id":"8cb32365279d7295f39ec8a43f90a87f"}`, "pluxy device show 8cb32365279d7295f39ec8a43f90a87f", "pluxy setup"},
+		{"home offline", `[]`, `{"state":"linked","connection":"offline"}`, "pluxy link status", "pluxy setup"},
+		{"waiting for approval", `[]`, `{"state":"waiting"}`, "pluxy link status", "pluxy setup"},
+		{"home removed this computer", `[]`, `{"state":"none","ended":{"why":"unlinked_by_home"}}`, "pluxy link status", "Set the tool's model"},
+		{"left deliberately", `[]`, `{"state":"none","ended":{"why":"unlinked"}}`, "pluxy setup", "pluxy link"},
+		{"new install", `[]`, `{"state":"none"}`, "pluxy setup", "pluxy link"},
+		{"account turned off", `[{"id":"work","disabled":true}]`, "", "pluxy accounts", "pluxy setup"},
+		{"account check failed", "", "", "pluxy accounts", "pluxy setup"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			replies := map[string]string{
+				"GET /usage/events": `{"enabled":true,"events":[{"model":"gpt-6-luna","failed":true,"status":404,"error_code":"not_found","error":"recorded failure"}]}`,
+				"GET /models":       `{"models":[]}`,
+				"GET /link":         tc.link,
+			}
+			if tc.accounts != "" {
+				replies["GET /accounts"] = `{"accounts":` + tc.accounts + `}`
+			}
+			srv, calls := fakeConfigCore(t, replies)
+			f := &peopleCore{srv: srv}
+			out, advice, code := f.run("models")
+			if code != exitOK || len(strings.Split(strings.TrimSpace(out), "\n")) != 1 || !strings.HasPrefix(out, "MODEL ") {
+				t.Fatalf("piped table changed: exit %d, %q", code, out)
+			}
+			why, errors, code := f.run("why")
+			if code != exitOK || !strings.Contains(why, "recorded failure") || strings.Contains(why, "→ pluxy models") {
+				t.Errorf("why: exit %d, %s%s", code, why, errors)
+			}
+			onTerminal(t, 60)
+			terminal, _, code := f.run("models")
+			if code != exitOK {
+				t.Fatalf("models: exit %d, %q", code, terminal)
+			}
+			for _, call := range calls() {
+				if call.method != http.MethodGet || call.path == "/link" && tc.link == "" {
+					t.Errorf("unexpected %s %s", call.method, call.path)
+				}
+			}
+			for _, got := range []string{advice, why, terminal} {
+				if !strings.Contains(got, tc.want) || strings.Contains(got, tc.avoid) {
+					t.Errorf("want %q without %q in %q", tc.want, tc.avoid, got)
+				}
+			}
+		})
+	}
+}
+
 func TestWhyWrapsTheFullAccountName(t *testing.T) {
 	now := time.Now()
 	o := &overview{at: now}

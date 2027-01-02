@@ -16,10 +16,14 @@ test.beforeAll(async () => {
   };
   const events = [
     { account: "plan", cost_usd: 50 },
-    { account: "studio-plan", cost_usd: 12 },
-    { account: "studio-plan", cost_usd: 1, paid_extra: true },
-    { account: "build-api", cost_usd: 3, account_kind: "api_key" },
+    { account: "studio-plan", cost_usd: 12, key_id: "Avery" },
+    { account: "studio-plan", cost_missing: "no_price", key_id: "Avery" },
+    { account: "studio-plan", cost_usd: 1, paid_extra: true, key_id: "Avery" },
+    { account: "build-api", cost_usd: 3, account_kind: "api_key", key_id: "Marcus" },
+    { account: "build-api", cost_missing: "no_price", account_kind: "api_key", key_id: "Marcus" },
     { account: "other-api", cost_usd: 25, account_kind: "api_key", device: "cd".repeat(16) },
+    { account: "missing-plan", cost_missing: "no_price" },
+    { account: "free", cost_usd: 0, account_kind: "api_key", model: "free" },
     { account: "unpriced", cost_missing: "no_price", account_kind: "api_key", model: "custom" },
   ].map((event, i) => ({ ...request, id: `usage-${i}`, ...event }));
   const added = await core.mgmt("POST", "/usage/import", { events });
@@ -81,7 +85,33 @@ test("unpriced or plan-only usage never suggests a charge", async ({ page }) => 
   await page.goto(`${core.base}/panel/#/usage?show=perUse&model=custom`);
   await expect(page.getByText("No known price", { exact: true })).toBeVisible();
   await expect(page.getByRole("region", { name: "Estimated charges by account" })).toHaveCount(0);
+  const card = page.getByRole("region", { name: "Paid and included" });
+  await expect(card.getByRole("link", { name: /1 unpriced Paid per use/ })).toBeVisible();
+  await page.goto(`${core.base}/panel/#/usage?model=free`);
+  await expect(card.getByRole("definition").first()).toHaveText("$0.00");
+  await expect(card).not.toContainText("unpriced");
   await page.goto(`${core.base}/panel/#/usage?show=perUse&account=plan`);
   await expect(page.getByText("No pay-per-use charges recorded.")).toBeVisible();
   await expect(page.getByRole("region", { name: "Estimated charges by account" })).toHaveCount(0);
+});
+
+test("missing prices stay beside the affected tool and account estimates", async ({ page }) => {
+  await openPanel(page, core);
+  await signIn(page, core);
+  await page.goto(`${core.base}/panel/#/usage?show=perUse&model=fake-model&device=${device}`);
+  const table = page.locator('[data-part="usage-breakdown"]');
+  const paid = table.getByRole("row").filter({ hasText: "Marcus" });
+  const plan = table.getByRole("row").filter({ hasText: "Avery" });
+  await expect(paid.locator('[data-label="Paid per use"]')).toContainText(/\$3\.00.*1 unpriced/);
+  await expect(plan.locator('[data-label="Paid per use"]')).not.toContainText("unpriced");
+  await expect(plan.locator('[data-label="Covered by plans"]')).toContainText(/\$12\.00.*1 unpriced/);
+  const charges = page.getByRole("region", { name: "Estimated charges by account" });
+  await expect(charges.getByRole("link", { name: /build-api/ })).toHaveAccessibleName(/1 unpriced/);
+  await expect(charges.getByRole("link", { name: /studio-plan/ })).not.toContainText("unpriced");
+  const card = page.getByRole("region", { name: "Paid and included" });
+  const missing = card.getByRole("link", { name: /missing-plan/ });
+  await expect(missing).toHaveAccessibleName(/1 unpriced Covered by plans/);
+  await expect(missing).not.toContainText("$");
+  await expect(card.getByRole("link", { name: /build-api/ })).toContainText(/\$3\.00.*1 unpriced/);
+  await expect(card.getByRole("link", { name: /studio-plan/ })).toContainText(/\$12\.00.*1 unpriced/);
 });

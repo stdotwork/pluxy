@@ -22,6 +22,7 @@ func (q keyLimitRequest) sent() bool { return q.EndsAt != nil || q.Accounts != n
 
 func (c *Core) changedLimit(l server.KeyLimit, q keyLimitRequest) (server.KeyLimit, error) {
 	if q.EndsAt != nil {
+		previous := l.EndsAt
 		l.EndsAt = nil
 		if err := json.Unmarshal(q.EndsAt, &l.EndsAt); err != nil {
 			return l, fmt.Errorf("ends_at must be a time such as %s, or null for a key that does not end", time.Now().Add(24*time.Hour).UTC().Format(time.RFC3339))
@@ -29,6 +30,15 @@ func (c *Core) changedLimit(l server.KeyLimit, q keyLimitRequest) (server.KeyLim
 		if l.EndsAt != nil {
 			at := l.EndsAt.UTC().Truncate(time.Second)
 			l.EndsAt = &at
+		}
+		if l.EndsAt == nil || !l.EndsAt.Equal(time.Unix(0, 0)) {
+			l.EndedAt = nil
+		} else if previous == nil || !previous.Equal(*l.EndsAt) {
+			now := time.Now().UTC().Truncate(time.Second)
+			l.EndedAt = &now
+			if previous != nil && previous.Before(now) {
+				l.EndedAt = previous
+			}
 		}
 	}
 	if q.Accounts == nil {
@@ -85,6 +95,9 @@ func setKeyLimit(d *configdoc.Doc, id string, l server.KeyLimit) error {
 func withLimit(v clientKeyView, l server.KeyLimit, tools []string) clientKeyView {
 	v.EndsAt, v.Accounts, v.Tools = l.EndsAt, l.Accounts, tools
 	v.Ended = l.EndsAt != nil && !time.Now().Before(*l.EndsAt)
+	if v.Ended && l.EndsAt.Equal(time.Unix(0, 0)) {
+		v.EndedAt = l.EndedAt
+	}
 	return v
 }
 

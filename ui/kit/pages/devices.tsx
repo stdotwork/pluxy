@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { runningExtensions } from "../api";
-import type { DeviceRemoved, DevicesReply, JoinCode, LinkStatus } from "../api/devices";
+import type { DeviceRemoved, DevicesReply, HomeComputers, JoinCode, LinkStatus } from "../api/devices";
 import { Button, SegmentedControl, StateChip } from "../base";
 import { Info } from "../base/info";
 import { forgetLinkForm, linkFormAsked } from "../homeLink";
@@ -73,10 +73,14 @@ const t = strings("devices", {
   unavailable: "Activity unavailable",
   unknown: "{count} unknown",
   connecting: "{count} connecting",
+  atHome: "Recorded by this home for itself and its linked computers.",
+  combined: "This computer can count requests from before linking. Other counts come from home.",
   hereOnly: "Activity shows this computer only.",
+  homeOnly: "Your home reports on the other computers. Activity on this computer is unavailable.",
+  incomplete: "Some computers have no activity data.",
   lastUpdate: "Last update from home {time}.",
   checkAgain: "Refresh to check for an update.",
-  catchesUp: "Usage may be incomplete while computers are offline.",
+  catchesUp: "Offline computers may have more requests to report.",
   offline: "{count} offline",
   never: "{count} not connected yet",
   attention: { one: "1 needs attention", other: "{count} need attention" },
@@ -278,7 +282,6 @@ export function DevicesPage() {
       reload={state.reload}
     />
   );
-  const localOnly = linked && !network?.computers.find((c) => c.id === HOME)?.traffic;
   const linking = view !== undefined && linkingNow(view.link);
 
   const beside =
@@ -338,12 +341,17 @@ export function DevicesPage() {
           ) : undefined
         }
       />
-      {guests && view && !linked && (
+      {(guests || address.guest) && view && !linked && (
         <GuestAccess
           title={t("guests")}
           devices={view.devices}
           accounts={accounts.data?.accounts ?? []}
-          close={() => setGuests(false)}
+          returnTo={address.guest}
+          onUsage={(guest) => go({ guest }, "replace")}
+          close={() => {
+            setGuests(false);
+            if (address.guest) go({ guest: undefined }, "replace");
+          }}
         />
       )}
       <div class="devices">
@@ -415,7 +423,12 @@ export function DevicesPage() {
                   }}
                 >
                   <div class="devices-toolbar">
-                    <Overview network={network} linked={linked} show={showMap ? show : undefined} />
+                    <div data-part="devices-figures">
+                      <Overview network={network} linked={linked} show={showMap ? show : undefined} />
+                      {!stale && !alone && (
+                        <ActivityScope computers={network.computers} link={view.link} siblings={siblings} />
+                      )}
+                    </div>
                     {(!alone || showList) && (
                       <SegmentedControl
                         label={t("view")}
@@ -433,17 +446,6 @@ export function DevicesPage() {
                   </div>
                   <div class="device-shortcuts">
                     {showMap && <MapActions network={network} show={show} />}
-                    {localOnly ? (
-                      <p class="dnet-caption">
-                        {t("hereOnly")}{" "}
-                        {siblings?.at && rich(t("lastUpdate"), { time: <Time value={siblings.at} /> })}{" "}
-                        {view.link.connection === "online" && siblings?.why === "away" && t("checkAgain")}
-                      </p>
-                    ) : (
-                      network.computers.some((c) => c.state === "offline") && (
-                        <p class="dnet-caption">{t("catchesUp")}</p>
-                      )
-                    )}
                   </div>
                   {stale ? null : linked ? (
                     <UpdatePermission link={view.link} reload={state.reload} />
@@ -623,13 +625,44 @@ function MapActions(props: { network: Network; show: (filter: ComputerFilter) =>
   });
 }
 
+function ActivityScope(props: {
+  computers: Network["computers"];
+  link: LinkStatus;
+  siblings?: HomeComputers;
+}) {
+  const { computers, link, siblings } = props;
+  const linked = link.state === "linked";
+  const local = computers.some((c) => c.here && c.traffic);
+  const others = computers.some((c) => !c.here && c.traffic);
+  if (linked && !others) {
+    const checkAgain = link.connection === "online" && siblings?.why === "away";
+    if (!local && !siblings?.at && !checkAgain) return null;
+    return (
+      <p class="dnet-caption">
+        {local && t("hereOnly")}{" "}
+        {siblings?.at && rich(t("lastUpdate"), { time: <Time value={siblings.at} /> })}{" "}
+        {checkAgain && t("checkAgain")}
+      </p>
+    );
+  }
+  if (!local && !others) return null;
+  const missing = computers.some((c) => !c.traffic && (!linked || !c.here));
+  const offline = computers.some((c) => c.state === "offline");
+  return (
+    <p class="dnet-caption">
+      {t(!linked ? "atHome" : local ? "combined" : "homeOnly")} {missing && t("incomplete")}{" "}
+      {offline && t("catchesUp")}
+    </p>
+  );
+}
+
 function Overview(props: { network: Network; linked: boolean; show?: (filter: ComputerFilter) => void }) {
   const { computers } = props.network;
   const online = computers.filter((c) => c.state === "online").length;
   const unknown = computers.filter((c) => c.state === "unknown").length;
   if (unknown === computers.length)
     return (
-      <div class="devices-figures" data-part="devices-figures" role="status">
+      <div class="devices-figures" role="status">
         {t("stale")}
       </div>
     );
@@ -641,7 +674,7 @@ function Overview(props: { network: Network; linked: boolean; show?: (filter: Co
   const since = history.every((c) => c.trafficSince === start) && parseTime(start);
   const requests = computers.reduce((sum, c) => sum + (c.traffic?.requests ?? 0), 0);
   return (
-    <div class="devices-figures" data-part="devices-figures">
+    <div class="devices-figures">
       {computers.length > 1 && (
         <span>
           {rich(t("onlineOf"), {

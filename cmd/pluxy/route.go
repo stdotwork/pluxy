@@ -120,7 +120,11 @@ func runRoute(x *invocation) error {
 
 func printRoute(x *invocation, r management.RouteReply) {
 	if k := r.Key; k != nil && k.Ended {
-		x.printf("the key %s ended on %s, so pluxy refuses its requests\n\n", x.cell(cmp.Or(k.Label, k.ID)), k.EndsAt.Local().Format(time.DateTime))
+		when := ""
+		if k.EndsAt != nil && !k.EndsAt.Equal(time.Unix(0, 0)) {
+			when = " on " + k.EndsAt.Local().Format(time.DateTime)
+		}
+		x.printf("the key %s ended%s, so pluxy refuses its requests\n\n", x.cell(cmp.Or(k.Label, k.ID)), when)
 	}
 	if r.Virtual != "" && len(r.Chain) == 0 {
 		x.printf("%s is a virtual model: %s chooses the real model for each request when it arrives\n", x.cell(r.Model), x.cell(r.Virtual))

@@ -64,8 +64,13 @@ go through your pluxy. There is no need to link their computer or give them a pr
 
 Anyone holding the key can use the selected accounts until it expires. Usage counts against your
 plan and may cost money. There is no spending cap. For a shorter visit, choose **End access** beside
-the key. That stops new requests here. Running requests can finish, and an offline linked computer
-may still accept the key until it reconnects or the key expires.
+the key, then **Yes, end access**. That stops new requests here. Running requests can finish,
+and an offline linked computer may still accept the key until it reconnects or the key expires.
+
+Choose **See usage** beside a guest to see the last 30 days of requests made with that key.
+This includes the first evening of a week-long visit. If two visits have the same name,
+match the short ID in **Guest access** with the one in **Usage**.
+After access ends, expand **Ended visits** to check the end time and open the same history.
 
 The list includes temporary keys with selected accounts created in **Tools** too. Use the name
 and masked key to tell them apart. See [A key for someone else](accounts.md#a-key-for-someone-else)
@@ -428,6 +433,10 @@ connections. With the keyboard, use the arrow keys to move around the map and En
 - A solid line to a provider shows requests in the last 24 hours, even if access has since changed.
   Thicker lines mean more requests. A moving dot or tool icon marks a new or running request.
   The total includes requests with no provider shown, such as a request for an unknown model.
+
+Your home counts the requests it handled and those its devices reported. On a device, the
+total combines that computer’s own history with the other computers’ counts from home.
+It can include requests from before the device linked, so two screens can show different totals.
 
 ### Manage computers
 
@@ -799,7 +808,7 @@ can use your accounts.
 | --- | --- | --- |
 | Your home is away | **Cannot reach** your home. Its tools keep working until a sign-in runs out | Wait for it to reconnect or choose **Reconnect now** in **Devices** |
 | Your home moved | **Your home moved**, with the name of the new one. Its tools have no lent accounts until it links | Paste your new home's join code |
-| It was off while your home moved | That your old home unlinked it, once it is back on | Paste your new home's join code |
+| It was off while your home moved | Once it reconnects, it knows only that the old home unlinked it | Use local accounts or choose **Link to your home** in **Devices** and paste a fresh code from the home you want. In **Tools**, replace any keys from the old home |
 | Your home is gone and another took its place | **Cannot reach** your old home | Paste your new home's join code there, then **Switch to your new home** |
 
 ### Switch a computer to the replacement home

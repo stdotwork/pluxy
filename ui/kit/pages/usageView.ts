@@ -351,9 +351,7 @@ export function weekOf(u: UsageSummary, measure: Measure): number[][] {
 }
 
 export interface Paid {
-  id: string;
-  label?: string;
-  provider?: string;
+  group: UsageGroup;
   perUse: number;
   inPlan: number;
 }
@@ -361,13 +359,11 @@ export interface Paid {
 export const paidBy = (u: UsageSummary): Paid[] =>
   u.accounts
     .map((g) => ({
-      id: g.name,
-      label: g.label,
-      provider: g.provider,
+      group: g,
       perUse: g.cost_usd ?? 0,
       inPlan: g.subscription_cost_usd ?? 0,
     }))
-    .filter((x) => x.perUse + x.inPlan > 0)
+    .filter((x) => x.perUse + x.inPlan > 0 || (x.group.unpriced_requests ?? 0) > 0)
     .sort((a, b) => b.perUse + b.inPlan - (a.perUse + a.inPlan));
 
 export function yesterdayCosts(now = new Date()) {

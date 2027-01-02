@@ -223,9 +223,6 @@ func money2(v float64) line {
 }
 
 func (o *overview) modelLines(r management.ModelsReply, width int) []line {
-	if len(r.Models) == 0 {
-		return []line{hint("No account serves a model yet. Add one: ", "pluxy setup")}
-	}
 	models := slices.Clone(r.Models)
 	slices.SortStableFunc(models, func(a, b route.ServedModel) int {
 		return cmp.Or(cmp.Compare(providerTitle(a.Extension), providerTitle(b.Extension)), cmp.Compare(a.ID, b.ID))
@@ -266,15 +263,14 @@ func (o *overview) keyLines(keys []management.ClientKey, width int) []line {
 	cols := []column{{head: "Key", min: 12}, {head: "Value", drop: 3}, {head: "Tools", min: 8, drop: 2}, {head: "Ends", min: 8}, {head: "Accounts", min: 10, wraps: true}, {head: "Made", drop: 1}, {head: "ID", drop: 4}}
 	var rows [][]line
 	for _, k := range keys {
-		id, ends, may := "", text(""), ""
+		id, may := "", ""
 		if handle(names, k.ID) == k.ID {
 			id = k.ID
 		}
-		switch {
-		case k.Ended:
-			ends = toned(bad, "ended "+clock(*k.EndsAt, o.at))
-		case k.EndsAt != nil:
-			ends = text(clock(*k.EndsAt, o.at))
+		end := formatKeyEnd(k, "", func(at time.Time) string { return clock(at, o.at) })
+		ends := text(end)
+		if k.Ended {
+			ends = toned(bad, end)
 		}
 		if k.Accounts != nil {
 			may = cmpOr(o.accountNames(*k.Accounts), "none")

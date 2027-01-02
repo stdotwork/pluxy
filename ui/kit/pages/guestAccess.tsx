@@ -1,11 +1,11 @@
-import { useState } from "preact/hooks";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { type Account, type ClientKey, problem } from "../api";
 import type { DevicesReply } from "../api/devices";
 import { Button, Select } from "../base";
-import { ProviderMark, useNaming, useNow } from "../parts";
+import { ProviderMark, requestKeyName, useNaming, useNow } from "../parts";
 import { usePrivacy } from "../privacy";
 import { strings } from "../strings";
-import { Notice, useKit, useLoad } from "../ui";
+import { ConfirmButton, Notice, useKit, useLoad } from "../ui";
 import { ConfigDialog } from "./configDialog";
 import { linkAddress } from "./devices.helpers";
 import { keyEndText } from "./keyLimits";
@@ -27,12 +27,17 @@ const t = strings("guestAccess", {
   apiKey: "API key",
   empty: "Add an account first.",
   make: "Create guest key",
+  usage: "See usage",
+  usageFor: "See usage for {name}",
   done: "Done",
   end: "End access",
+  confirmEnd:
+    "End access for {name}? Running requests can finish. Offline linked computers may still accept the key until they reconnect or the key expires.",
   ended:
     "Access ended here. Running requests can finish. Offline computers get the change when they reconnect.",
   checkEnd: "Could not confirm the end of access. Review the key in Tools.",
   keys: "Temporary keys with selected accounts",
+  past: "Ended visits ({count})",
   mismatch: "The key did not get the requested limits. Do not share it. Review keys in Tools.",
 });
 
@@ -64,11 +69,20 @@ export function GuestAccess(props: {
   devices: DevicesReply;
   accounts: Account[];
   title: string;
+  returnTo?: string;
+  onUsage: (id: string) => void;
   close: () => void;
 }) {
   const { api, host, unauthorized } = useKit();
   const keys = useLoad("keys", api.clientKeys);
   const now = useNow();
+  const returning = useRef(props.returnTo);
+  const link = useRef<HTMLAnchorElement>(null);
+  useLayoutEffect(() => {
+    if (!keys.data || !returning.current) return;
+    link.current?.focus();
+    returning.current = undefined;
+  }, [keys.data]);
   const p = usePrivacy();
   const [name, setName] = useState("");
   const [hours, setHours] = useState("12");
@@ -86,10 +100,13 @@ export function GuestAccess(props: {
       : destination.kind === "reached" && destination.address.startsWith("https://")
         ? destination.address
         : undefined;
-  const active =
-    keys.data?.keys.filter(
-      (k) => k.source !== "home" && k.accounts && k.ends_at && !k.ended && Date.parse(k.ends_at) > now,
-    ) ?? [];
+  const active: ClientKey[] = [];
+  const past: ClientKey[] = [];
+  for (const key of keys.data?.keys ?? []) {
+    if (key.source === "home" || !key.accounts || !key.ends_at) continue;
+    if (key.ended || Date.parse(key.ends_at) <= now) past.push(key);
+    else active.push(key);
+  }
   const valid = name.trim() && selected.length && selected.every((id) => accounts.some((a) => a.id === id));
   async function create(e: Event) {
     e.preventDefault();
@@ -121,6 +138,47 @@ export function GuestAccess(props: {
     if (why || !reply.body?.ended) return setError(why ?? t("checkEnd"));
     if (made?.key.id === id) setMade(undefined);
     setEnded(true);
+  }
+  function visit(k: ClientKey, ended: boolean) {
+    const name = k.label && requestKeyName(k.id, keys.data?.keys, k.label, p.id);
+    return (
+      <div class="devices-open-head" key={k.id}>
+        <div class="devices-device-main">
+          <strong>
+            {name && <>{name} · </>}
+            {p.id(k.masked)}
+          </strong>
+          <span class="devices-muted">
+            {keyEndText(k, now)} ·{" "}
+            {k.accounts
+              ?.map((id) => {
+                const a = accounts.find((a) => a.id === id);
+                return a ? naming.of(a) : p.id(id);
+              })
+              .join(", ")}
+          </span>
+          <span>
+            <a
+              ref={k.id === returning.current ? link : undefined}
+              href={busy ? undefined : `#/usage?range=30d&key=${encodeURIComponent(k.id)}`}
+              aria-label={t("usageFor", { name: name || p.id(k.masked) })}
+              onClick={busy ? undefined : () => props.onUsage(k.id)}
+            >
+              {t("usage")}
+            </a>
+          </span>
+        </div>
+        {!ended && (
+          <ConfirmButton
+            disabled={busy || keys.loading}
+            question={t("confirmEnd", { name: name || p.id(k.masked) })}
+            onConfirm={() => end(k.id)}
+          >
+            {t("end")}
+          </ConfirmButton>
+        )}
+      </div>
+    );
   }
   return (
     <ConfigDialog
@@ -203,28 +261,13 @@ export function GuestAccess(props: {
         {keys.error && <Notice tone="danger">{p.text(keys.error)}</Notice>}
         {ended && <Notice tone="ok">{t("ended")}</Notice>}
         {active.length > 0 && <strong>{t("keys")}</strong>}
-        {active.map((k) => (
-          <div class="devices-open-head" key={k.id}>
-            <div class="devices-device-main">
-              <strong>
-                {k.label && <>{p.id(k.label)} · </>}
-                {p.id(k.masked)}
-              </strong>
-              <span class="devices-muted">
-                {keyEndText(k, now)} ·{" "}
-                {k.accounts
-                  ?.map((id) => {
-                    const a = accounts.find((a) => a.id === id);
-                    return a ? naming.of(a) : p.id(id);
-                  })
-                  .join(", ")}
-              </span>
-            </div>
-            <Button disabled={busy || keys.loading} size="small" onClick={() => end(k.id)}>
-              {t("end")}
-            </Button>
-          </div>
-        ))}
+        {active.map((k) => visit(k, false))}
+        {past.length > 0 && (
+          <details class="guest-history" open={ended || past.some((k) => k.id === props.returnTo)}>
+            <summary>{t("past", { count: past.length })}</summary>
+            {past.map((k) => visit(k, true))}
+          </details>
+        )}
         <div>
           <Button disabled={busy} onClick={props.close}>
             {t("done")}
