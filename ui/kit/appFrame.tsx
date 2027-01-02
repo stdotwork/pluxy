@@ -28,6 +28,7 @@ const t = strings("appFrame", {
   resizeTip: "Drag to resize, double-click to reset",
   menu: "Menu",
   closeMenu: "Close menu",
+  checkHome: "Check the connection in Devices",
 });
 
 const TABBABLE =
@@ -350,6 +351,11 @@ export function AppFrame(props: {
   const title = props.head.fixedTitle ? props.head.title : (slot.title ?? props.head.title);
   const label = props.head.view ? t("viewHeading", { place: title, view: props.head.view }) : undefined;
   const overlaid = props.overlay !== undefined && props.overlay !== null && props.overlay !== false;
+  const showHomeTrouble =
+    phone &&
+    props.page !== "home" &&
+    props.page !== "devices" &&
+    (!props.status || props.status.state === "running");
   const sheetShown = phone && sheet;
   const covered = overlaid || sheetShown;
   const sidebar = (inSheet: boolean) => (
@@ -434,6 +440,15 @@ export function AppFrame(props: {
             }
           />
           {props.refresh && <RefreshNotice hub={props.refresh} />}
+          {showHomeTrouble && props.link?.trouble && (
+            <a class="home-trouble" href={props.link.href}>
+              <Icon name="alert" size={16} />
+              <span>
+                {props.link.trouble} <span class="sr-only">{t("checkHome")}</span>
+              </span>
+              <Icon name="chevron" size={14} />
+            </a>
+          )}
           {props.notice}
           <main class="main" data-part="main" data-pane tabIndex={-1} ref={pane}>
             <HeadContext.Provider value={slot.head}>
