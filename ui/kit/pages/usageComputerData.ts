@@ -1,5 +1,5 @@
 import { useEffect, useState } from "preact/hooks";
-import type { Device, UsageGroup, UsageSummary } from "../api";
+import type { Device, LinkStatus, UsageGroup, UsageSummary } from "../api";
 import { useTurnedSource } from "../refresh";
 import { parseTime } from "../time";
 import { useKit } from "../ui";
@@ -32,24 +32,28 @@ export function remainderOf(u: UsageSummary, groups: readonly UsageGroup[]): Usa
 }
 
 export function useLocalComputer(needed: boolean) {
+  return useLocalLink(needed)?.core_id;
+}
+
+export function useLocalLink(needed: boolean) {
   const { api, unauthorized } = useKit();
-  const [id, setId] = useState<string>();
+  const [link, setLink] = useState<Pick<LinkStatus, "core_id" | "name">>();
   const { turn, settle } = useTurnedSource("devices");
   useEffect(() => {
-    if (!needed || id) return settle(turn, true);
+    if (!needed || link) return settle(turn, true);
     let live = true;
     void api.linkStatus().then((r) => {
       if (!live) return;
       if (r.status === 401) return unauthorized();
-      const local = r.status === 200 && r.body?.core_id;
-      if (local) setId(local);
-      settle(turn, !!local);
+      const local = r.status === 200 ? r.body : undefined;
+      if (local?.core_id) setLink({ core_id: local.core_id, name: local.name });
+      settle(turn, !!local?.core_id);
     });
     return () => {
       live = false;
     };
-  }, [api, unauthorized, needed, id, turn, settle]);
-  return id;
+  }, [api, unauthorized, needed, link, turn, settle]);
+  return link;
 }
 
 export function offlineBefore(devices: readonly Device[], device?: string, end = Date.now()) {
