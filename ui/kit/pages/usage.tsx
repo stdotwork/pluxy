@@ -22,13 +22,13 @@ import {
 } from "./activity";
 import { FilterChip } from "./activityChips";
 import { RecordOff } from "./activityParts";
-import { shownNames } from "./computers";
+import { activityComputerNames } from "./computers";
 import { CostDriver } from "./costDriver";
 import { Spending } from "./spending";
 import { pageTitle } from "./titles";
 import { PaidAccounts, UsageBreakdown } from "./usageBreakdown";
 import { UsageMovers, UsagePaid, UsageWeek } from "./usageCards";
-import { useLocalComputer } from "./usageComputerData";
+import { useLocalLink } from "./usageComputerData";
 import { ComputerFilter, delayedComputers, UsageDelay } from "./usageComputers";
 import { UsageHistory } from "./usageHistory";
 import { restName } from "./usageLabels";
@@ -413,6 +413,7 @@ function UsageFilters(props: {
   view: UsageView;
   read?: UsageRead;
   devices: readonly Device[];
+  computerNames: ReadonlyMap<string, string>;
   here?: string;
   showingDelay: boolean;
   live: boolean;
@@ -468,6 +469,7 @@ function UsageFilters(props: {
           live={props.live}
           here={props.here}
           devices={props.devices}
+          computerNames={props.computerNames}
           selected={view.picks.device}
           nameOf={nameOf}
           onPick={(id) => onView(withPick(view, "device", id))}
@@ -498,18 +500,23 @@ export function UsagePage() {
   const devices = useLoad("devices", api.devices);
   const usage = useUsage(view, { reloadDevices: devices.reload });
   const devicesInHeader = useSaidInHeader(["devices"]);
-  const here = useLocalComputer(
-    !!devices.data?.devices.length || !!view.picks.device || view.by === "device",
+  const currentDevices = devices.phase === "ready" ? devices.data?.devices : undefined;
+  const link = useLocalLink(
+    !!(
+      currentDevices?.length ||
+      usage.read?.now.devices?.length ||
+      usage.read?.before?.devices?.length ||
+      view.picks.device ||
+      view.by === "device"
+    ),
   );
+  const here = link?.core_id;
   const naming = useNaming(accounts.data?.accounts);
   const p = usePrivacy();
-  const computers = new Map(devices.data?.devices.map((d) => [d.id, d.name]));
-  for (const g of usage.read?.now.devices ?? [])
-    if (g.label && !computers.has(g.name)) computers.set(g.name, g.label);
-  const computerNames = shownNames(
-    [...computers].map(([id, name]) => ({ id, name })),
-    p,
-  );
+  const computerNames = activityComputerNames(currentDevices, usage.read?.now.devices, p, {
+    homeId: devices.loading ? undefined : link?.homeId,
+    before: usage.read?.before?.devices,
+  });
   const keyComputers = usage.read && computerByKey(usage.read.now);
   const nameOf = namesOf({
     keys: keys.data?.keys,
@@ -556,7 +563,7 @@ export function UsagePage() {
     );
   const picked = Object.values(view.picks).some(Boolean);
   const when = whenOf(view);
-  const linked = devices.phase === "ready" ? (devices.data?.devices ?? []) : [];
+  const linked = currentDevices ?? [];
   const current = read && isShown && !failed;
   const delayed = current ? delayedComputers(linked, read) : [];
   const unknown =
@@ -572,6 +579,7 @@ export function UsagePage() {
         view={view}
         read={isShown ? read : undefined}
         devices={linked}
+        computerNames={computerNames}
         showingDelay={delayed.length > 0}
         live={usage.following && !devices.loading}
         nameOf={nameOf}

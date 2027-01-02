@@ -12,6 +12,7 @@ import type {
   MissingProvider,
 } from "../api/devices";
 import type { UsageGroup } from "../api/usage";
+import type { UsageEvent } from "../api/usageEvents";
 import { providerName } from "../parts/account";
 import { type Privacy, privacyMasks } from "../privacy";
 import { strings } from "../strings";
@@ -145,27 +146,50 @@ export function shownNames(
   p: Privacy,
 ): Map<string, string> {
   const shown = new Map(computers.map((c) => [c.id, p.id(c.name)]));
-  if (!p.on) return shown;
+  return p.on ? distinguish(shown) : shown;
+}
+
+function distinguish(shown: Map<string, string>, maskImported = false) {
   const counts = new Map<string, number>();
   for (const name of shown.values()) counts.set(name, (counts.get(name) ?? 0) + 1);
+  const used = new Set(counts.keys());
+  let serial = 0;
   for (const [id, name] of shown) {
-    if (id !== HERE && id !== HOME && (counts.get(name) ?? 0) > 1)
-      shown.set(id, `${name} · ${id.slice(0, 6)}`);
+    if (id === HERE || id === HOME || (counts.get(name) ?? 0) < 2) continue;
+    // Imported history may contain a name in place of a core ID.
+    const suffix = maskImported && !/^[0-9a-f]{32}$/.test(id) ? ++serial : id.slice(0, 6);
+    let label = `${name} · ${suffix}`;
+    while (used.has(label)) label = `${name} · ${suffix} (${++serial})`;
+    used.add(label);
+    shown.set(id, label);
   }
   return shown;
 }
+
+const activity = strings("activity.computers", {
+  unlinked: "{name} (not linked)",
+});
 
 export function activityComputerNames(
   devices: readonly Device[] | undefined,
   groups: readonly UsageGroup[] | undefined,
   p: Privacy,
+  history?: { homeId?: string; before?: readonly UsageGroup[]; events?: readonly UsageEvent[] },
 ) {
-  const names = new Map(groups?.map((g) => [g.name, g.label || g.name]));
-  for (const d of devices ?? []) names.set(d.id, d.name);
-  return shownNames(
-    [...names].map(([id, name]) => ({ id, name })),
-    p,
-  );
+  // A name can be reused after unlinking. Only the current device list can
+  // identify which computer still owns it, even when history says otherwise.
+  const names = new Map<string, string>();
+  for (const d of devices ?? []) names.set(d.id, p.id(d.name));
+  function recorded(id: string, label?: string) {
+    if (!id || names.has(id)) return;
+    const name = p.id(label || id);
+    const gone = devices && history?.homeId && history.homeId !== id;
+    names.set(id, gone ? activity("unlinked", { name }) : name);
+  }
+  for (const g of groups ?? []) recorded(g.name, g.label);
+  for (const g of history?.before ?? []) recorded(g.name, g.label);
+  for (const e of history?.events ?? []) if (e.device && e.device_name) recorded(e.device, e.device_name);
+  return history || p.on ? distinguish(names, p.on) : names;
 }
 
 type Unshown = Omit<Computer, "shown">;

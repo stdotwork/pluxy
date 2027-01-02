@@ -24,6 +24,7 @@ const t = strings("usage.computers", {
 export function ComputerFilter(props: {
   here?: string;
   devices: readonly Device[];
+  computerNames: ReadonlyMap<string, string>;
   selected?: string;
   live: boolean;
   nameOf: NameOf;
@@ -40,20 +41,21 @@ export function ComputerFilter(props: {
       </LinkButton>
     );
   }
-  if (!devices.length) return null;
-  const options = devices
-    .map((d) => ({
-      value: d.id,
-      label: nameOf("device", d.id),
-      hint: !props.live
-        ? undefined
-        : d.online === true
-          ? t("online")
-          : d.online === false && parseTime(d.last_seen)
-            ? t("offline")
-            : undefined,
-    }))
+  const linked = new Map(devices.map((d) => [d.id, d]));
+  const options = Array.from(props.computerNames, ([value, label]) => {
+    const d = linked.get(value);
+    const hint = !props.live
+      ? undefined
+      : d?.online === true
+        ? t("online")
+        : d?.online === false && parseTime(d.last_seen)
+          ? t("offline")
+          : undefined;
+    return { value, label, hint };
+  })
+    .filter((d) => d.value !== here)
     .sort((a, b) => a.label.localeCompare(b.label, undefined, { numeric: true }));
+  if (!options.length) return null;
   if (here) options.unshift({ value: here, label: nameOf("device", here), hint: undefined });
   return (
     <FilterMenu
