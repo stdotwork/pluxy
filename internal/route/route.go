@@ -1320,15 +1320,6 @@ func (r *Router) namedOut(steps []Step, accounts []*Account, served map[string][
 	return r.droppedLeftOut(drops, nil, func(target) int { return 0 })
 }
 
-func pinnedWaiting(waiting []WaitingAccount, pin string, state *State) (WaitingAccount, bool) {
-	for _, w := range waiting {
-		if w.ID == pin || state.PublicID(w.ID) == pin {
-			return w, true
-		}
-	}
-	return WaitingAccount{}, false
-}
-
 func waitingWhy(w WaitingAccount) string {
 	return fmt.Sprintf("it waits for its provider: %s; %s", w.Why, w.Fix)
 }
