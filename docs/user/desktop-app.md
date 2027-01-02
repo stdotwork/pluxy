@@ -55,7 +55,8 @@ Settings has these switches:
   closed then, even when you connect to a separate pluxy. If the computer has no tray, the window
   opens so you can still reach the app. Opening the app yourself always shows the window.
 
-The tray menu shows what needs you and the tightest account limits on the computer you're viewing.
+The tray menu shows what needs you on the computer you're viewing. For each provider, it shows
+the limit with the least quota left across its accounts.
 Choose **Refresh now** for the latest figures. Select the account count to see just the accounts
 that need you.
 
