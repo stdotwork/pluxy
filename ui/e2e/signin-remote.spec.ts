@@ -1,7 +1,5 @@
-import { readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
-import { accountRow, nav, openPanel, signIn, useCore } from "./support";
+import { accountRow, nav, openPanel, signIn, signInLink, useCore } from "./support";
 
 const core = useCore();
 const ELSEWHERE = "http://pluxy-remote.test";
@@ -10,17 +8,6 @@ test.use({
   channel: "chromium",
   launchOptions: { args: [`--unsafely-treat-insecure-origin-as-secure=${ELSEWHERE}`] },
 });
-
-async function signInLink(): Promise<string> {
-  const localKey = readFileSync(join(dirname(core.config), "state", "local-management-key"), "utf8").trim();
-  const r = await fetch(`${core.base}/v0/management/panel/codes`, {
-    method: "POST",
-    headers: { Authorization: `Bearer ${localKey}` },
-  });
-  expect(r.status).toBe(200);
-  const { code } = (await r.json()) as { code: string };
-  return `${core.base}/panel/#sign-in=${code}`;
-}
 
 const fromElsewhere = (address: string) => {
   const url = new URL(address);
@@ -58,7 +45,7 @@ test.describe("from another address", () => {
   });
 
   test("a sign-in link signs in no browser that reaches pluxy through a proxy", async ({ page }) => {
-    await page.goto(fromElsewhere(await signInLink()));
+    await page.goto(fromElsewhere(await signInLink(core)));
 
     await expect(page.getByRole("heading", { name: "This pluxy runs on another computer" })).toBeVisible();
     await expect(nav(page)).toBeHidden();
@@ -128,7 +115,7 @@ test("the sign-in screen waits for a session before loading the other pages", as
 test("a sign-in link from the app opens the panel signed in once, and the same link again asks for the key", async ({
   context,
 }) => {
-  const link = await signInLink();
+  const link = await signInLink(core);
   const first = await context.newPage();
   await first.goto(link);
   await expect(nav(first)).toBeVisible();
