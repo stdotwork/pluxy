@@ -70,6 +70,17 @@ func (c *Core) handleUsage(m *server.Management) {
 			writeUsageError(w, fmt.Errorf("split %q must be model, account, key, provider or device", split))
 			return
 		}
+		groups := true
+		if v := q.Get("groups"); v != "" {
+			if groups, err = strconv.ParseBool(v); err != nil {
+				writeUsageError(w, fmt.Errorf("groups %q must be true or false", v))
+				return
+			}
+			if !groups && (by != "" || split != "") {
+				writeUsageError(w, errors.New("groups=false conflicts with by or split"))
+				return
+			}
+		}
 		var flows bool
 		if v := q.Get("flows"); v != "" {
 			if flows, err = strconv.ParseBool(v); err != nil {
@@ -108,29 +119,11 @@ func (c *Core) handleUsage(m *server.Management) {
 				return
 			}
 		}
-		sum := c.usage.SummarizeDetail(f, bucket, buckets, usage.Detail{Split: split, Flows: flows, Clock: clock, Zone: zone, Calendar: basis == "local"})
-		names := c.accountNames()
-		for i, g := range sum.Accounts {
-			sum.Accounts[i].Label = names[g.Name]
-		}
-		keyLabels := c.usage.KeyLabels()
-		maps.Copy(keyLabels, c.Config().ClientKeyLabels)
-		for i, g := range sum.Keys {
-			sum.Keys[i].Label = keyLabels[g.Name]
-		}
-		computers := c.home.Names()
-		for i, g := range sum.Devices {
-			sum.Devices[i].Label = cmp.Or(computers[g.Name], g.Label)
-		}
-		for i, g := range sum.Split {
-			switch split {
-			case usage.ByAccount:
-				sum.Split[i].Label = names[g.Name]
-			case usage.ByKey:
-				sum.Split[i].Label = keyLabels[g.Name]
-			case usage.ByDevice:
-				sum.Split[i].Label = cmp.Or(computers[g.Name], g.Label)
-			}
+		sum := c.usage.SummarizeDetail(f, bucket, buckets, usage.Detail{
+			Split: split, Flows: flows, Clock: clock, Zone: zone, Calendar: basis == "local", OmitGroups: !groups,
+		})
+		if groups {
+			c.labelUsageGroups(&sum, split)
 		}
 		switch by {
 		case "model":
@@ -259,6 +252,32 @@ func (c *Core) handleUsage(m *server.Management) {
 			respond.JSON(w, http.StatusOK, res)
 		}
 	})
+}
+
+func (c *Core) labelUsageGroups(sum *usage.Summary, split usage.Dimension) {
+	names := c.accountNames()
+	for i, g := range sum.Accounts {
+		sum.Accounts[i].Label = names[g.Name]
+	}
+	keyLabels := c.usage.KeyLabels()
+	maps.Copy(keyLabels, c.Config().ClientKeyLabels)
+	for i, g := range sum.Keys {
+		sum.Keys[i].Label = keyLabels[g.Name]
+	}
+	computers := c.home.Names()
+	for i, g := range sum.Devices {
+		sum.Devices[i].Label = cmp.Or(computers[g.Name], g.Label)
+	}
+	for i, g := range sum.Split {
+		switch split {
+		case usage.ByAccount:
+			sum.Split[i].Label = names[g.Name]
+		case usage.ByKey:
+			sum.Split[i].Label = keyLabels[g.Name]
+		case usage.ByDevice:
+			sum.Split[i].Label = cmp.Or(computers[g.Name], g.Label)
+		}
+	}
 }
 
 func usageZone(q url.Values) (*time.Location, error) {
