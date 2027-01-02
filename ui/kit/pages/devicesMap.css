@@ -680,6 +680,11 @@
     list-style: none;
   }
 
+  [data-part="devices-list"] .dlist-rows > li {
+    content-visibility: auto;
+    contain-intrinsic-block-size: auto 56px;
+  }
+
   .dlist-row {
     display: grid;
     grid-template-columns: 8px minmax(9rem, 1.2fr) minmax(8rem, 1fr) 120px 92px 96px 96px;
