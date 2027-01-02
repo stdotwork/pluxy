@@ -180,6 +180,17 @@ func (o *overview) whyLines(e usage.Event, models []string, width int) []line {
 		}
 	}
 	section("What happened")
+	account := cmpOr(e.AccountName, e.Account)
+	if e.ChainStep > 1 || e.ChainStep == 1 && e.ChainModel != "" {
+		step := fmt.Sprintf("Fallback step %d", e.ChainStep)
+		if e.ChainStep == 1 {
+			step = "First step"
+		}
+		if e.ChainModel != "" {
+			step += " · " + e.ChainModel
+		}
+		indented(text(step))
+	}
 	if len(e.Tried) > 0 {
 		var rows [][]line
 		for i, t := range e.Tried {
@@ -194,15 +205,28 @@ func (o *overview) whyLines(e usage.Event, models []string, width int) []line {
 			if t.Model != "" && t.Model != e.Model {
 				sent = "as " + t.Model
 			}
-			rows = append(rows, []line{toned(quiet, "  "+itoa(i+1)), routeAccount(o.accountNames([]string{t.Account}), t.Account, t.Provider), ended, toned(quiet, took), toned(quiet, sent)})
+			name := o.accountNames([]string{t.Account})
+			if i == len(e.Tried)-1 && e.AccountName != "" {
+				name = e.AccountName
+			}
+			rows = append(rows, []line{toned(quiet, "  "+itoa(i+1)), routeAccount(name, t.Account, t.Provider), ended, toned(quiet, took), toned(quiet, sent)})
 		}
 		out = append(out, fitGrid([]column{{}, {min: 12}, {min: 12}, {drop: 1}, {min: 10, drop: 2}}, rows, width)...)
-	} else {
+	} else if e.Failed || account == "" || fromDevice(e) && e.Attempts > 0 {
 		indented(text(notTriedWords(e, models)))
 	}
-	account := cmpOr(e.AccountName, e.Account)
-	if e.ChainStep > 1 {
-		indented(text(fmt.Sprintf("Models before it in the fallback chain could not answer, so pluxy went to step %d.", e.ChainStep)))
+	if account != "" && (!e.Failed || e.Attempts > 0 || len(e.Tried) > 0) {
+		parts := []string{account}
+		if e.Provider != "" {
+			parts = append(parts, e.Provider)
+		}
+		if e.UpstreamModel != "" && e.UpstreamModel != e.Model {
+			parts = append(parts, "sent as "+e.UpstreamModel)
+		}
+		if e.ServedModel != "" && e.ServedModel != cmp.Or(e.UpstreamModel, e.Model) {
+			parts = append(parts, "provider reported "+e.ServedModel)
+		}
+		indented(text(strings.Join(parts, " · ")))
 	}
 	if said := chosenBecause(e, account); said != "" && account != "" {
 		section("Why " + account)
@@ -272,6 +296,8 @@ func notTriedWords(e usage.Event, models []string) string {
 		return "The linked computer reported " + plural(int64(e.Attempts), "attempt") + "."
 	case fromDevice(e) && e.ErrorCode == "not_found":
 		return "No account on the linked computer served " + e.Model + "."
+	case e.Attempts > 0:
+		return "pluxy recorded " + plural(int64(e.Attempts), "attempt") + "."
 	case e.ErrorCode == "not_found" && slices.Contains(models, e.Model):
 		return "No account here served " + e.Model + " then."
 	case e.ErrorCode == "not_found":
@@ -295,6 +321,9 @@ func chosenBecause(e usage.Event, account string) string {
 	case route.WhySession:
 		return "It answered this conversation's last request, so pluxy kept the conversation there."
 	case route.WhyOnly:
+		if e.ChainStep > 1 || e.ChainModel != "" {
+			return "It was the only account for this step."
+		}
 		return "It is the only account that serves " + e.Model + "."
 	case route.WhyFirst:
 		return "It comes first in its provider's order."

@@ -194,6 +194,7 @@ type Attempt struct {
 	Settings           json.RawMessage
 	Model              string
 	Step               int
+	ChainModel         string
 	Why                string
 	ReplyModel         string
 	LastChance         bool
@@ -1051,7 +1052,11 @@ func (c *call) checkBorrowedLink(a *Account) *llm.Error {
 func (c *call) try(t target, seq uint64, spendID string, cancelSpend func(), why string, lastChance bool) outcome {
 	r, a := c.r, t.a
 	if c.req.Attempting != nil {
-		c.req.Attempting(Attempt{CancelSpend: cancelSpend, SpendID: spendID, PaidExtra: r.state.PaidExtra(a, t.model, r.now()), Account: a.ID, Name: cmp.Or(a.Name, a.ID), Extension: a.Extension, Public: r.state.PublicID(a.ID), Kind: a.kind(), Settings: a.Settings, Model: t.model, ReplyModel: t.reply, Step: c.stepNumber(t), Why: why, LastChance: lastChance})
+		var chainModel string
+		if c.chain && c.steps[t.step].Model != c.req.LLM.Model {
+			chainModel = c.steps[t.step].Model
+		}
+		c.req.Attempting(Attempt{CancelSpend: cancelSpend, SpendID: spendID, PaidExtra: r.state.PaidExtra(a, t.model, r.now()), Account: a.ID, Name: cmp.Or(a.Name, a.ID), Extension: a.Extension, Public: r.state.PublicID(a.ID), Kind: a.kind(), Settings: a.Settings, Model: t.model, ReplyModel: t.reply, Step: c.stepNumber(t), ChainModel: chainModel, Why: why, LastChance: lastChance})
 	}
 	call := a.call()
 	var version uint64

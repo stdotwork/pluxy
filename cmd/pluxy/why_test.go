@@ -70,6 +70,33 @@ func TestWhyTellsTheStoryOfARequest(t *testing.T) {
 	}
 }
 
+func TestWhyExplainsTheRecordedRoute(t *testing.T) {
+	o := &overview{at: time.Now(), accounts: []management.Account{
+		person("main", "Renamed", "codex", func(a *management.Account) { a.PublicID = "acc_1" }),
+	}}
+	e := usage.Event{Timestamp: o.at, Model: "daily", Account: "main", AccountName: "Main", Provider: "demo/codex",
+		Attempts: 1, ChainStep: 2, Why: "only", UpstreamModel: "fast", ServedModel: "fast-2026"}
+	for _, width := range []int{60, 80, 120} {
+		lines := o.whyLines(e, nil, width)
+		got := strings.Join(strings.Fields(plainLines(lines)), " ")
+		mustContain(t, "compact record", got, "daily was answered", "Main", "demo/codex", "fast", "fast-2026", "step 2")
+		for _, lie := range []string{"did not record", "serves daily", "Renamed", "could not answer"} {
+			if strings.Contains(got, lie) {
+				t.Errorf("%q in %s", lie, got)
+			}
+		}
+	}
+	e.Failed, e.Status, e.ErrorCode = true, 500, "upstream"
+	e.ServedModel = ""
+	e.ChainModel = "reserve"
+	e.Tried = []llm.Tried{{Account: "acc_1", Provider: "demo/codex", Result: "upstream", Model: "fast"}}
+	got := whyText(o, e)
+	mustContain(t, "failed fallback", got, "daily failed", "Main", "demo/codex", "fast", "step 2", "reserve")
+	if strings.Contains(got, "Renamed") || strings.Contains(got, "serves daily") {
+		t.Error(got)
+	}
+}
+
 func TestWhyForLinkedComputer(t *testing.T) {
 	const device = "8cb32365279d7295f39ec8a43f90a87f"
 	const trace = "20261229142512-152983f24cf1b1ce"

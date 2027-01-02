@@ -86,6 +86,26 @@ func TestMeterOneSuccessfulAttemptStoresNoTried(t *testing.T) {
 	}
 }
 
+func TestMeterKeepsTheLastStepApartFromSentAndServedModels(t *testing.T) {
+	for _, fail := range []bool{false, true} {
+		m, s := meterFor(t)
+		m.ev.Model = "daily"
+		m.attempt(route.Attempt{Step: 1, ChainModel: "first", Model: "fast"}, "trace")
+		m.attemptFailed(llm.Tried{Result: "rate_limit", Model: "fast"})
+		m.attempt(route.Attempt{Step: 2, ChainModel: "reserve", Model: "slow"}, "trace")
+		if fail {
+			m.fail(&llm.Error{Code: llm.CodeUpstream}, 500)
+		} else {
+			m.response(llm.Event{Type: llm.EventResponseStart, Response: &llm.ResponseInfo{Model: "slow-2026"}})
+			m.finish(llm.Event{})
+		}
+		e := onlyEvent(t, s)
+		if e.Model != "daily" || e.ChainStep != 2 || e.ChainModel != "reserve" || e.UpstreamModel != "slow" || e.Failed != fail || (!fail && e.ServedModel != "slow-2026") {
+			t.Fatalf("recorded %+v", e)
+		}
+	}
+}
+
 func TestMeterOneFailedAttemptStoresOneEntry(t *testing.T) {
 	m, s := meterFor(t)
 	attemptOn(m, 1)

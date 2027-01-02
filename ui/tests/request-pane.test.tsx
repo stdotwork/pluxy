@@ -148,6 +148,55 @@ test("an opened request says the model used only when it is another, its path an
   expect(same).not.toContain("Model used");
 });
 
+test("one attempt at a fallback shows the model sent and the provider's reply without inventing a failed try", () => {
+  const e = event({
+    account_name: "Before rename",
+    chain_step: 2,
+    attempts: 1,
+    upstream_model: "fast",
+    served_model: "fast-2026",
+    why: "only",
+  });
+  const html = plain(renderToString(<Pane e={e} />));
+  expect(html).toContain("Before rename");
+  expect(html).toContain("fallback step 2");
+  expect(html).toContain("Sent asfast");
+  expect(html).toContain("Model usedfast-2026");
+  expect(html).not.toContain("did not work");
+  expect(html).not.toContain("serves opus-5");
+});
+
+test("failed fallbacks keep the step name separate from the model sent and mask both", () => {
+  const e = event({
+    chain_step: 2,
+    chain_model: "reserve:alice.smith@example.com",
+    upstream_model: "fast:bob.smith@example.com",
+    failed: true,
+    attempts: 1,
+    status: 500,
+    why: "only",
+    account_name: "Old name",
+    tried: [
+      {
+        account: "public_b",
+        provider: "pluxy/claude",
+        model: "fast:bob.smith@example.com",
+        result: "upstream",
+      },
+    ],
+  });
+  const html = plain(renderToString(<Pane e={e} />));
+  expect(html).toContain("Tried reserve:alice.smith@example.com at fallback step 2.");
+  expect(html).toContain("fast:bob.smith@example.com");
+  expect(html).toContain("Old name was the only account for this step.");
+  expect(html).not.toContain("Model used");
+  expect(html).not.toContain("public_b:");
+  const masked = shown(hidden(<Pane e={e} />));
+  expect(masked).not.toContain(".smith");
+  expect(masked).not.toContain("Old name");
+  expect(masked).toContain("reserve:al***@e***.com");
+});
+
 test("an opened request lists each attempt's account, provider, model and result", () => {
   const html = renderToString(
     <Pane

@@ -84,6 +84,20 @@ func TestChainStepOrder(t *testing.T) {
 	h.wantAttempts("c1", "c1", "c2", "x1", "x1", "c1")
 }
 
+func TestChainRecordsStepModelBeforeAliasResolution(t *testing.T) {
+	accounts := chainAccounts()
+	accounts[2].Models = []ModelEntry{{Name: "sol-2026", Alias: "sol"}}
+	h := newChainHarness(t, Config{Chains: opusChain()}, accounts...)
+	h.on("c1", rateLimited(time.Minute))
+	h.on("c2", rateLimited(time.Minute))
+	for range 2 {
+		a := h.served("opus", "")
+		if a.Step != 2 || a.ChainModel != "sol" || a.Model != "sol-2026" {
+			t.Fatalf("fallback attempt %+v", a)
+		}
+	}
+}
+
 func TestChainWaitsForAnyStep(t *testing.T) {
 	h := newChainHarness(t, Config{Chains: opusChain(), MaxWaitMS: 600_000}, chainAccounts()...)
 	h.on("c1", rateLimited(time.Minute), ok())
