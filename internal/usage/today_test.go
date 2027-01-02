@@ -151,3 +151,64 @@ func TestHourlyOverflowFallsBackToRingAndRecovers(t *testing.T) {
 	}
 	check(2)
 }
+
+func TestSpendSnapshotDuringPaidCompletion(t *testing.T) {
+	now := time.Date(2026, 11, 19, 12, 0, 0, 0, time.UTC)
+	s, err := openStore(Options{Dir: t.TempDir(), MaxEvents: 1}, func() time.Time { return now }, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	yesterday := now.Add(-24 * time.Hour)
+	s.Add(Event{Timestamp: yesterday, Model: "old"})
+	e := Event{Timestamp: now, Model: "paid", Account: "a", KeyID: "local", HomeKey: &Key{ID: "shared"}, CostUSD: new(.25)}
+	s.Add(e)
+	s.Add(Event{Timestamp: now, Model: "free"})
+	s.Flush()
+
+	written := make(chan struct{})
+	release := make(chan struct{})
+	s.OnAdd(func(e Event) {
+		if e.CostUSD == nil {
+			return
+		}
+		s.Flush()
+		close(written)
+		<-release
+	})
+	var completion chan uint64
+	s.onReadRaw = func(day string) {
+		if day != yesterday.Format(dayLayout) || completion != nil {
+			return
+		}
+		completion = make(chan uint64, 1)
+		started := make(chan struct{})
+		go func() {
+			close(started)
+			completion <- s.Add(e)
+		}()
+		<-started
+		s.Add(Event{Timestamp: now, Model: "free"})
+		select {
+		case <-written:
+		case <-time.After(150 * time.Millisecond):
+		}
+	}
+	f := Filter{Since: now.Truncate(24 * time.Hour).Add(-48 * time.Hour)}
+	snap := s.SpendSnapshot(f)
+	close(release)
+	if completion == nil {
+		t.Fatal("did not read yesterday")
+	}
+	seq := <-completion
+	want := .25
+	if seq <= snap.Through {
+		want = .5
+	}
+	if local, shared, account := snap.Spent("key", "local"), snap.Spent("key", "shared"), snap.Spent("account", "a"); local != want || shared != want || account != want {
+		t.Errorf("through %d, completion %d: local %v, shared %v, account %v, want %v each", snap.Through, seq, local, shared, account, want)
+	}
+	if got := s.SpendSnapshot(f).Spent("key", "shared"); got != .5 {
+		t.Errorf("after completion: shared %v, want .5", got)
+	}
+}
