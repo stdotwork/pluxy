@@ -91,6 +91,8 @@ const t = strings("activity", {
   decisionNone: "Tried {tried}. No account answered.",
   decisionThen: "Tried {tried}. Then {account} answered in {time}.",
   decisionAnswered: "{account} answered in {time}.",
+  decisionThenResponded: "Tried {tried}. Then {account} responded in {time}.",
+  decisionResponded: "{account} responded in {time}.",
   hotspotSome: "{count} of the {total} failed requests asked for {model}.",
   hotspotAll: "All {total} failed requests asked for {model}.",
   figRequestsOne: "1 request",
@@ -487,7 +489,7 @@ export function whyOf(e: UsageEvent, name: (account: string) => string, now = Da
 }
 
 export function decisionOf(
-  e: Pick<UsageEvent, "failed" | "account" | "tried" | "status">,
+  e: Pick<UsageEvent, "failed" | "account" | "tried" | "status" | "reply_note">,
   name: (account: string) => string,
   took: string,
 ): string | undefined {
@@ -500,8 +502,12 @@ export function decisionOf(
   const winner = e.account ?? tried[tried.length - 1]?.account;
   if (!winner) return undefined;
   return failedTries.length > 0
-    ? t("decisionThen", { tried: list, account: name(winner), time: took })
-    : t("decisionAnswered", { account: name(winner), time: took });
+    ? t(e.reply_note ? "decisionThenResponded" : "decisionThen", {
+        tried: list,
+        account: name(winner),
+        time: took,
+      })
+    : t(e.reply_note ? "decisionResponded" : "decisionAnswered", { account: name(winner), time: took });
 }
 
 export const onAnotherComputer = (e: Pick<UsageEvent, "device" | "device_name">) =>

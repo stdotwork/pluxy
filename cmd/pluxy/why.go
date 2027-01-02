@@ -151,11 +151,14 @@ func (o *overview) whyLines(e usage.Event, models []string, width int) []line {
 		from = strings.TrimPrefix(from+" on "+device, " on ")
 	}
 	head := toned(good, "✓ ").say(strong, model+" was answered")
+	noAnswer := e.ReplyNote == usage.ReplyEmpty || e.ReplyNote == usage.ReplyReasoningOnly
 	switch {
 	case e.ErrorCode == "cancelled":
 		head = toned(quiet, "○ ").say(strong, model+" was cancelled")
 	case e.Failed:
 		head = toned(bad, "✗ ").say(strong, model+" failed: "+lowerFirst(failureWords(e)))
+	case noAnswer:
+		head = toned(good, "✓ ").say(strong, model+" completed")
 	}
 	out := head.wrap(width)
 	facts := []string{clock(e.Timestamp, o.at), "after " + tookWords(e.LatencyMS)}
@@ -205,6 +208,9 @@ func (o *overview) whyLines(e usage.Event, models []string, width int) []line {
 			ended := toned(bad, lowerFirst(failureWord(t.Result, e.Status, true)))
 			if t.Result == "ok" {
 				ended = toned(good, "answered")
+				if noAnswer {
+					ended = toned(good, "responded")
+				}
 			}
 			took, sent := "", ""
 			if t.TookMS > 0 {

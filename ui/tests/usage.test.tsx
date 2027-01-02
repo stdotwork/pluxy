@@ -152,6 +152,12 @@ test("the pane's decision sentence names what was tried, what each came to, and 
     "Tried borealis: rate limited; cirrus: limit used up. Then aurora answered in 2.4 s.",
   );
   expect(decisionOf(event({ account: "a" }), name, "2.4 s")).toBe("aurora answered in 2.4 s.");
+  expect(decisionOf(event({ account: "a", reply_note: "empty" }), name, "2.4 s")).toBe(
+    "aurora responded in 2.4 s.",
+  );
+  expect(decisionOf(event({ account: "a", tried, reply_note: "reasoning_only" }), name, "2.4 s")).toBe(
+    "Tried borealis: rate limited; cirrus: limit used up. Then aurora responded in 2.4 s.",
+  );
   expect(decisionOf(event({}), name, "2.4 s")).toBeUndefined();
   expect(
     decisionOf(

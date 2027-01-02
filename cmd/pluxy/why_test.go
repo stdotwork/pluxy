@@ -38,6 +38,11 @@ func TestWhyTellsTheStoryOfARequest(t *testing.T) {
 		wants []string
 		never string
 	}{
+		{"a successful empty response", usage.Event{Model: "m", Account: "home", ReplyNote: usage.ReplyEmpty,
+			Tried: []llm.Tried{{Account: "home", Result: "ok"}}},
+			[]string{"✓ m completed", "The assistant reply was empty."}, "answered"},
+		{"reasoning without an answer", usage.Event{Model: "m", Account: "home", ReplyNote: usage.ReplyReasoningOnly},
+			[]string{"✓ m completed", "no final answer"}, "was answered"},
 		{"a second account answered", usage.Event{Seq: 7, Model: "m", Timestamp: now, Account: "home", AccountName: "Home", Why: "round-robin",
 			Tried: []llm.Tried{{Account: "acc_1", Provider: "pluxy/claude", Result: "rate_limit", TookMS: 500}, {Account: "home", Provider: "pluxy/claude", Result: "ok"}}},
 			[]string{"✓ m was answered", "number 7", "Work", "rate limited", "Why Home", "take turns"}, "What to do"},
