@@ -449,6 +449,11 @@ On a failed request, `pinned_account` gives the public ID of the account the pin
 routing to. If the account was already out of quota, the event can have `pinned_account`
 with no `account` or `tried` because pluxy sent nothing upstream.
 
+For a recorded `cost_usd`, `cost_source: "upstream"` means the provider reported the amount.
+When pluxy calculated it, a local record includes `price` and a linked device sends
+`cost_estimated: true` without the rates. Older records can omit all three fields. In that
+case the source is unknown.
+
 For a successful native Chat Completions reply, `reply_note` can be `empty` or `reasoning_only`.
 An absent note makes no claim about the contents of the reply.
 
