@@ -160,6 +160,10 @@ On your home, open **Devices**, choose **Sharing** and pick an account. You can 
 provider on the map and choose **View sharing** beside an account. **Requests by computer**
 shows recent activity. Sharing includes computers that haven’t sent a request.
 
+To check several accounts at once, choose **Compare accounts**. Search for a computer or
+group to narrow the comparison. Each row shows which computers reported the account ready,
+which need checking and how many weren’t selected. Choose a row to see its full list.
+
 **Selection** shows which computers should receive the account. **From home** shows whether
 your home shares it with each one. **Last report** shows what that computer reported, even if
 the selection has changed since then.
@@ -172,6 +176,10 @@ the account before it disconnected.
   <source media="(prefers-color-scheme: dark)" srcset="../assets/screens/sharing-dark.webp">
   <img alt="Sharing shows one computer reporting ready and two to check. Select StudioBook or Lab to open its details." src="../assets/screens/sharing-light.webp" width="100%">
 </picture>
+
+**Quota only** means the computer can show limits but won’t send requests to that account.
+**Health OK** means an older computer reported no problem but didn’t say whether it can
+send requests. Check **Accounts** on that computer.
 
 Choose **To check** to find selected computers without a confirmed ready report. For example,
 a computer may be offline, missing a provider or running an older pluxy. A partial report can

@@ -682,6 +682,13 @@ test("Sharing compares a chosen account, keeps filters and focus on a phone, and
     const picker = section.getByRole("combobox", { name: "Account" });
     await expect(section.getByRole("listitem")).toHaveCount(100);
     await page.setViewportSize({ width: 320, height: 740 });
+    await section.getByRole("button", { name: "Compare accounts" }).click();
+    const comparison = section.getByRole("button", { name: /sharing-b/ });
+    await expect(comparison).toContainText("studio-100");
+    await expect(section.getByRole("button", { name: /sharing-a/ })).toContainText("+94 more");
+    expect(await comparison.evaluate((el) => el.getBoundingClientRect().right)).toBeLessThanOrEqual(320);
+    await comparison.press("Enter");
+    await expect(picker).toContainText("sharing-b");
     await picker.press("End");
     await picker.press("Enter");
     await expect(picker).toContainText("sharing-b");
