@@ -205,6 +205,7 @@ func (f Filter) matchDevice(id, name string) bool {
 }
 
 type Store struct {
+	spendMu   sync.Mutex
 	mu        sync.Mutex
 	onAdd     func(Event)
 	ring      []Event
@@ -323,6 +324,10 @@ func (s *Store) Keep(e Event) (uint64, bool) {
 }
 
 func (s *Store) add(e Event, keep bool) (uint64, Event, func(Event), bool) {
+	if e.CostUSD != nil && *e.CostUSD > 0 && !e.Subscription() {
+		s.spendMu.Lock()
+		defer s.spendMu.Unlock()
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.expire()
@@ -676,6 +681,8 @@ func (s *Store) SummarizeDetail(f Filter, bucket time.Duration, buckets int, det
 }
 
 func (s *Store) SpendSnapshot(f Filter) Snapshot {
+	s.spendMu.Lock()
+	defer s.spendMu.Unlock()
 	return s.snapshot(f, time.Hour, 0, Detail{spending: true})
 }
 
