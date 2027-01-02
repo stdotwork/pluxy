@@ -70,6 +70,7 @@ and an offline linked computer may still accept the key until it reconnects or t
 Choose **See usage** beside a guest to see the last 30 days of requests made with that key.
 This includes the first evening of a week-long visit. If two visits have the same name,
 match the short ID in **Guest access** with the one in **Usage**.
+After access ends, expand **Ended visits** to check the end time and open the same history.
 
 The list includes temporary keys with selected accounts created in **Tools** too. Use the name
 and masked key to tell them apart. See [A key for someone else](accounts.md#a-key-for-someone-else)

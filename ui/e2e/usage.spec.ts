@@ -711,7 +711,24 @@ test("Guest access opens only that visit and Usage distinguishes guests with the
     await expect(page.locator('[data-part="usage-chip"]')).toContainText(id.slice(0, 6));
     expect(new URL(page.url()).hash).toContain("range=30d");
     await expect(usageTotal(page)).toHaveText(String(count));
+    if (count === 1) {
+      const ended = await core.mgmt("PATCH", `/client-keys/${id}`, { ends_at: new Date(0).toISOString() });
+      expect(ended.status).toBe(200);
+    }
     await page.goBack();
     await expect(link).toBeFocused();
+    if (count === 1) {
+      const history = dialog
+        .locator("details")
+        .filter({ has: page.getByText("Ended visits", { exact: false }) });
+      await expect(history).toContainText("Priya");
+      await expect(history).not.toContainText("1970");
+      await expect(history.getByRole("button", { name: "End access" })).toHaveCount(0);
+      await expect(dialog.getByRole("button", { name: "End access" })).toHaveCount(1);
+      await link.press("Enter");
+      await expect(usageTotal(page)).toHaveText("1");
+      await page.goBack();
+      await expect(link).toBeFocused();
+    }
   }
 });

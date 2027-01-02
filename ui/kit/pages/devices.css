@@ -328,6 +328,15 @@
     grid-template-columns: minmax(0, 1fr);
   }
 
+  .guest-history > summary {
+    cursor: pointer;
+    font-weight: var(--px-font-weight-medium);
+  }
+
+  .guest-history > .devices-open-head {
+    margin-top: calc(var(--s) * 2);
+  }
+
   .devices-figures [data-running] .devices-count {
     color: var(--px-tone-good-text);
   }
