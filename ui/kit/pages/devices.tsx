@@ -322,7 +322,7 @@ export function DevicesPage() {
   };
 
   return (
-    <UpdateScope devices={view?.devices.devices} rows={list?.rows}>
+    <UpdateScope devices={view?.devices.devices} computers={network?.computers} rows={list?.rows}>
       <PageHead
         title={pageTitle("devices")}
         actions={
