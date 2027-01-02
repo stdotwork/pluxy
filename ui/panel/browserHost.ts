@@ -1,6 +1,7 @@
 import { type CoreEvent, isCoreEvent } from "../kit/events";
 import type { CallOptions, Feature, Host, Method, Reply, ReplyError, StreamEnd } from "../kit/host";
 import { isLoopbackHost } from "../kit/loopback";
+import { endQuotaSession } from "../kit/parts/hooks";
 import { ndjsonParser } from "./ndjson";
 import { API, CATCH_UP_AFTER_MS, forgetEarly, hasEarly, KEY, type PanelResponse, takeEarly } from "./places";
 import { sseParser } from "./sse";
@@ -531,6 +532,7 @@ export function browserHost(options?: {
       return undefined;
     },
     signOut() {
+      endQuotaSession();
       const failed = rejectedKey ?? key;
       if (failed && !rejectedKey) void send("DELETE", `${SESSIONS}/current`, undefined, failed);
       key = null;
