@@ -23,6 +23,15 @@ PV_CORE=device-1 pv run missing -- sh -c 'curl -sS -o /dev/null -w "%{http_code}
 pv panel journeys/device-health.journey.ts
 ```
 
+On the home, run `pv term why --size 60x30 -- why`. Check that it names the linked computer.
+Use its trace ID in `PV_CORE=device-1 pv cli trace -- history --trace <id>` to find the same failure.
+
+With a fresh `pv up-linked 2`, run `pv cli group -- device group work device-2 chatgpt --tool-keys none`.
+Use `pv term details --size 80x24 --keys 'd Down Enter' --` to check the group and saved access.
+Run `pv term cancel --keys Enter -- device accounts device-2 none` and check that
+`pv cli unchanged -- device show device-2` still shows the group. Repeat with `--keys 'y Enter'`.
+Check that the computer left the group, lost the account and still gets no tool keys from home.
+
 With `pv up`, run `pv panel journeys/guest.journey.ts` to try guest access and end it early.
 
 With a fresh `pv up-linked 3`, run `pv panel journeys/device-groups.journey.ts` to change accounts and tool keys for two computers at once. Check which keys remain with `PV_CORE=device-1 pv cli keys -- key list`.
