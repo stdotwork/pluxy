@@ -154,7 +154,9 @@ back:
 - After a restart, or once the file no longer holds the secret, a placeholder is a 409: read the
   config again.
 
-**Settings** are named by their key in `config.json` and nested the same way. `GET /settings/schema`
+**Settings** are named by their key in `config.json` and nested the same way. For an extension loaded
+with `extension.manifest`, read and change its model aliases and exclusions through `extensions.<id>`.
+Core uses the rules in `extension` for that ID. `GET /settings/schema`
 gives every setting's type, range, default and meaning, and whether it needs a restart, so a client
 can build its form from it. [config.md](config.md) describes them for people.
 

@@ -853,6 +853,18 @@ func TestSettingsBaseHash(t *testing.T) {
 		}
 	})
 
+	t.Run("a stale manifest ID cannot redirect model rules to another extension", func(t *testing.T) {
+		setTestHome(t)
+		c := startRulesCore(t).core
+		path := c.opts.ConfigPath
+		writeTestFile(t, path, `{"extension":{"manifest":"replacement.json"}}`)
+		before := diskHash(t, path)
+		rec := manageCall(t, c.Management(), http.MethodPatch, "/settings", `{"extensions":{"coretest/echo":{"excluded_models":["m"]}}}`)
+		if rec.Code != http.StatusConflict || diskHash(t, path) != before {
+			t.Fatalf("PATCH with a replaced manifest: %d %s", rec.Code, rec.Body)
+		}
+	})
+
 	t.Run("patch with matching base_hash saves and returns new hash", func(t *testing.T) {
 		h, path := startManagementCore(t, initial)
 		before := readSettings(t, h)

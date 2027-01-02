@@ -763,10 +763,8 @@ func writeModelAlias(d *Doc, c Change) error {
 			return fmt.Errorf("%w: %s[%d] needs a name and an alias", ErrInvalid, c.Name(), i)
 		}
 	}
-	id := c.Path[1]
 	if len(aliases) == 0 {
-		d.Delete(extensionsKey, id, "model_alias")
-		d.pruneEmptyExtension(id)
+		d.resetSetting(c)
 		return nil
 	}
 	b, err := json.Marshal(aliases)
@@ -777,7 +775,7 @@ func writeModelAlias(d *Doc, c Change) error {
 	if err := yaml.Unmarshal(b, &n); err != nil || n.Kind != yaml.DocumentNode || len(n.Content) != 1 {
 		return fmt.Errorf("%w: %s: %v", ErrInvalid, c.Name(), err)
 	}
-	return d.Set(n.Content[0], extensionsKey, id, "model_alias")
+	return d.Set(n.Content[0], c.Path...)
 }
 
 func writeExcludedModels(d *Doc, c Change) error {
@@ -788,11 +786,9 @@ func writeExcludedModels(d *Doc, c Change) error {
 	if err != nil {
 		return err
 	}
-	id := c.Path[1]
 	if len(items) == 0 {
-		d.Delete(extensionsKey, id, "excluded_models")
-		d.pruneEmptyExtension(id)
+		d.resetSetting(c)
 		return nil
 	}
-	return d.Set(stringList(items), extensionsKey, id, "excluded_models")
+	return d.Set(stringList(items), c.Path...)
 }
