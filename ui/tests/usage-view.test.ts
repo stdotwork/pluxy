@@ -5,8 +5,9 @@ import type { UsageBucket, UsageClockHour, UsageEvent, UsageGroup, UsageSummary 
 import { coreFilters, filtersOf, NO_FILTERS, queryOf, windowName } from "../kit/pages/activity";
 import { chartView } from "../kit/pages/requestsChart";
 import { matchesFilters } from "../kit/pages/requestsLive";
-import { UsageWeek } from "../kit/pages/usageCards";
+import { UsageMovers, UsagePaid, UsageWeek } from "../kit/pages/usageCards";
 import { delayedComputers } from "../kit/pages/usageComputers";
+import { namesOf } from "../kit/pages/usageNames";
 import { dayNotice } from "../kit/pages/usageRead";
 import {
   addressOf,
@@ -27,6 +28,7 @@ import {
   yesterdayCosts,
 } from "../kit/pages/usageView";
 import { formatTime, hourRange } from "../kit/time";
+import { all, button, mountIn, restoreDom, settle } from "./fakeDom";
 
 const zone = process.env.TZ;
 afterEach(() => {
@@ -431,6 +433,74 @@ test("what changed most is ranked by movement, counts what stopped, and says eac
   const one = summary({ providers: [group("p", 5)], accounts: [group("a", 5)] });
   expect(moversOf(one, summary(), "requests")).toHaveLength(1);
   expect(moversOf(one, summary(), "requests", { account: "a", provider: "p" })).toEqual([]);
+});
+
+const nameOf = namesOf({ account: (id) => id, device: (id) => id, mask: (id) => id });
+
+test("missing prices in either week exclude only the affected costs and groups", () => {
+  const v = view("show=perUse");
+  const span = spanOf(v, now);
+  const priced = { ...group("Research", 2), cost_usd: 11, subscription_cost_usd: 9 };
+  const other = { ...group("Other", 1), cost_usd: 3 };
+  const previous = summary({
+    ...priced,
+    accounts: [priced],
+    series: [bucket(span.before.since.toISOString(), 2, priced)],
+  });
+  const missing = { ...group("Research", 1), cost_usd: 0, unpriced_requests: 1 };
+  const current = summary({ ...missing, accounts: [missing] });
+  for (const [a, b] of [
+    [current, previous],
+    [previous, current],
+  ] as const) {
+    expect(moversOf(a, b, "perUse")).toEqual([]);
+    expect(chartOf(a, b, span, "perUse").before).toEqual([]);
+    expect(moversOf(a, b, "inPlan").map((m) => m.id)).toEqual(["Research"]);
+    expect(moversOf(a, b, "requests").map((m) => m.id)).toEqual(["Research"]);
+    const read = { key: "", view: v, span, now: a, before: b };
+    const html = renderToString(h(UsageMovers, { read, nameOf, beforeName: "last week", onPick: () => {} }));
+    expect(html).not.toContain("Nothing moved");
+    expect(html).toContain("missing prices");
+  }
+  const partial = { ...group("Research", 2), unpriced_requests: 1, cost_usd: 1 };
+  const mixed = summary({ total_requests: 3, cost_usd: 4, unpriced_requests: 1, accounts: [partial, other] });
+  expect(moversOf(mixed, previous, "perUse").map((m) => m.id)).toEqual(["Other"]);
+  const plan = { ...missing, unpriced_subscription_requests: 1 };
+  const planOnly = summary({ ...plan, accounts: [plan] });
+  expect(moversOf(planOnly, previous, "inPlan")).toEqual([]);
+  expect(chartOf(planOnly, previous, span, "inPlan").before).toEqual([]);
+  expect(chartOf(planOnly, previous, span, "perUse").before[0]).toBe(11);
+  expect(moversOf(planOnly, previous, "perUse")).toMatchObject([{ now: 0, before: 11 }]);
+});
+
+test("Paid and included can reveal an unpriced sixth account and collapse again", async () => {
+  const v = view("");
+  const accounts = Array.from({ length: 5 }, (_, i) => ({ ...group(String(i), 1), cost_usd: 1 }));
+  const last = { ...group("Research", 1), unpriced_requests: 1 };
+  const data = summary({
+    total_requests: 6,
+    accounts: [...accounts, last],
+    cost_usd: 5,
+    unpriced_requests: 1,
+  });
+  const read = { key: "", view: v, span: spanOf(v, now), now: data };
+  try {
+    const { root, text } = await mountIn(h(UsagePaid, { read, nameOf }));
+    expect(text()).not.toContain("Research");
+    const toggle = button(root, "Show all 6 accounts");
+    expect(toggle.attributes).toContainEqual({ name: "aria-expanded", value: "false" });
+    toggle.dispatchEvent(new Event("click"));
+    await settle();
+    expect(toggle.attributes).toContainEqual({ name: "aria-expanded", value: "true" });
+    const account = all(root, "a").find((link) => link.textContent.includes("Research"));
+    expect(account?.textContent).toContain("1 unpriced");
+    expect(account?.textContent).not.toContain("$0");
+    button(root, "Show fewer").dispatchEvent(new Event("click"));
+    await settle();
+    expect(text()).not.toContain("Research");
+  } finally {
+    restoreDom();
+  }
 });
 
 test("a change is a percentage until it triples, and has none from nothing", () => {

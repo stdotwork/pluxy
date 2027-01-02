@@ -65,6 +65,7 @@ import {
   spanFilters,
   type UsageRange,
   type UsageView,
+  unpricedCount,
   viewOf,
   withPick,
 } from "./usageView";
@@ -111,6 +112,7 @@ const t = strings("usage", {
   against: "Against {before}",
   cached: "{percent}% read from cache",
   noPrice: "No known price",
+  earlierPrices: "Some earlier prices are missing",
   perUseHelp: "Estimated charges for API accounts and paid extra usage.",
   inPlanHelp: "What your subscriptions covered, estimated at API prices. You do not pay this.",
   noRecord: "No full record from {before} to compare with",
@@ -155,6 +157,7 @@ function noteOf(read: UsageRead, measure: Measure, compared: boolean): string {
     if (note) return value ? note : t("noPrice");
   }
   if (!compared || !read.before) return "";
+  if (unpricedCount(read.before, measure)) return t("earlierPrices");
   return changeWord(value, amountOf(read.before, measure));
 }
 
@@ -170,6 +173,7 @@ function UsageTiles(props: {
       <legend class="sr-only">{t("measures")}</legend>
       {MEASURES.map((m) => {
         const value = amountOf(read.now, m);
+        const unknown = value === 0 && unpricedCount(read.now, m) > 0;
         return (
           <label
             key={m}
@@ -185,8 +189,8 @@ function UsageTiles(props: {
               onChange={() => props.onMeasure(m)}
             />
             <span class="usage-tile-label">{measureName(m)}</span>
-            <span class="usage-tile-value" title={exactFigure(value, m)}>
-              {figure(value, m)}
+            <span class="usage-tile-value" title={unknown ? undefined : exactFigure(value, m)}>
+              {unknown ? "—" : figure(value, m)}
             </span>
             <span class="usage-tile-sub" data-failed={m === "failed" && value > 0 ? "" : undefined}>
               {noteOf(read, m, compared)}
@@ -297,7 +301,7 @@ function UsageBody(props: {
       name: word,
       tick,
       values,
-      before: compared && !ahead ? (chart.before[i] ?? 0) : undefined,
+      before: ahead ? undefined : chart.before[i],
       href: values.some((v) => v > 0) ? hrefOf(i) : undefined,
     };
   });
@@ -337,7 +341,7 @@ function UsageBody(props: {
             step={span.unit === "hour" ? t("hour") : t("day")}
             series={series}
             columns={columns}
-            format={(value) => figure(value, measure)}
+            format={(value) => (value === 0 && unpricedCount(u, measure) ? "—" : figure(value, measure))}
             axis={(value) => axisFigure(value, measure)}
             whole={measure !== "perUse" && measure !== "inPlan"}
             height={260}
