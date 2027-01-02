@@ -317,7 +317,6 @@ export function AppFrame(props: {
   const narrow = useMedia(NARROW);
   const crowded = useMedia(CROWDED);
   const side = !crowded && themes.resolved.layout.tabs === "side";
-  // Moving the tabs between the header and main replaces their buttons.
   const selectedTab = useRef<HTMLButtonElement>(null);
   const held = selectedTab.current && selectedTab.current === document.activeElement;
   useLayoutEffect(() => {
