@@ -2397,12 +2397,13 @@ test("list updates keep the reviewed group even when another computer joins and 
   const second = { ...updating(2, "ready"), group: "Editing" };
   const other = { ...updating(3, "ready"), group: "Studio" };
   const sent: string[] = [];
+  const reply = Promise.withResolvers<number>();
   const w = world({
     devices: home(one, second, other),
     hash: "#/devices?show=old&find=Editing",
     update: (path) => {
       sent.push(path);
-      return 202;
+      return reply.promise;
     },
   });
   const m = await w.mount();
@@ -2414,10 +2415,51 @@ test("list updates keep the reviewed group even when another computer joins and 
   const review = first(m.root, "dialog");
   expect(review.textContent).toContain("Editing");
   expect(review.textContent).not.toMatch(/Studio|box-04/);
-  w.state.devices = home(one, { ...second, group: "Studio" }, other, more);
   await w.click(button(review, "Update 2 computers"));
   expect(sent).toEqual([`/devices/${one.id}/update`]);
-  expect(m.text()).toContain("Requested · box-01");
+  w.state.devices = home(one, { ...second, group: "Studio" }, other, more);
+  await w.emit("devices.changed");
+  await w.settle(async () => reply.resolve(202));
+  expect(sent).toEqual([`/devices/${one.id}/update`]);
+  const receipt = () => {
+    expect(m.text().match(/Requested · box-01/g)).toHaveLength(1);
+    expect(m.text().match(/Skipped · box-02/g)).toHaveLength(1);
+    expect(m.text()).not.toContain("Update box-04");
+  };
+  receipt();
+  w.state.devices = home(other, more);
+  await w.emit("devices.changed");
+  receipt();
+  w.state.devices = home(other);
+  await w.emit("devices.changed");
+  expect(m.text()).toContain("No computer matches");
+  receipt();
+  await w.click(button(m.root, "Dismiss"));
+  expect(m.text()).not.toMatch(/Requested ·|Skipped ·/);
+  expect(sent).toEqual([`/devices/${one.id}/update`]);
+});
+
+test("dismissing a batch with a hidden unconfirmed request still requires checking its status", async () => {
+  const a = updating(1, "ready");
+  const b = updating(2, "ready");
+  const w = world({
+    devices: home(a, b),
+    hash: "#/devices?view=list&find=box-01",
+    update: (path) => (path.includes(a.id) ? 202 : 0),
+  });
+  const m = await w.mount();
+  await change(radio(m.root, "map"));
+  await w.click(button(m.root, "Review updates (2)"));
+  await w.click(button(m.root, "Update 2 computers"));
+  await change(radio(m.root, "list"));
+  expect(m.text()).toContain("Not confirmed · box-02");
+  expect(m.text()).not.toContain("Check status");
+  await w.click(button(m.root, "Dismiss"));
+  await change(radio(m.root, "map"));
+  expect(m.text()).not.toContain("Update box-02");
+  await w.click(button(m.root, "Check status"));
+  expect(m.text()).toContain("Retry box-02");
+  expect(w.calls.filter((c) => c.method === "POST")).toHaveLength(2);
 });
 
 test("a changed version during review requires a fresh review", async () => {

@@ -5,7 +5,7 @@ import { Button, Dialog } from "../base";
 import { usePrivacy } from "../privacy";
 import { strings } from "../strings";
 import { Notice, useKit } from "../ui";
-import { type Computer, needsUpdate } from "./computers";
+import { type Computer, needsUpdate, shownNames } from "./computers";
 import { useRun } from "./deviceParts";
 
 const t = strings("deviceUpdates", {
@@ -37,6 +37,7 @@ const t = strings("deviceUpdates", {
   ready: "Installs the latest signed release and restarts after requests finish.",
   retry: "Try again",
   again: "Retry {name}",
+  receipt: "Update results",
   requested: "Requested · {name}",
   unsent: "Not sent · {name}",
   skipped: "Skipped · {name}",
@@ -113,6 +114,7 @@ function useRequests(devices?: Device[]) {
   const active = useRef(false);
   const [busy, setBusy] = useState(false);
   const [results, setResults] = useState(new Map<string, Result>());
+  const [receipt, setReceipt] = useState(new Map<string, Result>());
   useLayoutEffect(() => {
     latest.current = new Map(devices?.map((device) => [device.id, device]));
     return () => latest.current.clear();
@@ -148,14 +150,19 @@ function useRequests(devices?: Device[]) {
     setBusy(true);
     try {
       const next = new Map(results);
+      const batch = new Map(receipt);
+      const reviewed = !check && targets.length > 1 && !receipt.size;
       for (const c of targets) {
         const outcome = await request(c, check);
         if (!outcome) {
           unauthorized();
           return false;
         }
-        next.set(c.id, { computer: c, outcome });
+        const result = { computer: c, outcome };
+        next.set(c.id, result);
+        if (reviewed || receipt.has(c.id)) batch.set(c.id, result);
       }
+      setReceipt(batch);
       setResults(next);
       return true;
     } finally {
@@ -163,12 +170,16 @@ function useRequests(devices?: Device[]) {
       setBusy(false);
     }
   }
-  function clear(computers: Computer[]) {
+  function clear(computers: Computer[], dismissBatch: boolean) {
     const next = new Map(results);
-    for (const c of computers) next.delete(c.id);
+    for (const c of computers) {
+      const outcome = next.get(c.id)?.outcome;
+      if (outcome !== "unconfirmed" && outcome !== "checkFailed") next.delete(c.id);
+    }
+    if (dismissBatch) setReceipt(new Map());
     setResults(next);
   }
-  return { busy, results, send, clear };
+  return { busy, results, receipt, send, clear };
 }
 
 interface UpdateView {
@@ -271,16 +282,20 @@ function UpdateActions({
   const requests = useContext(Requests);
   const feedback = useRef<HTMLDivElement>(null);
   const [review, setReview] = useState<Batch>();
+  const privacy = usePrivacy();
   if (!requests) return null;
-  const { busy, results, send, clear } = requests;
+  const { busy, results, receipt, send, clear } = requests;
+  const batch = !single && receipt.size > 0;
   const ready: Computer[] = [];
   const failed: Computer[] = [];
   const uncertain: Computer[] = [];
   const shown = computers.filter((c) => {
     const r = results.get(c.id);
-    return r && (!single || r.outcome !== "skipped");
+    return r && (!single || r.outcome !== "skipped") && (!batch || receipt.has(c.id));
   });
-  for (const c of shown.length ? shown : computers) {
+  const reported = batch ? Array.from(receipt.values(), (r) => r.computer) : shown;
+  const names = batch && shownNames([...(requests.computers ?? []), ...reported], privacy);
+  for (const c of reported.length ? shown : computers) {
     const result = results.get(c.id);
     if (shown.length && result) {
       if (result.outcome === "unsent" || result.outcome === "checked") failed.push(c);
@@ -303,8 +318,14 @@ function UpdateActions({
   }
   function dismiss() {
     const section = feedback.current?.parentElement?.parentElement;
-    clear(shown);
-    queueMicrotask(() => section?.querySelector<HTMLElement>("summary,button")?.focus());
+    const list = section?.closest?.(".dlist");
+    clear(reported, batch);
+    queueMicrotask(() =>
+      (section?.isConnected
+        ? section.querySelector<HTMLElement>("summary,button")
+        : list?.querySelector<HTMLElement>("input[type=search]")
+      )?.focus(),
+    );
   }
   function action(targets: Computer[], kind: Action) {
     const retry = kind === "retry";
@@ -346,24 +367,26 @@ function UpdateActions({
           ask={ask}
         />
       )}
-      {shown.length > 0 && (
+      {reported.length > 0 && (
         <div class="devices-actions" style={{ flexBasis: "100%" }}>
           <div ref={feedback} role="status" tabIndex={-1} class="devices-muted">
-            {shown.map((c) => {
-              const result = results.get(c.id);
+            {batch && <strong>{t("receipt")}</strong>}
+            {reported.map((c) => {
+              const result = (batch ? receipt : results).get(c.id);
               if (!result) return null;
               return (
                 <div key={c.id} class={result.outcome === "unsent" ? "device-failed" : undefined}>
-                  {t(result.outcome, { name: c.shown })}
+                  {t(result.outcome, { name: names ? (names.get(c.id) ?? privacy.id(c.name)) : c.shown })}
                 </div>
               );
             })}
           </div>
-          {uncertain.length ? (
+          {uncertain.length > 0 && (
             <Button size="small" disabled={busy} onClick={() => ask(uncertain, true)}>
               {t("check")}
             </Button>
-          ) : (
+          )}
+          {(batch || !uncertain.length) && (
             <Button size="small" variant="ghost" disabled={busy} onClick={dismiss}>
               {t("dismiss")}
             </Button>
@@ -415,24 +438,27 @@ export function DeviceUpdates({
     if (members) members.push(c);
     else groups.set(state, [c]);
   }
-  if (!count) return null;
+  const requests = useContext(Requests);
+  if (!count && !requests?.receipt.size) return null;
   return (
     <div class="device-updates">
-      <details>
-        <summary>{t("behind", { count })}</summary>
-        {Array.from(groups, ([state, members]) => (
-          <div class="device-update-group" key={state}>
-            <span class="devices-muted">{t(state)}</span>
-            <div class="devices-actions">
-              {members.map((c) => (
-                <Button key={c.id} size="small" onClick={() => pick(c.id)}>
-                  {c.shown} · {c.version}
-                </Button>
-              ))}
+      {count > 0 && (
+        <details>
+          <summary>{t("behind", { count })}</summary>
+          {Array.from(groups, ([state, members]) => (
+            <div class="device-update-group" key={state}>
+              <span class="devices-muted">{t(state)}</span>
+              <div class="devices-actions">
+                {members.map((c) => (
+                  <Button key={c.id} size="small" onClick={() => pick(c.id)}>
+                    {c.shown} · {c.version}
+                  </Button>
+                ))}
+              </div>
             </div>
-          </div>
-        ))}
-      </details>
+          ))}
+        </details>
+      )}
       <UpdateActions computers={computers} reload={reload} />
     </div>
   );
