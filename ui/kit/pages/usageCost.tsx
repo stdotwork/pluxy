@@ -2,15 +2,22 @@ import type { UsageGroup } from "../api";
 import { exactMoney } from "../parts/cost";
 import { strings } from "../strings";
 import { figure } from "./usageNames";
-import { amountOf, unpricedCount } from "./usageView";
+import { amountOf, type Measure, unpricedCount } from "./usageView";
 
 const t = strings("usage.cost", {
   unpriced: "{count} unpriced",
+  partial: "{amount} · {note}",
   covered: "{amount} at API prices. Your subscriptions cover it, so you do not pay this.",
 });
 
 type Cost = "perUse" | "inPlan";
 type Totals = Omit<UsageGroup, "name">;
+
+export function priceLabel(amount: number, measure: Measure, missing: number) {
+  if (!missing) return;
+  const note = t("unpriced", { count: missing.toLocaleString() });
+  return amount ? t("partial", { amount: figure(amount, measure), note }) : note;
+}
 
 export function unpricedNote(group: Totals, measure: Cost) {
   const count = unpricedCount(group, measure);

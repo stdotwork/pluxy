@@ -522,6 +522,7 @@ async function mount(
     devicesRead?: () => Reply<unknown>;
     devices?: (calls: readonly string[]) => unknown;
     traffic?: unknown;
+    yesterday?: Reply<unknown>;
     link?: () => Reply<unknown>;
   } = {},
   Page = HomePage,
@@ -540,6 +541,7 @@ async function mount(
       if (path === "/outages") return once.outages?.() ?? ok({ outages: [] });
       if (method === "GET" && path === "/status") return now?.status ?? hiccup;
       if (method === "GET" && path.startsWith("/usage/events")) return now?.events ?? hiccup;
+      if (path.startsWith("/usage?") && path.includes("until=") && once.yesterday) return once.yesterday;
       if (method === "GET" && path.startsWith("/usage")) return now?.usage ?? hiccup;
       if (/\/quota(\?|$)/.test(path)) return once.quota ?? { status: 422 };
       if (method === "GET" && path.startsWith("/pieces?"))
@@ -1202,6 +1204,33 @@ describe("the page", () => {
     const link = parts(root, "home-figure").find((n) => attr(n, "data-measure") === measure);
     return link && [parts(link, "ht-value", "class")[0]?.textContent, attr(link, "href")];
   };
+
+  test("Overview compares plan costs even when yesterday's API price was missing", async () => {
+    const day = (daysAgo: number) => {
+      const at = new Date();
+      at.setDate(at.getDate() - daysAgo);
+      at.setHours(0, 0, 0, 0);
+      return ok(
+        usageBody(2, {
+          unpriced_requests: daysAgo,
+          series: [
+            {
+              start: at.toISOString(),
+              requests: 2,
+              cost_usd: daysAgo ? 0 : 4,
+              subscription_cost_usd: 1,
+              total_tokens: 5,
+              failure_count: 0,
+            },
+          ],
+        }),
+      );
+    };
+    const page = await mount([{ ...good, usage: day(0) }], { yesterday: day(1) });
+    const cost = (id: string) => parts(page.root, "home-figure").find((n) => attr(n, "data-measure") === id);
+    expect(cost("perUse")?.textContent).toContain("Yesterday’s prices are incomplete");
+    expect(cost("inPlan")?.textContent).toContain("yesterday");
+  });
 
   test("an unavailable status and one lapsed sign-in do not prove the provider is down", async () => {
     const page = await mount([

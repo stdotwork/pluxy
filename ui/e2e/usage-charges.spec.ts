@@ -150,8 +150,12 @@ test("a missing price on either side of a comparison cannot imply a change in sp
   const change = (account: string) =>
     table.getByRole("row").filter({ hasText: account }).locator('[data-label="Change"]');
   await expect(change("Design")).toHaveText("50% down");
-  await expect(change("Research")).not.toHaveText("100% down");
-  await expect(change("Build")).not.toHaveText("New");
+  await expect(change("Research")).toHaveText("—");
+  await expect(change("Build")).toHaveText("—");
+  const columns = page.locator(".ch-column");
+  await expect(columns.nth(4)).toHaveAttribute("aria-label", /1 unpriced/);
+  await expect(columns.nth(3)).toHaveAttribute("aria-label", /\$0\.00/);
+  await expect(page.locator(".ch-heat-cell[aria-label*='1 unpriced']")).toHaveCount(1);
   const movers = page.getByRole("region", { name: "What changed most" });
   await expect(movers).toContainText("Design");
   await expect(movers).not.toContainText(/Research|Build/);
@@ -170,9 +174,12 @@ test("a missing price on either side of a comparison cannot imply a change in sp
   await page.goto(`${url}&account=Research`);
   await expect(tile).toContainText("No known price");
   await expect(tile).not.toContainText("$0.00");
+  await expect(columns.nth(4)).toHaveAttribute("aria-label", /1 unpriced/);
+  await expect(columns.nth(4)).not.toHaveAttribute("aria-label", /\$0\.00/);
   await expect(movers).not.toContainText(/100% down|Nothing moved/);
   await page.goto(`${url}&account=Build`);
   await expect(tile).toContainText("$8.00");
+  await expect(tile).toContainText("Some earlier prices are missing");
   await expect(tile).not.toContainText("New");
   await paid.getByRole("link", { name: "Yesterday’s costs" }).click();
   const day = new URLSearchParams(new URL(page.url()).hash.split("?")[1]);

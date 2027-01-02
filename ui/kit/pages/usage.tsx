@@ -30,7 +30,7 @@ import { PaidAccounts, UsageBreakdown } from "./usageBreakdown";
 import { UsageMovers, UsagePaid, UsageWeek } from "./usageCards";
 import { useLocalLink } from "./usageComputerData";
 import { ComputerFilter, delayedComputers, UsageDelay } from "./usageComputers";
-import { unpricedNote } from "./usageCost";
+import { priceLabel, unpricedNote } from "./usageCost";
 import { UsageHistory } from "./usageHistory";
 import { restName } from "./usageLabels";
 import {
@@ -285,6 +285,9 @@ function UsageBody(props: {
       ...chart.series.map((s) => s.values[i] ?? 0),
       ...(chart.rest ? [chart.rest.values[i] ?? 0] : []),
     ];
+    const missing = chart.missing?.[i] ?? 0;
+    const counts = missing ? chart.series.map((s) => s.missing?.[i] ?? 0) : [];
+    if (missing && chart.rest) counts.push(chart.rest.missing?.[i] ?? 0);
     const ahead = at.getTime() > now;
     const word =
       span.unit === "hour" ? hourName(at) : daysFrom(at, now) === 0 ? t("today") : formatTime(at, "day");
@@ -301,8 +304,16 @@ function UsageBody(props: {
       name: word,
       tick,
       values,
+      totalLabel: missing
+        ? priceLabel(
+            values.reduce((n, v) => n + v, 0),
+            measure,
+            missing,
+          )
+        : undefined,
+      valueLabels: counts.map((count, j) => priceLabel(values[j] ?? 0, measure, count)),
       before: ahead ? undefined : chart.before[i],
-      href: values.some((v) => v > 0) ? hrefOf(i) : undefined,
+      href: missing || values.some((v) => v > 0) ? hrefOf(i) : undefined,
     };
   });
   const words = { measure: measureName(measure), by: lower(kindName(by)) };
@@ -341,7 +352,9 @@ function UsageBody(props: {
             step={span.unit === "hour" ? t("hour") : t("day")}
             series={series}
             columns={columns}
-            format={(value) => (value === 0 && unpricedCount(u, measure) ? "—" : figure(value, measure))}
+            format={(value) =>
+              value === 0 && !chart.missing && unpricedCount(u, measure) ? "—" : figure(value, measure)
+            }
             axis={(value) => axisFigure(value, measure)}
             whole={measure !== "perUse" && measure !== "inPlan"}
             height={260}

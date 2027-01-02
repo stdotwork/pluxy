@@ -12,7 +12,7 @@ import { Button } from "../ui";
 import { type Filters, requestsHref, shortCount } from "./activity";
 import type { Read } from "./home.helpers";
 import { daysAt, surgeOf, type Trend, trendOf } from "./homeToday";
-import { hourEnd, hourName, type Measure, yesterdayCosts } from "./usageView";
+import { hourEnd, hourName, type Measure, unpricedCount, yesterdayCosts } from "./usageView";
 
 const t = strings("home.today", {
   title: "Today",
@@ -39,6 +39,7 @@ const t = strings("home.today", {
   compared: "Compared with the estimate for this time yesterday.",
   unpriced: { one: "1 request has no known price.", other: "{count} requests have no known price." },
   notKnown: "Not known",
+  missingYesterday: "Yesterday’s prices are incomplete",
   share: "{percent}% of requests",
   noFailed: "No failures reported",
   trend: "{name} by the hour, today against yesterday",
@@ -162,11 +163,16 @@ export function HomeFigures(props: {
   const perUse = of("perUse");
   const inPlan = of("inPlan");
   const failed = of("failed");
-  const unpricedPlan = summary.unpriced_subscription_requests ?? 0;
-  const unpricedKeys = (summary.unpriced_requests ?? 0) - unpricedPlan;
   const change = (trend: Trend) => (requests.beforeSum > 0 ? againstYesterday(trend) : undefined);
-  const priceNote = (trend: Trend, missing: number) =>
-    missing > 0 ? t("unpriced", { count: missing }) : change(trend);
+  const price = (measure: "perUse" | "inPlan", trend: Trend) => {
+    const missing = unpricedCount(summary, measure);
+    const earlier = unpricedCount(props.yesterday, measure);
+    return {
+      value: priceValue(trend, missing),
+      note: missing ? t("unpriced", { count: missing }) : earlier ? t("missingYesterday") : change(trend),
+      trend: missing || earlier ? undefined : trend,
+    };
+  };
   const surge = surgeOf(summary.split ?? [], props.yesterday?.split ?? [], days);
   const surging = surge && (keyName(surge.key, props.keys, surge.label, p.id) ?? t("aTool"));
   const costs = (
@@ -183,22 +189,18 @@ export function HomeFigures(props: {
         <Figure
           measure="perUse"
           name={t("perUse")}
-          value={priceValue(perUse, unpricedKeys)}
-          note={priceNote(perUse, unpricedKeys)}
+          {...price("perUse", perUse)}
           help={t("perUseHelp")}
           href="#/usage?range=day&show=perUse"
-          trend={perUse}
         />
       )}
       {(props.subscriptions || inPlan.sum > 0) && (
         <Figure
           measure="inPlan"
           name={t("inPlan")}
-          value={priceValue(inPlan, unpricedPlan)}
-          note={priceNote(inPlan, unpricedPlan)}
+          {...price("inPlan", inPlan)}
           help={t("inPlanHelp")}
           href="#/usage?range=day&show=inPlan"
-          trend={inPlan}
         />
       )}
     </div>

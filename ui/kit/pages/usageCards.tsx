@@ -11,7 +11,7 @@ import {
   type WeekHour,
   weekOffsets,
 } from "./activity";
-import { UsageCost, unpricedNote } from "./usageCost";
+import { priceLabel, UsageCost, unpricedNote } from "./usageCost";
 import { changeWord, figure, KindMark, kindName, measureName, type NameOf } from "./usageNames";
 import type { UsageRead } from "./usageRead";
 import {
@@ -20,6 +20,7 @@ import {
   paidBy,
   pricesIncomplete,
   spanFilters,
+  unpricedCount,
   WEEKDAYS,
   weekOf,
   yesterdayCosts,
@@ -261,6 +262,11 @@ function weekHours(read: UsageRead): {
 export function UsageWeek({ read }: { read: UsageRead }) {
   const { measure } = read.view;
   const hours = weekHours(read);
+  const partial = unpricedCount(read.now, measure) > 0;
+  const missing =
+    partial && read.now.clock?.some((c) => unpricedCount(c, measure))
+      ? weekOf(read.now, measure, unpricedCount)
+      : undefined;
   const rows: HeatAxis[] = WEEKDAYS.map((day) => ({
     key: String(day),
     name: formatTime(dayAt(day), "weekday"),
@@ -283,7 +289,10 @@ export function UsageWeek({ read }: { read: UsageRead }) {
         rows={rows}
         columns={columns}
         values={weekOf(read.now, measure)}
-        format={(value) => figure(value, measure)}
+        format={(value, row, column) =>
+          priceLabel(value, measure, missing?.[row]?.[column] ?? 0) ??
+          (value === 0 && partial && !missing ? "—" : figure(value, measure))
+        }
         hrefOf={(row, column) =>
           requestsHref({
             ...spanFilters(read.view, read.span),

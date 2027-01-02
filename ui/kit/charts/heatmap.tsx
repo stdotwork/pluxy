@@ -23,7 +23,7 @@ export function Heatmap(props: {
   rows: readonly HeatAxis[];
   columns: readonly HeatAxis[];
   values: readonly (readonly number[])[];
-  format: (value: number) => string;
+  format: (value: number, row: number, column: number) => string;
   hrefOf?: (row: number, column: number) => string | undefined;
 }) {
   const { rows, columns, values, format } = props;
@@ -77,7 +77,7 @@ export function Heatmap(props: {
                     data-level={heatLevel(value, top)}
                     data-active={at?.row === r && at.column === c ? "" : undefined}
                     tabindex={stop[0] === r && stop[1] === c ? 0 : -1}
-                    aria-label={t("cell", { row: row.name, column: column.name, value: format(value) })}
+                    aria-label={t("cell", { row: row.name, column: column.name, value: format(value, r, c) })}
                     onClick={() => {
                       if (href) location.hash = href;
                     }}
@@ -114,7 +114,9 @@ export function Heatmap(props: {
         {at && shown?.row && shown.column && (
           <ChartTip
             title={`${shown.row.name}, ${shown.column.name}`}
-            rows={[{ id: "value", name: props.label, value: format(shown.value), strong: true }]}
+            rows={[
+              { id: "value", name: props.label, value: format(shown.value, at.row, at.column), strong: true },
+            ]}
             x={at.x}
             y={at.y}
             width={width}
@@ -138,7 +140,7 @@ export function Heatmap(props: {
           rows={columns.map((column, c) => ({
             key: column.key,
             name: column.name,
-            cells: rows.map((_, r) => format(values[r]?.[c] ?? 0)),
+            cells: rows.map((_, r) => format(values[r]?.[c] ?? 0, r, c)),
           }))}
         />
       )}

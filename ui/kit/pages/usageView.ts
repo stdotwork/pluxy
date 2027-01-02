@@ -226,13 +226,21 @@ export const pricesIncomplete = (
 ) => unpricedCount(now, measure) > 0 || unpricedCount(before, measure) > 0;
 
 export function placed(series: readonly UsageBucket[], starts: readonly Date[], measure: Measure): number[] {
+  return columnsOf(series, starts, OF_BUCKET[measure]);
+}
+
+function columnsOf(
+  series: readonly UsageBucket[],
+  starts: readonly Date[],
+  value: (bucket: UsageBucket) => number,
+) {
   const out = starts.map(() => 0);
   const last = starts.length - 1;
   for (const bucket of series) {
     const at = Date.parse(bucket.start);
     let i = last;
     while (i > 0 && (starts[i]?.getTime() ?? 0) > at) i--;
-    if (i >= 0) out[i] = (out[i] ?? 0) + OF_BUCKET[measure](bucket);
+    if (i >= 0) out[i] = (out[i] ?? 0) + value(bucket);
   }
   return out;
 }
@@ -244,11 +252,13 @@ export interface ShownSeries {
   label?: string;
   provider?: string;
   values: number[];
+  missing?: number[];
 }
 
 export interface UsageChartData {
   series: ShownSeries[];
-  rest?: { values: number[]; folded: number };
+  missing?: number[];
+  rest?: { values: number[]; folded: number; missing?: number[] };
   before: number[];
   total: number;
 }
@@ -263,24 +273,35 @@ export function chartOf(
   span: UsageSpan,
   measure: Measure,
 ): UsageChartData {
+  const counts = (b: UsageBucket) => unpricedCount(b, measure);
+  const detailed = unpricedCount(now, measure) > 0 && now.series.some(counts);
   const all = (now.split ?? [])
     .map((s) => ({
       id: s.name,
       label: s.label,
       provider: s.provider,
       values: placed(s.series, span.starts, measure),
+      missing: detailed ? columnsOf(s.series, span.starts, counts) : undefined,
     }))
-    .filter((s) => total(s.values) > 0)
+    .filter((s) => total(s.values) > 0 || s.missing?.some((count) => count > 0))
     .sort((a, b) => total(b.values) - total(a.values));
   const series = all.length <= SERIES_SHOWN + 1 ? all : all.slice(0, SERIES_SHOWN);
   const every = placed(now.series, span.starts, measure);
+  const missing = detailed ? columnsOf(now.series, span.starts, counts) : undefined;
+  const otherMissing = missing?.map((n, i) =>
+    Math.max(0, n - series.reduce((sum, s) => sum + (s.missing?.[i] ?? 0), 0)),
+  );
   const left = every.map((v, i) =>
     Math.max(0, cents(v - series.reduce((sum, s) => sum + (s.values[i] ?? 0), 0))),
   );
   const shift = span.starts.map((at) => daysBack(at, span.back));
   return {
     series,
-    rest: total(left) > 0 ? { values: left, folded: all.length - series.length } : undefined,
+    missing,
+    rest:
+      total(left) > 0 || otherMissing?.some((count) => count > 0)
+        ? { values: left, folded: all.length - series.length, missing: otherMissing }
+        : undefined,
     before: before && !pricesIncomplete(now, before, measure) ? placed(before.series, shift, measure) : [],
     total: total(every),
   };
@@ -357,11 +378,11 @@ export function movedBy(now: number, before: number): Moved {
 
 export const WEEKDAYS = [1, 2, 3, 4, 5, 6, 0] as const;
 
-export function weekOf(u: UsageSummary, measure: Measure): number[][] {
+export function weekOf(u: UsageSummary, measure: Measure, value = valueOfHour): number[][] {
   const rows = WEEKDAYS.map(() => Array.from({ length: 24 }, () => 0));
   for (const c of u.clock ?? []) {
     const row = rows[(c.weekday + 6) % 7];
-    if (row) row[c.hour] = valueOfHour(c, measure);
+    if (row) row[c.hour] = value(c, measure);
   }
   return rows;
 }

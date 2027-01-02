@@ -24,6 +24,8 @@ export interface BarColumn {
   name: string;
   tick?: string;
   values: readonly number[];
+  totalLabel?: string;
+  valueLabels?: readonly (string | undefined)[];
   before?: number;
   href?: string;
   picked?: boolean;
@@ -99,16 +101,22 @@ export function StackedBars(props: {
   const active = at === undefined ? undefined : columns[at];
   const rowsOf = (c: BarColumn): TipRow[] => [
     ...series
-      .map((s, i) => ({ id: s.id, name: s.name, colour: s.colour, raw: c.values[i] ?? 0 }))
-      .filter((s) => s.raw > 0)
+      .map((s, i) => ({
+        id: s.id,
+        name: s.name,
+        colour: s.colour,
+        raw: c.values[i] ?? 0,
+        label: c.valueLabels?.[i],
+      }))
+      .filter((s) => s.raw > 0 || s.label)
       .sort((a, b) => b.raw - a.raw)
-      .map((s) => ({ id: s.id, name: s.name, colour: s.colour, value: format(s.raw) })),
-    { id: "total", name: totalWord(), value: format(sum(c.values)), strong: true },
+      .map((s) => ({ id: s.id, name: s.name, colour: s.colour, value: s.label ?? format(s.raw) })),
+    { id: "total", name: totalWord(), value: c.totalLabel ?? format(sum(c.values)), strong: true },
     ...(c.before === undefined ? [] : [{ id: "before", name: beforeName, value: format(c.before) }]),
   ];
   const nameOf = (c: BarColumn) => {
     const parts = rowsOf(c).filter((r) => r.id !== "total");
-    const total = format(sum(c.values));
+    const total = c.totalLabel ?? format(sum(c.values));
     return parts.length === 0
       ? t("column", { name: c.name, total })
       : t("columnParts", {
@@ -257,9 +265,9 @@ export function StackedBars(props: {
             name: c.name,
             href: c.href,
             cells: [
-              format(sum(c.values)),
+              c.totalLabel ?? format(sum(c.values)),
               ...(compared ? [c.before === undefined ? "—" : format(c.before)] : []),
-              ...series.map((_, i) => format(c.values[i] ?? 0)),
+              ...series.map((_, i) => c.valueLabels?.[i] ?? format(c.values[i] ?? 0)),
             ],
           }))}
         />

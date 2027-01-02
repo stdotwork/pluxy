@@ -70,6 +70,8 @@ two requests are missing from that cost. They still count toward requests and to
 If either period has missing prices, pluxy skips the comparison for that cost. For example,
 an account that cost $11 last week and has only unpriced requests this week won’t show
 a 100% drop. You can still compare accounts with complete prices.
+Focus a day in the chart or an hour in **When you work** to see how many requests
+are missing from that estimate.
 
 ## Check which accounts cost the most
 
