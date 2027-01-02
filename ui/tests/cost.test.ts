@@ -130,7 +130,12 @@ test("the breakdown's last row holds the requests no group names, so the rows ad
     bucket_seconds: 3600,
     series: [],
   });
-  const rest = remainderOf(summary(30), [group("a", 20, 3, 700, 0.1), group("b", 6, 1, 200, 0.05)]);
+  const rest = remainderOf({ ...summary(30), unpriced_requests: 5, unpriced_subscription_requests: 3 }, [
+    { ...group("a", 20, 3, 700, 0.1), unpriced_requests: 2, unpriced_subscription_requests: 1 },
+    group("b", 6, 1, 200, 0.05),
+  ]);
+  expect(rest?.unpriced_requests).toBe(3);
+  expect(rest?.unpriced_subscription_requests).toBe(2);
   expect(rest?.total_requests).toBe(4);
   expect(rest?.failure_count).toBe(1);
   expect(rest?.tokens?.total_tokens).toBe(100);

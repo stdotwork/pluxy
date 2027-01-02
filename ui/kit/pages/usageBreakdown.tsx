@@ -3,12 +3,12 @@ import type { UsageGroup } from "../api";
 import { Button } from "../base";
 import { Icon } from "../icons";
 import { timeTaken } from "../parts";
-import { exactMoney } from "../parts/cost";
 import { keepPlace, scrollParent } from "../scroll";
 import { strings } from "../strings";
 import { TableFrame, useKit } from "../ui";
 import { type Picked, requestsHref, shortCount } from "./activity";
 import { remainderOf } from "./usageComputerData";
+import { UsageCost, unpricedNote } from "./usageCost";
 import { restName } from "./usageLabels";
 import { changeWord, exactFigure, figure, KindMark, kindName, measureName, type NameOf } from "./usageNames";
 import type { UsageRead } from "./usageRead";
@@ -32,19 +32,14 @@ const t = strings("usage.breakdown", {
     other: "{failed} of {total} recorded requests ({percent})",
   },
   time: "Avg time",
-  noPrice: "No price",
   showAll: "Show all {count}",
   showTop: "Show the top 10",
   only: "Show only {name}",
   open: "Requests of {name}",
-  covered: "{amount} at API prices. Your subscriptions cover it, so you do not pay this.",
+  partial: "{amount} · {note}",
 });
 
 const TOP = 10;
-
-export const unpricedOnly = (
-  g: Pick<UsageGroup, "cost_usd" | "subscription_cost_usd" | "unpriced_requests">,
-) => (g.cost_usd ?? 0) === 0 && (g.subscription_cost_usd ?? 0) === 0 && (g.unpriced_requests ?? 0) > 0;
 
 const percentOf = (part: number, total: number) => {
   const percent = (part / Math.max(total, 1e-9)) * 100;
@@ -60,7 +55,7 @@ export function PaidAccounts({ read, nameOf }: { read: UsageRead; nameOf: NameOf
   const [all, setAll] = useState(false);
   const { now, view, span } = read;
   const total = now.cost_usd ?? 0;
-  const missing = (now.unpriced_requests ?? 0) > (now.unpriced_subscription_requests ?? 0);
+  const missing = unpricedNote(now, "perUse");
   if (!total) return missing ? null : <p class="usage-driver usage-quiet">{t("noCharges")}</p>;
   if (view.picks.account) return null;
   const rows = now.accounts
@@ -80,7 +75,12 @@ export function PaidAccounts({ read, nameOf }: { read: UsageRead; nameOf: NameOf
           const amount = g.cost_usd ?? 0;
           const share = percentOf(amount, total);
           const cost = figure(amount, "perUse");
-          const label = t("requests", { name, share, amount: cost });
+          const note = unpricedNote(g, "perUse");
+          const label = t("requests", {
+            name,
+            share,
+            amount: note ? t("partial", { amount: cost, note }) : cost,
+          });
           return (
             <li key={g.name}>
               <a href={requestsHref({ ...filters, account: g.name })} aria-label={label} title={label}>
@@ -92,7 +92,9 @@ export function PaidAccounts({ read, nameOf }: { read: UsageRead; nameOf: NameOf
                   </span>
                   <span class="usage-percent">{share}</span>
                 </span>
-                <span class="usage-paid-amount">{cost}</span>
+                <span class="usage-paid-amount">
+                  <UsageCost group={g} measure="perUse" />
+                </span>
                 <Icon name="arrowUpRight" size={14} />
               </a>
             </li>
@@ -150,18 +152,6 @@ function Failures({
       )}
     </a>
   );
-}
-
-function PerUse({ group }: { group: UsageGroup }) {
-  const paid = group.cost_usd ?? 0;
-  if (paid > 0) return <span title={exactMoney(paid)}>{figure(paid, "perUse")}</span>;
-  return unpricedOnly(group) ? <span class="usage-soft">{t("noPrice")}</span> : <>—</>;
-}
-
-function InPlan({ group }: { group: UsageGroup }) {
-  const covered = group.subscription_cost_usd ?? 0;
-  if (covered === 0) return <>—</>;
-  return <span title={t("covered", { amount: exactMoney(covered) })}>{figure(covered, "inPlan")}</span>;
 }
 
 interface Origin {
@@ -393,10 +383,10 @@ export function UsageBreakdown(props: {
                       {g.tokens?.total_tokens ? shortCount(g.tokens.total_tokens) : "—"}
                     </td>
                     <td class="num" data-label={measureName("perUse")}>
-                      <PerUse group={g} />
+                      <UsageCost group={g} measure="perUse" />
                     </td>
                     <td class="num" data-label={measureName("inPlan")}>
-                      <InPlan group={g} />
+                      <UsageCost group={g} measure="inPlan" />
                     </td>
                     <td class="num usage-time" data-label={t("time")}>
                       {g.average_latency_ms ? timeTaken(g.average_latency_ms) : "—"}

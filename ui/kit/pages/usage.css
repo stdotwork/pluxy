@@ -432,7 +432,15 @@
     background: var(--ch-colour);
   }
 
-  .usage-paid-amount > span {
+  .usage-unpriced-count {
+    display: block;
+    color: var(--px-tone-muted-text);
+    font-weight: var(--px-font-weight-medium);
+    font-size: var(--px-font-size-label);
+    letter-spacing: normal;
+  }
+
+  .usage-paid-amount > span[data-paid] {
     display: flex;
     align-items: center;
     justify-content: end;
