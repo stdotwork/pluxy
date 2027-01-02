@@ -74,6 +74,11 @@ func parseHomeOwned(raw json.RawMessage) (homeOwned, error) {
 	return o, nil
 }
 
+func (o homeOwned) routingJSON() ([]byte, error) {
+	o.Stops = nil
+	return json.Marshal(o)
+}
+
 func (o homeOwned) apply(cfg *server.Config) {
 	cfg.Routing = o.Routing
 	extensions := make(map[string]server.ExtensionConfig, len(cfg.Extensions)+len(o.Extensions))
@@ -148,8 +153,7 @@ func (c *Core) storeHomeSettings(s link.HomeSettings, rev link.RoutingRevision) 
 			return false
 		}
 		stops = o.Stops
-		o.Stops = nil
-		b, err := json.Marshal(o)
+		b, err := o.routingJSON()
 		if err != nil {
 			log.Printf("error: link: your home's routing cannot be written: %v", err)
 			return false
@@ -165,6 +169,23 @@ func (c *Core) storeHomeSettings(s link.HomeSettings, rev link.RoutingRevision) 
 	}
 	c.overlay.Store(next)
 	return was != nil || next != nil
+}
+
+func (c *Core) matchesRestoredRouting(raw json.RawMessage) bool {
+	active, restored := c.cur.Load(), c.overlay.Load()
+	if active == nil || active.routingRevision != 0 || restored == nil || restored.revision != 0 {
+		return false
+	}
+	want, err := parseHomeOwned(raw)
+	if err != nil {
+		return false
+	}
+	b, err := want.routingJSON()
+	if err != nil || !bytes.Equal(b, restored.raw) {
+		return false
+	}
+	got, err := homeOwnedOf(active.Config).routingJSON()
+	return err == nil && bytes.Equal(b, got)
 }
 
 func (c *Core) homeSettingsChanged(s link.HomeSettings, rev link.RoutingRevision) bool {

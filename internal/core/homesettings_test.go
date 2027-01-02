@@ -355,6 +355,17 @@ func TestRoutingSyncIgnoresCachedRouting(t *testing.T) {
 	if got := linkOf(t, device).RoutingSync; got == nil || got.State != "unknown" || got.LastAppliedAt != nil {
 		t.Fatalf("GET /link after starting with cached settings: %+v", got)
 	}
+	changed := json.RawMessage(`{"routing":{},"extensions":{"acme/one":{"excluded_models":["m-a"]}}}`)
+	device.takeHomeSettings(link.HomeSettings{Config: changed})
+	if device.matchesRestoredRouting(changed) {
+		t.Fatal("the saved model exclusions were confirmed before publication")
+	}
+	if err := device.Reload("publish the model exclusions"); err != nil {
+		t.Fatal(err)
+	}
+	if !device.matchesRestoredRouting(changed) {
+		t.Fatal("the published model exclusions did not match")
+	}
 }
 
 func TestRoutingSyncTracksTheOverlayPreparedForPublication(t *testing.T) {
@@ -457,5 +468,39 @@ func TestRoutingSyncFirstPublicationWhileNewerRoutingFails(t *testing.T) {
 	got := linkOf(t, device).RoutingSync
 	if got.LastAppliedAt == nil || !slices.Equal(chainNames(chainsOf(t, device)), []string{"smart"}) {
 		t.Fatalf("first home route is active but its publication is missing: %+v", got)
+	}
+}
+
+func TestRestartedDeviceConfirmsUnchangedRouting(t *testing.T) {
+	setTestHome(t)
+	home, _ := startCoreWith(t, homeConfig)
+	device, _ := startCoreWith(t, deviceConfig)
+	linkCores(t, home, device)
+	waitFor(t, "first application", func() bool {
+		return linkOf(t, device).RoutingSync.LastAppliedAt != nil
+	})
+	device.Stop()
+	waitFor(t, "device offline", func() bool {
+		return !devicesOf(t, home).Devices[0].Online
+	})
+	restarted, err := Start(device.opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(restarted.Stop)
+	var report *management.DeviceStatus
+	waitFor(t, "a fresh routing receipt", func() bool {
+		report = devicesOf(t, home).Devices[0].Status
+		return report != nil && report.RoutingCurrent != nil && *report.RoutingCurrent
+	})
+	if got := restarted.Status().Active.Revision; got != 1 {
+		t.Fatalf("unchanged routing triggered another config revision: %d", got)
+	}
+	if got := settingsOf(t, restarted); got.Routing.Strategy != "fill-first" || len(got.Extensions["acme/one"].ModelAlias) != 1 {
+		t.Fatal("the device did not restore the home's strategy and model names")
+	}
+	s := linkOf(t, restarted).RoutingSync
+	if report.RoutingState != "applied" || s.State != "applied" || s.LastAppliedAt != nil {
+		t.Fatalf("after reconnect, active strategy %q, home reports %q, device reports %+v", settingsOf(t, restarted).Routing.Strategy, report.RoutingState, s)
 	}
 }

@@ -647,7 +647,9 @@ connection is `online`, usage records may be waiting and routing changes can fai
   may still be incomplete. The count is unknown if the device can't read it or runs an older core.
 - **Home routing** tells you whether this device applied your home's routing settings.
   **Last applied here** shows the last success on this link since pluxy started. You can see
-  that time even if a newer change failed or your home is now offline.
+  that time even if a newer change failed or your home is now offline. After a restart,
+  **confirmed here** means your saved routing matched what your home sent when you reconnected.
+  The device shows no new application time because it was already using those settings.
 
 ## When your home's address changes
 

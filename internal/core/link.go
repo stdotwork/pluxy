@@ -92,6 +92,7 @@ func (c *Core) startLink() {
 	c.useHomeKeys(c.node.HomeKeys())
 	c.node.OnKeys(c.useHomeKeys)
 	c.node.OnSettings(c.homeSettingsChanged)
+	c.node.CheckRestoredRouting(c.matchesRestoredRouting)
 	c.home.OnAsk(c.lender.ask)
 	c.home.OnUsage(c.takeDeviceUsage)
 	c.home.OnSpend(c.holdSpend)

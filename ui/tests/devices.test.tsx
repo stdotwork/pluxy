@@ -4234,7 +4234,7 @@ test("Home separates local readiness, usage and routing from contact, even after
   expect(text()).toContain("Home routingNot reported");
   w.state.link = { ...linked, routing_sync: { state: "applied" } };
   await w.emit("link.changed");
-  expect(text()).toContain("Applied this session");
+  expect(text()).toContain("Confirmed this session");
   expect(times()).not.toContain(last);
 });
 
