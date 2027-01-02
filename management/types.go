@@ -590,6 +590,7 @@ type ClientKey struct {
 
 	Tools    []string   `json:"tools,omitempty"`
 	EndsAt   *time.Time `json:"ends_at,omitempty"`
+	EndedAt  *time.Time `json:"ended_at,omitempty"`
 	Ended    bool       `json:"ended,omitempty"`
 	Accounts *[]string  `json:"accounts,omitempty"`
 }

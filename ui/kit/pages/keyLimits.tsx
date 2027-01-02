@@ -20,6 +20,7 @@ const t = strings("keyLimits", {
   chosenAbout: "It may use only the ones you tick, and sees no others. An account you add later stays off.",
   worksUntil: "Works until {when}",
   ended: "Ended {when}",
+  endedUnknown: "Ended",
   accounts: { one: "1 account", other: "{count} accounts" },
   noAccounts: "No accounts",
 });
@@ -67,12 +68,13 @@ export function limitsOf(draft: LimitDraft, now: number): KeyLimits | undefined 
 export const limitsReady = (draft: LimitDraft, now: number): boolean =>
   limitsOf(draft, now) !== undefined && draft.accounts?.length !== 0;
 
-export const keyEndText = (key: ClientKey, now: number): string | undefined =>
-  key.ends_at
-    ? t(key.ended || Date.parse(key.ends_at) <= now ? "ended" : "worksUntil", {
-        when: clockText(Date.parse(key.ends_at), now),
-      })
-    : undefined;
+export function keyEndText(key: ClientKey, now: number): string | undefined {
+  if (!key.ends_at) return;
+  const cutoff = Date.parse(key.ends_at);
+  const at = Date.parse(key.ended_at ?? key.ends_at);
+  if (at === 0) return t("endedUnknown");
+  return t(key.ended || cutoff <= now ? "ended" : "worksUntil", { when: clockText(at, now) });
+}
 
 export const keyAccountsText = (key: ClientKey): string | undefined =>
   key.accounts &&
@@ -95,9 +97,6 @@ export function KeyLimitFields(props: {
     .filter((a) => !a.quota_only)
     .map((a) => ({ id: a.id, name: naming.of(a), extension: a.extension, account: a, lent: true }));
   const options: { value: EndChoice; label: string }[] = [
-    ...(endsAt
-      ? [{ value: "set" as const, label: t("asSet", { when: clockText(Date.parse(endsAt), now) }) }]
-      : []),
     { value: "never", label: t("never") },
     { value: "12h", label: t("hours", { count: LENGTHS["12h"] }) },
     { value: "1d", label: t("day") },
@@ -105,6 +104,13 @@ export function KeyLimitFields(props: {
     { value: "30d", label: t("month") },
     { value: "date", label: t("onDay") },
   ];
+  if (endsAt) {
+    const at = Date.parse(endsAt);
+    options.unshift({
+      value: "set",
+      label: at === 0 ? t("endedUnknown") : t("asSet", { when: clockText(at, now) }),
+    });
+  }
   return (
     <div class="key-limits" data-part="key-limits">
       <div class="key-limits-end">

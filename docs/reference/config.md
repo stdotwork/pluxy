@@ -94,7 +94,7 @@ the API keys that were in them; delete `state/config-history` to forget those.
 | `agent_pause` | Agent key IDs mapped to true for keys allowed to pause accounts. Set by `pluxy key agent add --allow-pause` |
 | `agent_keys` | Keys that only reach the [agent tools](client-api.md#agent-tools-over-http) at `/mcp` |
 | `client_key_labels` | A name for each key, by key ID |
-| `client_key_limits` | By key ID, when a client key ends and [which accounts it may use](../user/accounts.md#who-may-use-an-account): `{"ends_at": "2027-01-31T18:00:00Z", "accounts": ["work"]}`. Either may be left out. pluxy adds `hashed_key`, which keeps the limits on their key when the config is copied to another computer, where key IDs differ. pluxy logs an entry that belongs to no key |
+| `client_key_limits` | By key ID, when a client key ends and [which accounts it may use](../user/accounts.md#who-may-use-an-account): `{"ends_at": "2027-01-31T18:00:00Z", "accounts": ["work"]}`. Either may be left out. After **End access**, `ended_at` records the time for display. Only `ends_at` controls expiry. pluxy adds `hashed_key`, which keeps the limits on their key when the config is copied to another computer, where key IDs differ. pluxy logs an entry that belongs to no key |
 | `management_key` | The management key's bcrypt hash. Core replaces a key written in clear with its hash |
 | `management_allow_remote` | `true` lets other computers use the management API and the panel |
 | `credentials_dir` | The folder of signed-in accounts, `credentials` by default |

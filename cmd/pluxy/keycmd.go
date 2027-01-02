@@ -223,13 +223,23 @@ func runKeyList(x *invocation) error {
 }
 
 func keyEnds(k management.ClientKey) string {
-	switch {
-	case k.EndsAt == nil:
-		return "never"
-	case k.Ended:
-		return "ended " + k.EndsAt.Local().Format(time.DateTime)
+	return formatKeyEnd(k, "never", func(at time.Time) string { return at.Local().Format(time.DateTime) })
+}
+
+func formatKeyEnd(k management.ClientKey, never string, format func(time.Time) string) string {
+	at := k.EndsAt
+	if at != nil && at.Equal(time.Unix(0, 0)) {
+		at = k.EndedAt
 	}
-	return k.EndsAt.Local().Format(time.DateTime)
+	switch {
+	case k.Ended && at == nil:
+		return "ended"
+	case at == nil:
+		return never
+	case k.Ended:
+		return "ended " + format(*at)
+	}
+	return format(*at)
 }
 
 func keyAccounts(k management.ClientKey) string {

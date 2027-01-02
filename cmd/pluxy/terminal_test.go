@@ -27,6 +27,27 @@ func onTerminal(t *testing.T, width int) {
 	t.Cleanup(func() { screenOf = before })
 }
 
+func TestKeyListShowsOnlyRecordedEndTimes(t *testing.T) {
+	at := time.Unix(0, 0)
+	k := management.ClientKey{ID: "guest", Label: "Sam", EndsAt: &at, Ended: true}
+	if got := keyEnds(k); got != "ended" {
+		t.Errorf("plain key list: %q", got)
+	}
+	ended := time.Date(2027, 1, 2, 14, 15, 16, 0, time.Local)
+	o := &overview{at: ended}
+	list := func() string { return plainLines(o.keyLines([]management.ClientKey{k}, 120)) }
+	if got := list(); !strings.Contains(got, "ended") || strings.Contains(got, "1970") || strings.Contains(got, "1969") {
+		t.Errorf("terminal key list: %q", got)
+	}
+	k.EndedAt = &ended
+	if got := keyEnds(k); got != "ended 2027-01-02 14:15:16" {
+		t.Errorf("plain key list: %q", got)
+	}
+	if got := list(); !strings.Contains(got, "ended 14:15") {
+		t.Errorf("terminal key list: %q", got)
+	}
+}
+
 func TestLiveRedrawsAfterZeroHeightResize(t *testing.T) {
 	var out bytes.Buffer
 	v := &live{x: &invocation{stdout: &out, client: &management.Client{}}, seen: &overview{}}

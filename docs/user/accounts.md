@@ -304,9 +304,9 @@ tick the accounts your friend can use and choose **Make key**.
 
 For a short visit, [Devices › Guest access](devices.md#give-a-guest-temporary-access)
 requires both an end and a choice of accounts. The key sees only its own accounts and their models.
-An account you add later is not among them. When the key ends, its requests are refused with a
-message that says when it ended, and it stays in the list so you can give it more time with
-`pluxy key set <id> ends=1d`. A request that is already running finishes.
+An account you add later is not among them. When the key ends, pluxy refuses new requests.
+Running requests can finish. **Tools** and `pluxy key list` show when the key ended if pluxy
+recorded the time. You can give it more time with `pluxy key set <id> ends=1d`.
 
 A key's accounts and an account's rule both count: `accounts` does not open an account that is kept for
 something else. Both also apply on [linked computers](devices.md#accounts-and-keys-with-a-limit).

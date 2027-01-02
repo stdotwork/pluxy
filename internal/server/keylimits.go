@@ -18,6 +18,7 @@ const KeyEndedCode = "key_ended"
 
 type KeyLimit struct {
 	EndsAt   *time.Time `json:"ends_at,omitempty"`
+	EndedAt  *time.Time `json:"ended_at,omitempty"`
 	Accounts *[]string  `json:"accounts,omitempty"`
 
 	HashedKey string `json:"hashed_key,omitempty"`
@@ -116,8 +117,12 @@ func (c *Config) keyEnded(token string, now time.Time) *llm.Error {
 	if ends == nil || now.Before(*ends) {
 		return nil
 	}
+	message := "this pluxy key ended"
+	if !ends.Equal(time.Unix(0, 0)) {
+		message += " on " + ends.Local().Format("2 January 2006, 15:04 MST")
+	}
 	return &llm.Error{Code: llm.CodeAuth, Status: http.StatusUnauthorized, ProviderCode: KeyEndedCode,
-		Message: "this pluxy key ended on " + ends.Local().Format("2 January 2006, 15:04 MST") + ": whoever runs this pluxy can extend it or make a new one"}
+		Message: message + ": whoever runs this pluxy can extend it or make a new one"}
 }
 
 func (c *Config) CallerOf(token string) route.Caller { return c.keyOf(token).caller() }

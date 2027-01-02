@@ -1467,7 +1467,7 @@ function KeyLimitForm(props: {
         change={setDraft}
         accounts={accounts.data?.accounts ?? []}
         now={now}
-        endsAt={props.item.ends_at}
+        endsAt={props.item.ended_at ?? props.item.ends_at}
         busy={busy}
       />
       <div class="actions">
