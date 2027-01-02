@@ -29,6 +29,12 @@ func TestMain(m *testing.M) {
 		serveStoppableAddon(program)
 	}
 	switch id := os.Getenv(protocol.EnvExtensionID); {
+	case id == "coretest/listen-76":
+		testenv.ServeListener(76, []string{protocol.OpAttach})
+		return
+	case id == "coretest/listen-current":
+		testenv.ServeListener(protocol.Minor, []string{protocol.OpAttach})
+		return
 	case id == echoFakeID:
 		serveEchoFake()
 		return

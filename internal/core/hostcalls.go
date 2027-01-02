@@ -89,8 +89,8 @@ func (h *hostCalls) published(s *snapshot) {
 	}
 }
 
-func (h *hostCalls) Listen(pkg string, types []string) host.Feed {
-	return newNamelessFeed(h.c.events.SubscribeKept(types))
+func (h *hostCalls) Listen(pkg string, minor int, types []string) host.Feed {
+	return newNamelessFeed(h.c.events.SubscribeKept(types), minor)
 }
 
 type namelessFeed struct {
@@ -100,7 +100,7 @@ type namelessFeed struct {
 	once sync.Once
 }
 
-func newNamelessFeed(sub host.Feed) *namelessFeed {
+func newNamelessFeed(sub host.Feed, minor int) *namelessFeed {
 	f := &namelessFeed{sub: sub, c: make(chan protocol.Event), done: make(chan struct{})}
 	go func() {
 		defer close(f.c)
@@ -111,7 +111,7 @@ func newNamelessFeed(sub host.Feed) *namelessFeed {
 					return
 				}
 				select {
-				case f.c <- withoutAccountNames(ev):
+				case f.c <- eventForProgram(ev, minor):
 				case <-f.done:
 					return
 				}
@@ -132,7 +132,7 @@ func (f *namelessFeed) Close() {
 	})
 }
 
-func withoutAccountNames(ev protocol.Event) protocol.Event {
+func eventForProgram(ev protocol.Event, minor int) protocol.Event {
 	switch ev.Type {
 	case management.EventRequestFinished, management.EventAccountChanged, management.EventQuotaUpdated:
 	default:
@@ -151,12 +151,18 @@ func withoutAccountNames(ev protocol.Event) protocol.Event {
 		delete(fields, "reason")
 	case management.EventRequestFinished:
 		delete(fields, "error")
+		if minor < protocol.UsageDetailsMinor {
+			delete(fields, "chain_model")
+			delete(fields, "reply_note")
+			delete(fields, "pinned_account")
+			delete(fields, "cost_estimated")
+		}
 	}
 	ev.Data, _ = json.Marshal(fields)
 	return ev
 }
 
-func (h *hostCalls) Call(ctx context.Context, pkg, method string, params json.RawMessage) (json.RawMessage, *llm.Error) {
+func (h *hostCalls) Call(ctx context.Context, pkg string, minor int, method string, params json.RawMessage) (json.RawMessage, *llm.Error) {
 	select {
 	case <-h.ready:
 	case <-ctx.Done():
@@ -187,7 +193,7 @@ func (h *hostCalls) Call(ctx context.Context, pkg, method string, params json.Ra
 	case protocol.HostAccountsModels:
 		result, e = h.accountModels(ctx, params)
 	case protocol.HostUsageQuery:
-		result, e = h.usageQuery(pkg, params)
+		result, e = h.usageQuery(minor, params)
 	case protocol.HostNotify:
 		result, e = h.notify(pkg, params)
 	case protocol.HostGenerate:
@@ -442,7 +448,7 @@ func (h *hostCalls) accountModels(ctx context.Context, params json.RawMessage) (
 	return out, nil
 }
 
-func (h *hostCalls) usageQuery(pkg string, params json.RawMessage) (any, *llm.Error) {
+func (h *hostCalls) usageQuery(minor int, params json.RawMessage) (any, *llm.Error) {
 	var p protocol.UsageQuery
 	if e := decodeParams(params, &p); e != nil {
 		return nil, e
@@ -470,6 +476,12 @@ func (h *hostCalls) usageQuery(pkg string, params json.RawMessage) (any, *llm.Er
 	page := h.c.usage.Events(f, p.After, limit)
 	out := protocol.UsagePage{Events: make([]protocol.UsageRecord, len(page.Events)), Next: page.Next, More: page.More}
 	for i, e := range page.Events {
+		if minor < protocol.UsageDetailsMinor {
+			e.ChainModel = ""
+			e.ReplyNote = ""
+			e.PinnedAccount = ""
+			e.CostEstimated = false
+		}
 		out.Events[i] = usageRecord(e)
 	}
 	return out, nil

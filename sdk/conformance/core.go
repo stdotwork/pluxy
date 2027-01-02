@@ -56,7 +56,17 @@ func (f *coreFeed) Events() <-chan protocol.Event { return f.events }
 
 func (f *coreFeed) Close() { f.once.Do(func() { close(f.done) }) }
 
-// Listen implements host.HostCalls: it starts the feed Send writes to.
+type programHost struct{ *Core }
+
+func (h programHost) Listen(pkg string, _ int, types []string) host.Feed {
+	return h.Core.Listen(pkg, types)
+}
+
+func (h programHost) Call(ctx context.Context, pkg string, _ int, method string, params json.RawMessage) (json.RawMessage, *llm.Error) {
+	return h.Core.Call(ctx, pkg, method, params)
+}
+
+// Listen starts the feed Send writes to.
 func (c *Core) Listen(string, []string) host.Feed {
 	f := &coreFeed{events: make(chan protocol.Event), done: make(chan struct{})}
 	c.mu.Lock()
@@ -65,7 +75,7 @@ func (c *Core) Listen(string, []string) host.Feed {
 	return f
 }
 
-// Call implements host.HostCalls.
+// Call records a host call and returns its result.
 func (c *Core) Call(_ context.Context, _ string, method string, params json.RawMessage) (json.RawMessage, *llm.Error) {
 	c.mu.Lock()
 	c.calls = append(c.calls, HostCall{Method: method, Params: slices.Clone(params)})
@@ -155,7 +165,7 @@ func (c *Core) Start(t testing.TB, manifest string, settings json.RawMessage) *h
 }
 
 func (c *Core) options(t testing.TB, settings json.RawMessage) host.Options {
-	return host.Options{Log: logWriter{t}, Host: c, Settings: func(*host.Manifest) (host.Settings, error) {
+	return host.Options{Log: logWriter{t}, Host: programHost{c}, Settings: func(*host.Manifest) (host.Settings, error) {
 		return host.Settings{Values: settings}, nil
 	}}
 }

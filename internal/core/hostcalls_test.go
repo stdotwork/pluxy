@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/stdotwork/pluxy/internal/cred"
+	"github.com/stdotwork/pluxy/internal/host"
 	"github.com/stdotwork/pluxy/internal/packages"
 	"github.com/stdotwork/pluxy/internal/route"
 	"github.com/stdotwork/pluxy/internal/testenv"
@@ -41,7 +42,7 @@ func hostCall[T any](t *testing.T, c *Core, pkg, method string, params any) (T, 
 	if s, ok := params.(string); ok {
 		raw = json.RawMessage(s)
 	}
-	result, e := c.calls.Call(context.Background(), pkg, method, raw)
+	result, e := c.calls.Call(context.Background(), pkg, protocol.Minor, method, raw)
 	if e != nil {
 		return out, e
 	}
@@ -227,7 +228,7 @@ func TestHostStateParams(t *testing.T) {
 func TestHostAccountsAndQuotaShowWhatCoreHolds(t *testing.T) {
 	r := startRulesCore(t)
 	c := r.core
-	raw, e := c.calls.Call(context.Background(), echoFakeID, protocol.HostAccountsList, nil)
+	raw, e := c.calls.Call(context.Background(), echoFakeID, protocol.Minor, protocol.HostAccountsList, nil)
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -313,6 +314,80 @@ func TestHostUsageQueryPagesTheUsageRecord(t *testing.T) {
 	off := startEchoCore(t, func(doc map[string]any) { doc["usage"] = map[string]any{"enabled": false} })
 	_, e = hostCall[protocol.UsagePage](t, off.core, echoFakeID, protocol.HostUsageQuery, nil)
 	wantCode(t, e, llm.CodeUnavailable, "usage statistics are off")
+}
+
+func TestUsageDetailsRequireMinor77(t *testing.T) {
+	path, _ := hostCoreConfig(t)
+	c := startHostCore(t, path)
+	now := time.Now().UTC()
+	records := []usage.Event{
+		{Timestamp: now, Endpoint: "/v1/chat/completions", Model: "m", ChainStep: 2, ChainModel: "reserve", ReplyNote: usage.ReplyEmpty, CostUSD: new(0.05), CostEstimated: true},
+		{Timestamp: now, Endpoint: "/v1/chat/completions", Model: "m", Failed: true, Status: 429, PinnedAccount: "acc_12345678"},
+	}
+	for i := range records {
+		records[i].Seq = c.usage.Add(records[i])
+	}
+	c.usage.Add(usage.Event{Timestamp: now, Endpoint: "/v1/chat/completions", Model: "m"})
+	for _, mode := range []string{"listen-76", "listen-current"} {
+		t.Run(mode, func(t *testing.T) {
+			dir := programPackageWith(t, map[string]any{"id": "coretest/" + mode, "title": "Usage reader", "permissions": []string{protocol.PermUsageRead},
+				"contributes": map[string]any{"events": []string{protocol.EventRequestFinished}}})
+			if err := os.WriteFile(filepath.Join(dir, "calls.json"), []byte(`[{"type":"host","id":"h-1","method":"usage.query","params":{"limit":2}}]`), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			ext, err := host.Start(filepath.Join(dir, host.ManifestFile), host.Options{Host: c.calls})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer ext.Stop()
+			for _, record := range records {
+				c.requestFinished(record)
+			}
+			var events []json.RawMessage
+			var page struct {
+				Events []json.RawMessage
+				Next   uint64
+				More   bool
+			}
+			for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+				events = events[:0]
+				for _, f := range testenv.ListenerFrames(t, dir) {
+					switch {
+					case f.Event != nil && f.Event.Type == protocol.EventRequestFinished:
+						events = append(events, f.Event.Data)
+					case f.Type == protocol.TypeHostResult:
+						if err := json.Unmarshal(f.Result, &page); err != nil || len(page.Events) != 2 || page.Next != records[1].Seq || !page.More {
+							t.Fatalf("usage.query = %+v, %v", f, err)
+						}
+					}
+				}
+				if len(events) == 2 && len(page.Events) == 2 {
+					break
+				}
+				if time.Now().After(deadline) {
+					t.Fatalf("got %d request.finished events and %d usage.query records, want 2 each", len(events), len(page.Events))
+				}
+			}
+			for i, record := range records {
+				var want map[string]json.RawMessage
+				b, _ := json.Marshal(record)
+				if err := json.Unmarshal(b, &want); err != nil {
+					t.Fatal(err)
+				}
+				if mode == "listen-76" {
+					for _, key := range []string{"chain_model", "reply_note", "pinned_account", "cost_estimated"} {
+						delete(want, key)
+					}
+				}
+				for path, data := range map[string]json.RawMessage{"request.finished": events[i], "usage.query": page.Events[i]} {
+					var got map[string]json.RawMessage
+					if err := json.Unmarshal(data, &got); err != nil || !reflect.DeepEqual(got, want) {
+						t.Errorf("%s: got %s, want %s", path, data, want)
+					}
+				}
+			}
+		})
+	}
 }
 
 func TestUsageRecordCarriesEveryFieldOfTheUsageEvent(t *testing.T) {
@@ -446,7 +521,7 @@ func TestHostRateLimitsArePerPackageAndMethod(t *testing.T) {
 
 func TestAListenersFeedOutlivesAManagementKeyChange(t *testing.T) {
 	c := startEventsCore(t)
-	feed := c.calls.Listen("acme/alerts", []string{management.EventCoreStarted})
+	feed := c.calls.Listen("acme/alerts", protocol.Minor, []string{management.EventCoreStarted})
 	defer feed.Close()
 	stream := c.Events().Subscribe(nil, "")
 	defer stream.Close()
@@ -601,7 +676,7 @@ func TestAPackageHearsAccountEventsWithoutAccountNames(t *testing.T) {
 	r := startRulesCore(t)
 	all := r.core.Events().Subscribe([]string{management.EventRequestFinished}, "")
 	defer all.Close()
-	feed := r.core.calls.Listen("acme/x", []string{management.EventRequestFinished})
+	feed := r.core.calls.Listen("acme/x", protocol.Minor, []string{management.EventRequestFinished})
 	defer feed.Close()
 	r.chat()
 	_, shown := awaitEvent[usage.Event](t, all, management.EventRequestFinished)
@@ -621,22 +696,22 @@ func TestAPackageHearsAccountEventsWithoutAccountNames(t *testing.T) {
 		{Type: management.EventAccountChanged, Data: json.RawMessage(`{"id":"a","name":"jane@example.com","label":"Work","reason":"jane@example.com is over its limit"}`)},
 		{Type: management.EventQuotaUpdated, Data: json.RawMessage(`{"account":"a","name":"jane@example.com"}`)},
 	} {
-		if got := withoutAccountNames(ev); strings.Contains(string(got.Data), "jane@example.com") || !strings.Contains(string(got.Data), `"a"`) {
+		if got := eventForProgram(ev, protocol.Minor); strings.Contains(string(got.Data), "jane@example.com") || !strings.Contains(string(got.Data), `"a"`) {
 			t.Errorf("%s reached a package as %s", ev.Type, got.Data)
 		}
 	}
-	dev := withoutAccountNames(protocol.Event{Type: management.EventRequestFinished, Data: json.RawMessage(`{"device":"d","device_name":"Jane's laptop"}`)})
+	dev := eventForProgram(protocol.Event{Type: management.EventRequestFinished, Data: json.RawMessage(`{"device":"d","device_name":"Jane's laptop"}`)}, protocol.Minor)
 	if strings.Contains(string(dev.Data), "device_name") || !strings.Contains(string(dev.Data), `"device":"d"`) {
 		t.Errorf("a device's name reached a package as %s, want the device's ID without its name", dev.Data)
 	}
-	if got := withoutAccountNames(protocol.Event{Type: management.EventQuotaUpdated, Data: json.RawMessage(`not json`)}); got.Data != nil {
+	if got := eventForProgram(protocol.Event{Type: management.EventQuotaUpdated, Data: json.RawMessage(`not json`)}, protocol.Minor); got.Data != nil {
 		t.Errorf("unreadable data reached a package as %s", got.Data)
 	}
 }
 
 func TestAPackageNeverReadsTheMessageAFailedRequestGotFromItsProvider(t *testing.T) {
 	retry := time.Date(2026, 12, 17, 18, 0, 0, 0, time.UTC)
-	ev := withoutAccountNames(protocol.Event{Type: management.EventRequestFinished, Data: json.RawMessage(`{"failed":true,"error":"input_value='my plan'","retry_at":"2026-12-17T18:00:00Z"}`)})
+	ev := eventForProgram(protocol.Event{Type: management.EventRequestFinished, Data: json.RawMessage(`{"failed":true,"error":"input_value='my plan'","retry_at":"2026-12-17T18:00:00Z"}`)}, protocol.Minor)
 	if strings.Contains(string(ev.Data), "my plan") || !strings.Contains(string(ev.Data), `"retry_at"`) {
 		t.Errorf("request.finished reached a package as %s, want retry_at without the error", ev.Data)
 	}
@@ -717,7 +792,7 @@ func TestHostQuotaRefreshOfAProviderWithoutQuotaIsUnsupported(t *testing.T) {
 func TestHostAccountsModelsListsAnAccountsModelsAsTheManagementAPIDoes(t *testing.T) {
 	r := startRulesCore(t)
 	c := r.core
-	raw, e := c.calls.Call(context.Background(), echoFakeID, protocol.HostAccountsModels, json.RawMessage(`{"account":"a"}`))
+	raw, e := c.calls.Call(context.Background(), echoFakeID, protocol.Minor, protocol.HostAccountsModels, json.RawMessage(`{"account":"a"}`))
 	if e != nil {
 		t.Fatal(e)
 	}

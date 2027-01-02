@@ -5,10 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"net"
 	"os"
 	"path/filepath"
-	"reflect"
 	"runtime"
 	"strings"
 	"sync"
@@ -25,73 +23,12 @@ const listenSecret = "sk-listen-secret-97531"
 func listenFake(mode string) {
 	minor, ops := protocol.HostMinor, []string{protocol.OpAttach}
 	switch mode {
-	case "listen-76":
-		minor = 76
-	case "listen-current":
-		minor = protocol.Minor
 	case "listen-old":
 		minor = protocol.HostMinor - 1
 	case "listen-noattach":
 		ops = []string{protocol.OpGenerate}
 	}
-	exitWhenStdinCloses()
-	socket := os.Getenv(protocol.EnvSocket)
-	ln, err := net.Listen("unix", socket)
-	if err != nil {
-		os.Exit(1)
-	}
-	fmt.Print(protocol.HandshakeLine(protocol.Version, socket))
-	for {
-		conn, err := ln.Accept()
-		if err != nil {
-			return
-		}
-		go func() {
-			var call protocol.Call
-			if protocol.ReadFrame(conn, &call) != nil {
-				return
-			}
-			switch call.Op {
-			case protocol.OpDescribe:
-				_ = protocol.WriteFrame(conn, protocol.Reply{Event: llm.Event{Type: protocol.TypeDescribeResult}, Info: &protocol.Info{
-					ID: os.Getenv(protocol.EnvExtensionID), Version: "0.0.0", Protocol: protocol.Version, ProtocolMinor: minor, Operations: ops}})
-				conn.Close()
-			case protocol.OpAttach:
-				_ = protocol.WriteFrame(conn, protocol.AttachFrame{Type: protocol.TypeAttachReady})
-				listenConn(conn)
-			}
-		}()
-	}
-}
-
-func listenConn(conn net.Conn) {
-	if b, err := os.ReadFile("calls.json"); err == nil {
-		var calls []protocol.AttachFrame
-		_ = json.Unmarshal(b, &calls)
-		for _, f := range calls {
-			_ = protocol.WriteFrame(conn, f)
-		}
-	}
-	if _, err := os.Stat("stall"); err == nil {
-		for {
-			if _, err := os.Stat("go"); err == nil {
-				break
-			}
-			time.Sleep(5 * time.Millisecond)
-		}
-	}
-	lf, _ := os.OpenFile("frames.log", os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
-	defer lf.Close()
-	frames := protocol.NewFrameReader(conn)
-	for {
-		var f protocol.AttachFrame
-		if frames.Read(&f) != nil {
-			fmt.Fprintln(lf, "closed")
-			return
-		}
-		b, _ := json.Marshal(f)
-		fmt.Fprintf(lf, "%s\n", b)
-	}
+	testenv.ServeListener(minor, ops)
 }
 
 type fakeHostCall struct {
@@ -109,14 +46,14 @@ type fakeHostCalls struct {
 	answering json.RawMessage
 }
 
-func (f *fakeHostCalls) Listen(pkg string, types []string) Feed {
+func (f *fakeHostCalls) Listen(pkg string, minor int, types []string) Feed {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.listens = append(f.listens, types)
 	return fakeFeed{f.feed}
 }
 
-func (f *fakeHostCalls) Call(ctx context.Context, pkg, method string, params json.RawMessage) (json.RawMessage, *llm.Error) {
+func (f *fakeHostCalls) Call(ctx context.Context, pkg string, minor int, method string, params json.RawMessage) (json.RawMessage, *llm.Error) {
 	f.mu.Lock()
 	f.calls = append(f.calls, fakeHostCall{pkg, method, params})
 	release, deaf := f.release, f.deaf
@@ -213,29 +150,12 @@ func hostCall(id, method string, params any) protocol.AttachFrame {
 	return protocol.AttachFrame{Type: protocol.TypeHost, ID: id, Method: method, Params: raw}
 }
 
-func readFrames(t *testing.T, dir string) []protocol.AttachFrame {
-	t.Helper()
-	b, _ := os.ReadFile(filepath.Join(dir, "frames.log"))
-	var out []protocol.AttachFrame
-	for line := range strings.SplitSeq(wholeLines(b), "\n") {
-		if line == "" || line == "closed" {
-			continue
-		}
-		var f protocol.AttachFrame
-		if err := json.Unmarshal([]byte(line), &f); err != nil {
-			t.Fatalf("frames.log line %q: %v", line, err)
-		}
-		out = append(out, f)
-	}
-	return out
-}
-
 func waitResults(t *testing.T, dir string, n int) map[string]protocol.AttachFrame {
 	t.Helper()
 	deadline := time.Now().Add(10 * time.Second)
 	for {
 		results := map[string]protocol.AttachFrame{}
-		for _, f := range readFrames(t, dir) {
+		for _, f := range testenv.ListenerFrames(t, dir) {
 			if f.Type == protocol.TypeHostResult {
 				results[f.ID] = f
 			}
@@ -274,7 +194,7 @@ func TestListenerGetsEventsInOrderWithWhatItLostCounted(t *testing.T) {
 	var events []protocol.Event
 	for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(10 * time.Millisecond) {
 		events = events[:0]
-		for _, f := range readFrames(t, dir) {
+		for _, f := range testenv.ListenerFrames(t, dir) {
 			if f.Type != protocol.TypeEvent || f.Event == nil || !strings.HasPrefix(f.ID, "c-") {
 				t.Fatalf("frame %+v, want only event frames with core's ids", f)
 			}
@@ -297,60 +217,6 @@ func TestListenerGetsEventsInOrderWithWhatItLostCounted(t *testing.T) {
 	}
 	if dropped == 0 || uint64(len(events))+dropped != burst+1 {
 		t.Fatalf("%d events read and %d lost, want some lost and %d in all", len(events), dropped, burst+1)
-	}
-}
-
-func TestUsageDetailsRequireMinor77(t *testing.T) {
-	const success = `{"seq":7,"timestamp":"2026-12-01T09:30:00Z","endpoint":"/v1/chat/completions","stream":false,"model":"m","chain_step":2,"chain_model":"reserve","reply_note":"empty","failed":false,"latency_ms":42,"tokens":{},"cost_usd":0.05,"cost_estimated":true}`
-	const failure = `{"seq":8,"timestamp":"2026-12-01T09:31:00Z","endpoint":"/v1/chat/completions","stream":false,"model":"m","pinned_account":"acc_12345678","failed":true,"status":429,"latency_ms":1,"tokens":{}}`
-	for _, mode := range []string{"listen-76", "listen-current"} {
-		t.Run(mode, func(t *testing.T) {
-			records := []string{success, failure}
-			fake := &fakeHostCalls{feed: make(chan protocol.Event, 2), answering: json.RawMessage(`{"events":[` + success + `,` + failure + `],"next":8,"more":true}`)}
-			_, dir := startListener(t, listener{mode: mode, events: []string{protocol.EventRequestFinished}, permissions: []string{protocol.PermUsageRead},
-				calls: []protocol.AttachFrame{hostCall("h-1", protocol.HostUsageQuery, protocol.UsageQuery{Limit: 2})}}, fake)
-			for i, record := range records {
-				fake.feed <- protocol.Event{ID: uint64(i + 1), Type: protocol.EventRequestFinished, At: time.Now().UTC(), Data: json.RawMessage(record)}
-			}
-			var page struct {
-				Events []json.RawMessage
-				Next   uint64
-				More   bool
-			}
-			result := waitResults(t, dir, 1)["h-1"]
-			if err := json.Unmarshal(result.Result, &page); err != nil || len(page.Events) != 2 || page.Next != 8 || !page.More {
-				t.Fatalf("usage.query = %+v, %v", result, err)
-			}
-			var events []json.RawMessage
-			for deadline := time.Now().Add(10 * time.Second); len(events) < 2; time.Sleep(5 * time.Millisecond) {
-				events = events[:0]
-				for _, f := range readFrames(t, dir) {
-					if f.Event != nil && f.Event.Type == protocol.EventRequestFinished {
-						events = append(events, f.Event.Data)
-					}
-				}
-				if time.Now().After(deadline) {
-					t.Fatalf("got %d request.finished events, want 2", len(events))
-				}
-			}
-			for i, record := range records {
-				var want map[string]json.RawMessage
-				if err := json.Unmarshal([]byte(record), &want); err != nil {
-					t.Fatal(err)
-				}
-				if mode == "listen-76" {
-					for _, key := range []string{"chain_model", "reply_note", "pinned_account", "cost_estimated"} {
-						delete(want, key)
-					}
-				}
-				for path, data := range map[string]json.RawMessage{"request.finished": events[i], "usage.query": page.Events[i]} {
-					var got map[string]json.RawMessage
-					if err := json.Unmarshal(data, &got); err != nil || !reflect.DeepEqual(got, want) {
-						t.Errorf("%s: got %s, want %s", path, data, want)
-					}
-				}
-			}
-		})
 	}
 }
 
@@ -451,7 +317,7 @@ func TestAProgramBelowMinor42SendingHostFramesIsSkipped(t *testing.T) {
 	if got := fake.recorded(); len(got) != 0 {
 		t.Errorf("core was called with %+v by a program below minor %d", got, protocol.HostMinor)
 	}
-	if frames := readFrames(t, dir); len(frames) != 0 {
+	if frames := testenv.ListenerFrames(t, dir); len(frames) != 0 {
 		t.Errorf("the program was sent %+v, want nothing", frames)
 	}
 	if len(fake.listens) != 0 {
