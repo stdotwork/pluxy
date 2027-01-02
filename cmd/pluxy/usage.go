@@ -22,6 +22,31 @@ import (
 	"github.com/stdotwork/pluxy/management"
 )
 
+// Device names can be reused after unlinking. A usage reply identifies the
+// computers involved, but cannot tell which (if any) is still linked.
+type usageDeviceNames map[string]string
+
+func (names usageDeviceNames) record(id, name string) {
+	if id == "" || name == "" {
+		return
+	}
+	if first, seen := names[name]; seen && first != id {
+		names[name] = ""
+	} else {
+		names[name] = id
+	}
+}
+
+func (names usageDeviceNames) label(id, name string, compact bool) string {
+	if id == "" || name == "" || names[name] == id {
+		return name
+	}
+	if compact && len(id) == 32 {
+		id = id[:6]
+	}
+	return accountShown(id, name)
+}
+
 func runUsage(x *invocation) error {
 	if x.opts.buckets < 0 {
 		return usageError{"--buckets must be 0 or greater (0 uses core's default)"}
@@ -66,6 +91,14 @@ func runUsage(x *invocation) error {
 		case "device":
 			header = "DEVICE"
 			groups = withRemainder(u, thisPluxy)
+			names := usageDeviceNames{}
+			for _, g := range groups {
+				names.record(g.Name, g.Label)
+			}
+			compact := x.screen().drawn()
+			for i, g := range groups {
+				groups[i].Label = names.label(g.Name, g.Label, compact)
+			}
 		case "model":
 			header = "MODEL"
 			groups = u.Breakdown
@@ -188,6 +221,14 @@ func runUsageEvents(x *invocation) error {
 	}
 	var r management.UsageEventsReply
 	show := func() {
+		names := usageDeviceNames{}
+		for _, e := range r.Events {
+			names.record(e.Device, e.DeviceName)
+		}
+		compact := x.screen().drawn()
+		for i, e := range r.Events {
+			r.Events[i].DeviceName = names.label(e.Device, e.DeviceName, compact)
+		}
 		if x.draw(func(width int) []line { return x.around(false, true).pastRequests(r, width) }) {
 			return
 		}
