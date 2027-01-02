@@ -113,7 +113,6 @@ fn names_hidden(app: &AppHandle) -> bool {
     privacy_file(app).map_or(true, |file| privacy::load(&file))
 }
 
-// A connection can be selected again while a previous poll is still running.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Source {
     connection: String,
@@ -338,11 +337,9 @@ fn follow_live(app: AppHandle, wake: mpsc::Receiver<()>) {
             let handle = app.clone();
             let _ = app.run_on_main_thread(move || publish(&handle, source, poll));
         } else if caller.signed_in() {
-            // Keep checking the identity when a different pluxy answers at this address.
             caller.call_within("GET", "/glance", LIVE_WITHIN);
             crate::follow_other_core(&app);
         }
-        // A caller can hold the managed core's listener. Release it before sleeping.
         drop(caller);
         match wake.recv_timeout(LIVE_EVERY) {
             Err(RecvTimeoutError::Disconnected) => return,

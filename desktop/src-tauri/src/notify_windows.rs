@@ -31,7 +31,6 @@ pub(crate) fn clock(at: i64) -> String {
         .unwrap_or_default()
 }
 
-// Called on the main thread after the tray has checked the poll's source.
 pub(crate) fn tell(handle: &AppHandle, source: &Source, alerts: Vec<Alert>) {
     if handle
         .get_window(WINDOW)

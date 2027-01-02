@@ -409,7 +409,6 @@ impl Destination {
 }
 
 fn go_to(main: &Webview, destination: Destination) {
-    // Opening the window can outlive the connection that requested the page.
     if destination.check(main.app_handle()) {
         let page = destination.page;
         let _ = main.eval(format!("location.hash = {}", serde_json::Value::from(page)));

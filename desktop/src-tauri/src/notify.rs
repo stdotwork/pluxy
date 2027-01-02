@@ -31,7 +31,6 @@ pub(crate) fn clock(at: i64) -> String {
         .unwrap_or_default()
 }
 
-// Called on the main thread after the tray has checked the poll's source.
 pub(crate) fn tell(handle: &AppHandle, source: &Source, alerts: Vec<Alert>) {
     let seen = handle
         .get_window(WINDOW)
@@ -50,7 +49,6 @@ pub(crate) fn tell(handle: &AppHandle, source: &Source, alerts: Vec<Alert>) {
 }
 
 fn send(bus: &DBusConnection, alert: Alert, destination: Destination) {
-    // Reusing an ID from another connection could redirect an already queued click.
     let replaces = SHOWN.with_borrow(|s| {
         s.by_id
             .iter()
