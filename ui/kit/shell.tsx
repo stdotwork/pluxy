@@ -4,7 +4,7 @@ import { api } from "./api";
 import type { Command as ExtensionCommand } from "./api/extensions";
 import { AppFrame, FlowFrame, type FrameHead, type PageWidth } from "./appFrame";
 import { useDeviceSummary, useNeedsYou } from "./attention";
-import { Button, Tabs, ToastStack, Toasts } from "./base";
+import { Button, ToastStack, Toasts } from "./base";
 import type { Command } from "./commands";
 import { type Mismatch, needsNewerPluxy, type Surface } from "./compat";
 import type { PageDef } from "./destinations";
@@ -408,17 +408,17 @@ function frameHead(route: Route, privacy: PrivacyState): FrameHead {
         fixedTitle: true,
         view: view && view.address !== place.address ? view.label : undefined,
         end,
-        controls:
-          views.length > 1 ? (
-            <Tabs
-              label={t("views", { place: place.label })}
-              choices={views.map((v) => ({ value: v.address, label: v.label }))}
-              value={view?.address ?? place.address}
-              onChange={(next) => {
-                location.hash = `#/${next}`;
-              }}
-            />
-          ) : undefined,
+        tabs:
+          views.length > 1
+            ? {
+                label: t("views", { place: place.label }),
+                choices: views.map((v) => ({ value: v.address, label: v.label })),
+                value: view?.address ?? place.address,
+                onChange: (next) => {
+                  location.hash = `#/${next}`;
+                },
+              }
+            : undefined,
       };
     }
     case "under":

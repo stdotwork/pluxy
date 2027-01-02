@@ -47,6 +47,7 @@ export function Tabs<V extends string>(props: {
   value: V;
   onChange: (value: V) => void;
   panelId?: string;
+  vertical?: boolean;
 }) {
   const { box, onKeyDown } = useRoving(props.choices, props.value, props.onChange);
   return (
@@ -54,6 +55,7 @@ export function Tabs<V extends string>(props: {
       class="b-tabs"
       data-part="view-tabs"
       role="tablist"
+      aria-orientation={props.vertical ? "vertical" : "horizontal"}
       aria-label={props.label}
       ref={box}
       onKeyDown={onKeyDown}

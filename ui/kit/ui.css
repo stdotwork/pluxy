@@ -1104,84 +1104,6 @@
     opacity: 0.55;
   }
 
-  .kit-tabs {
-    display: grid;
-    gap: calc(var(--s) * 4);
-    min-width: 0;
-  }
-
-  .kit-tabs > [role="tablist"] {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 2px;
-    padding-bottom: calc(var(--s) * 2);
-    border-bottom: var(--px-shape-border) solid color-mix(in srgb, var(--px-color-border) 70%, transparent);
-  }
-
-  [data-part="tab"] {
-    display: flex;
-    align-items: center;
-    min-height: var(--px-size-control);
-    padding: 0 calc(var(--s) * 2.5);
-    border: 0;
-    border-radius: var(--px-shape-radius);
-    background: transparent;
-    color: var(--px-color-text-muted);
-    font: inherit;
-    font-weight: var(--px-font-weight-medium);
-    white-space: nowrap;
-    cursor: pointer;
-    transition:
-      color var(--t),
-      background-color var(--t);
-  }
-
-  [data-part="tab"]:hover {
-    background: var(--px-color-row-hover);
-    color: var(--px-color-text);
-  }
-
-  [data-part="tab"][aria-selected="true"] {
-    background: var(--px-color-row-selected);
-    color: var(--px-color-text);
-  }
-
-  [data-part="tab"]:focus-visible {
-    outline: 2px solid var(--px-color-focus);
-    outline-offset: -2px;
-  }
-
-  .kit-tabs > [role="tabpanel"] {
-    min-width: 0;
-  }
-
-  .kit-tabs[data-layout="side"] {
-    grid-template-columns: max-content minmax(0, 1fr);
-    align-items: start;
-  }
-
-  .kit-tabs[data-layout="side"] > [role="tablist"] {
-    flex-direction: column;
-    gap: calc(var(--s) * 0.5);
-    padding-bottom: 0;
-    border-bottom: 0;
-    border-inline-end: var(--px-shape-border) solid var(--px-color-border);
-    padding-inline-end: calc(var(--s) * 3);
-  }
-
-  .kit-tabs[data-layout="side"] [data-part="tab"] {
-    min-height: var(--px-size-control);
-    margin: 0;
-    border: 0;
-    border-radius: var(--px-shape-radius);
-    padding-inline: calc(var(--s) * 2.5);
-  }
-
-  .kit-tabs[data-layout="side"] [data-part="tab"][aria-selected="true"] {
-    background: var(--px-color-row-selected);
-    color: var(--px-color-selected-text);
-  }
-
   @media (max-width: 720px) {
     html[data-detail="side"] .master[data-open] {
       grid-template-columns: minmax(0, 1fr);
@@ -1189,17 +1111,6 @@
 
     html[data-detail="side"] .detail {
       position: static;
-    }
-
-    .kit-tabs[data-layout="side"] {
-      grid-template-columns: minmax(0, 1fr);
-    }
-
-    .kit-tabs[data-layout="side"] > [role="tablist"] {
-      flex-direction: row;
-      border-inline-end: 0;
-      padding-inline-end: 0;
-      border-bottom: var(--px-shape-border) solid var(--px-color-border);
     }
   }
 }

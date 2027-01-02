@@ -71,6 +71,35 @@ test("Settings opens as a modal on General, with its sections in three groups, a
   await expect(page.getByRole("heading", { level: 1, name: "Usage" })).toBeVisible();
 });
 
+test("Side tabs stack on wide screens and stay in a row on phones", async ({ page }) => {
+  await openPanel(page, core);
+  await signIn(page, core);
+  await goTo(page, "Requests");
+  await goTo(page, "Appearance");
+  const side = settingsModal(page).getByRole("radio", { name: "Side", exact: true });
+  try {
+    await side.press("Space");
+    await expect(side).toBeChecked();
+    await page.keyboard.press("Escape");
+
+    const views = viewTabs(page);
+    const first = views.getByRole("tab", { name: "All requests" });
+    const second = views.getByRole("tab", { name: "Request logs" });
+    await expect(views).toHaveAttribute("aria-orientation", "vertical");
+    const top = (tab: typeof first) => tab.evaluate((el) => el.getBoundingClientRect().top);
+    expect(await top(second)).toBeGreaterThan(await top(first));
+    await first.press("ArrowDown");
+    await expect(second).toHaveAttribute("aria-selected", "true");
+    await expect(second).toBeFocused();
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(views).toHaveAttribute("aria-orientation", "horizontal");
+    expect(await top(second)).toBe(await top(first));
+  } finally {
+    await core.mgmt("PATCH", "/appearance", { layout: { tabs: null } });
+  }
+});
+
 test("Tab and Shift+Tab go round inside Settings and never reach the page behind it", async ({ page }) => {
   await openPanel(page, core);
   await signIn(page, core);
