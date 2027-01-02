@@ -841,7 +841,7 @@ function RemovedNotice(props: { removed: DeviceRemoved; dismiss: () => void }) {
   return (
     <div class="notice devices-removed" data-tone="warn" role="alert">
       <div class="devices-removed-text">
-        {!props.removed.device.online && <span>{t("offlineRemoved", { name })}</span>}
+        {!props.removed.device.online && <div>{t("offlineRemoved", { name })}</div>}
         {keys.length > 0 && (
           <>
             <span>{t("replaceKeys", { name })}</span>
