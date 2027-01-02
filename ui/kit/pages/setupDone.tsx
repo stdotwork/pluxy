@@ -1,5 +1,5 @@
 import type { ComponentChildren } from "preact";
-import { useLayoutEffect } from "preact/hooks";
+import { useLayoutEffect, useRef } from "preact/hooks";
 import type { Account, QuotaLimit, SetupClient } from "../api";
 import { Button } from "../base";
 import { Icon, type IconName } from "../icons";
@@ -37,6 +37,7 @@ const t = strings("setupDone", {
   leadNoTool: "Your account answers. Connect a coding tool to put it to work.",
   left: "Overview reminds you of what is left.",
   waiting: "Open {tool} and send it a message, such as “hi”.",
+  waitingModel: "Open {tool} and send it a message using {model}.",
   reopen: "If a tool was already open, close it and open it again so it starts using pluxy.",
   sending: "Sending a short message as {tool}…",
   answered: "{account} answered in {time}, using {model}.",
@@ -47,6 +48,7 @@ const t = strings("setupDone", {
   offline: "The panel lost contact with pluxy. Check that pluxy is running, then try again.",
   testNow: "Send a test for me",
   again: "Try again",
+  recheck: "Check again",
   see: "See the request",
   settings: "Open {tool}",
   accountSending: "Sending a short message to {account}…",
@@ -93,37 +95,51 @@ function useProofs(clients: SetupClient[]) {
   const s = useSetupState();
   const { api, unauthorized } = useKit();
   const test = async (client: SetupClient) => {
-    s.setProof(client.id, () => ({ phase: "sending" }));
+    const pending: Proof = { phase: "sending" };
+    s.setProof(client.id, () => pending);
     const r = await api.testClient(client.id);
     if (r.status === 401) return unauthorized();
     const result = r.body?.result;
-    s.setProof(client.id, () =>
-      result ? proofOfTest(result) : { phase: "failed", status: r.status, message: r.error?.message ?? "" },
-    );
+    s.setProof(client.id, (now) => {
+      if (now !== pending) return now;
+      return result
+        ? proofOfTest(result)
+        : { phase: "failed", status: r.status, message: r.error?.message ?? "" };
+    });
   };
   useCoreEvents(["request.finished"], (signal) => {
     const e = signal.kind === "event" ? finishedEvent(signal.event) : undefined;
-    const client = e?.key_id ? clients.find((c) => c.key_id === e.key_id) : undefined;
-    if (e && client) s.setProof(client.id, (now) => afterRequest(now, e));
+    if (!e?.key_id) return;
+    const keyed = clients.filter((c) => c.key_id === e.key_id);
+    const exact = keyed.filter((c) => c.model === e.model);
+    const matches = exact.length ? exact : keyed.filter((c) => !c.model);
+    const client = matches.length === 1 && matches[0];
+    if (client) s.setProof(client.id, (now) => afterRequest(now, e, client.model));
   });
-  const ids = clients.map((c) => c.id).join(" ");
+  const queue = useRef<readonly SetupClient[]>([]);
+  const ids = JSON.stringify(clients.map((c) => [c.id, c.key_id, c.model]));
   useLayoutEffect(() => {
-    if (!s.takeToolCheck()) return;
-    let live = true;
-    const run = async () => {
-      for (const client of clients) {
-        if (!live) return;
-        if (s.proofs[client.id]) continue;
-        if (needsOwnRequest(client, s.accounts, s.models))
-          s.setProof(client.id, () => ({ phase: "waiting" }));
-        else await test(client);
-      }
-    };
-    void run();
-    return () => {
-      live = false;
-    };
+    queue.current = s.takeToolCheck();
   }, [ids]);
+  useLayoutEffect(() => {
+    if (!queue.current.length || clients.some((c) => s.proofs[c.id]?.phase === "sending")) return;
+    for (const client of clients) {
+      if (s.proofs[client.id]) continue;
+      if (
+        !queue.current.some(
+          (c) => c.id === client.id && c.key_id === client.key_id && c.model === client.model,
+        )
+      )
+        continue;
+      if (needsOwnRequest(client, s.accounts, s.models)) {
+        s.setProof(client.id, () => ({ phase: "waiting" }));
+      } else {
+        void test(client);
+        return;
+      }
+    }
+    queue.current = [];
+  }, [ids, s.proofs]);
   return test;
 }
 
@@ -133,22 +149,23 @@ function ToolProof(props: { client: SetupClient; proof?: Proof; onTest: () => vo
   const p = usePrivacy();
   const tool = props.client.name;
   const proof = props.proof ?? { phase: "waiting" };
+  const busy = s.connected.some((c) => s.proofs[c.id]?.phase === "sending");
   if (proof.phase === "waiting")
     return (
       <Line
         part="setup-proof"
         state="waiting"
         action={
-          <Button
-            size="small"
-            disabled={s.connected.some((c) => s.proofs[c.id]?.phase === "sending")}
-            onClick={props.onTest}
-          >
+          <Button size="small" disabled={busy} onClick={props.onTest}>
             {t("testNow")}
           </Button>
         }
       >
-        <p>{t("waiting", { tool })}</p>
+        <p>
+          {props.client.model
+            ? t("waitingModel", { tool, model: props.client.model })
+            : t("waiting", { tool })}
+        </p>
       </Line>
     );
   if (proof.phase === "sending")
@@ -169,7 +186,7 @@ function ToolProof(props: { client: SetupClient; proof?: Proof; onTest: () => vo
         action={
           <>
             <a href={toolHref(props.client.id)}>{t("settings", { tool })}</a>
-            <Button size="small" onClick={props.onTest}>
+            <Button size="small" disabled={busy} onClick={props.onTest}>
               {t("again")}
             </Button>
           </>
@@ -191,7 +208,14 @@ function ToolProof(props: { client: SetupClient; proof?: Proof; onTest: () => vo
     <Line
       part="setup-proof"
       state="passed"
-      action={proof.request && <a href={requestHref(proof.request)}>{t("see")}</a>}
+      action={
+        <>
+          {proof.request && <a href={requestHref(proof.request)}>{t("see")}</a>}
+          <Button size="small" disabled={busy} onClick={props.onTest}>
+            {t("recheck")}
+          </Button>
+        </>
+      }
     >
       <p>
         {t(proof.own ? "asked" : "toolAnswered", {
@@ -387,8 +411,7 @@ export function DoneStep(props: { nav: SetupNav; options?: SetupOptions }) {
         </Button>
       }
     >
-      {(tools.some((c) => s.proofs[c.id]?.phase !== "passed") ||
-        (single && !checksSubscriptionQuota(single) && sum !== "passed")) && (
+      {(tools.length > 0 || (single && !checksSubscriptionQuota(single) && sum !== "passed")) && (
         <p class="setup-quiet">{testCost()}</p>
       )}
       {tools.length > 0 && (
@@ -411,7 +434,7 @@ export function DoneStep(props: { nav: SetupNav; options?: SetupOptions }) {
       )}
       {keep ?? (
         <StartWithComputerRow
-          onlyWhenOff
+          setup
           wrap={(row) => (
             <section class="setup-start" data-part="setup-start">
               {row}

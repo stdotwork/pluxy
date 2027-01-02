@@ -58,9 +58,14 @@ export function proofOfRequest(e: UsageEvent): Proof {
   };
 }
 
-export function afterRequest(now: Proof | undefined, e: UsageEvent): Proof | undefined {
+export function afterRequest(
+  now: Proof | undefined,
+  e: UsageEvent,
+  configuredModel?: string,
+): Proof | undefined {
   if (now?.phase === "sending") return now;
-  if (now?.phase === "passed" && (now.request === e.id || e.failed)) return now;
+  if (configuredModel && e.model !== configuredModel) return now;
+  if (now?.phase === "passed" && (now.request === e.id || (!configuredModel && e.failed))) return now;
   return proofOfRequest(e);
 }
 
@@ -71,6 +76,5 @@ export function sumOf(proofs: readonly (Proof | undefined)[]): ProofSum {
   const has = (phase: Proof["phase"]) => proofs.some((p) => p?.phase === phase);
   if (has("sending")) return "sending";
   if (has("failed")) return "failed";
-  if (has("passed")) return "passed";
-  return "waiting";
+  return proofs.every((p) => p?.phase === "passed") ? "passed" : "waiting";
 }

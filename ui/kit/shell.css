@@ -1457,6 +1457,23 @@
     outline: none;
   }
 
+  .sm-host {
+    flex: 1 1 10rem;
+    text-align: end;
+  }
+
+  @media (max-width: 959.98px) {
+    .sm-head:has(> .sm-host) {
+      min-height: 0;
+    }
+
+    .sm-host {
+      order: 1;
+      flex-basis: 100%;
+      text-align: start;
+    }
+  }
+
   .sm-actions {
     display: flex;
     flex-wrap: wrap;

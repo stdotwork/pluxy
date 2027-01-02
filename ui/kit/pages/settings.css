@@ -64,6 +64,12 @@
     min-height: 24px;
   }
 
+  .setting-group-head h2,
+  .alert-hook .label,
+  .theme-sections .setting-group-about {
+    overflow-wrap: anywhere;
+  }
+
   .setting-group-head h2 {
     display: flex;
     align-items: center;
@@ -228,6 +234,13 @@
     color: var(--px-color-ok);
     font-size: var(--px-font-size-small);
     animation: saved-in var(--px-motion-duration-slow, 240ms) var(--px-motion-easing, ease-out);
+  }
+
+  .setting-saved-on {
+    max-inline-size: min(30ch, 32cqi);
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
   }
 
   @keyframes saved-in {

@@ -608,3 +608,194 @@ test("a theme stored but not turned on is said so, not called not added", async 
     "notes.json was not added: the file is not JSONreef.json was added, but could not be turned on: core is down",
   ]);
 });
+
+test("Appearance only confirms accepted changes and retries a rejected choice without reloading", async () => {
+  const w = world();
+  const m = await w.mount(<ThemesPage />);
+  const group = section(m.root, "Light and dark");
+  w.core.instead = refuse("PATCH", "/appearance");
+  await choose(group, "Dark");
+  expect(group.textContent).not.toContain("Saved");
+  expect(group.textContent).toContain("core is down");
+  expect(w.core.appearance.mode).toBe("");
+  w.core.instead = () => undefined;
+  await press(buttonIn(group, "Try again"));
+  expect(w.core.count("PATCH /appearance")).toBe(2);
+  expect(w.core.appearance.mode).toBe("dark");
+  expect(group.textContent).toContain("Saved");
+  expect(notices(m.root)).toEqual([]);
+
+  w.core.instead = refuse("PATCH", "/appearance");
+  await choose(group, "Light");
+  expect(group.textContent).not.toContain("Saved");
+  expect(group.textContent).toContain("core is down");
+  w.core.instead = () => undefined;
+  await choose(section(m.root, "Plan badges"), "Ink");
+  expect(w.core.appearance.mode).toBe("light");
+  expect(section(m.root, "Plan badges").textContent).toContain("Saved");
+  expect(notices(m.root)).toEqual([]);
+});
+
+for (const firstFails of [true, false]) {
+  test(`an older ${firstFails ? "failure" : "success"} cannot acknowledge a newer appearance choice`, async () => {
+    const w = world();
+    const first = Promise.withResolvers<void>();
+    const second = Promise.withResolvers<void>();
+    const call = w.host.call;
+    let patch = 0;
+    w.host.call = async (method, path, body) => {
+      if (method === "PATCH" && path === "/appearance") {
+        const previous = ++patch === 1;
+        await (previous ? first : second).promise;
+        if (previous === firstFails) return { status: 422, error: { code: "invalid", message: "refused" } };
+      }
+      return call(method, path, body);
+    };
+    const m = await w.mount(<ThemesPage />);
+    const group = section(m.root, "Light and dark");
+    await choose(group, "Dark");
+    await choose(group, "Light");
+    expect(group.textContent).toContain("Saving…");
+    expect(group.textContent).not.toContain("Saved");
+    first.resolve();
+    await until(() => patch === 2);
+    await settle();
+    expect(notices(m.root)).toEqual([]);
+    expect(group.textContent).toContain("Saving…");
+    expect(group.textContent).not.toContain("Saved");
+    second.resolve();
+    await settle();
+    expect(group.textContent.includes("Saved")).toBe(firstFails);
+    expect(group.textContent.includes("refused")).toBe(!firstFails);
+    expect(w.themes.choices.appearance).toBe("light");
+  });
+}
+
+test("layout and badge rejections stay next to their controls while local CSS still saves", async () => {
+  const w = world();
+  const m = await w.mount(<ThemesPage />);
+  w.core.instead = refuse("PATCH", "/appearance");
+  for (const [title, choice] of [
+    ["Layout", "Flat"],
+    ["Layout", "Compact"],
+    ["Plan badges", "Metal"],
+  ] as const) {
+    const group = section(m.root, title);
+    await choose(group, choice);
+    expect(group.textContent).not.toContain("Saved");
+    expect(group.textContent).toContain("core is down");
+    expect(notices(m.root)).toHaveLength(1);
+  }
+  const css = section(m.root, "Custom CSS");
+  const on = input(css, "checkbox");
+  on.checked = false;
+  await fire(on, "change");
+  expect(css.textContent).toContain("Saved");
+  expect(w.core.count("PATCH /appearance")).toBe(3);
+  expect(section(m.root, "Plan badges").textContent).toContain("core is down");
+});
+
+test("Reset layout clears a previous receipt and can retry without bringing back the old layout", async () => {
+  const w = world();
+  const m = await w.mount(<ThemesPage />);
+  const layout = section(m.root, "Layout");
+  await choose(layout, "Flat");
+  expect(layout.textContent).toContain("Saved");
+  w.core.instead = refuse("PATCH", "/appearance");
+  await press(buttonIn(layout, "Reset layout"));
+  expect(layout.textContent).not.toContain("Saved");
+  expect(layout.textContent).toContain("core is down");
+  expect(w.core.appearance.layout).toEqual({ frame: "flat" });
+  w.core.instead = () => undefined;
+  await press(buttonIn(layout, "Try again"));
+  expect(notices(m.root)).toEqual([]);
+  expect(w.core.appearance.layout).toEqual({});
+});
+
+test("a confirmed appearance clears a lost reply before a slower theme file finishes loading", async () => {
+  const w = world();
+  const loading = Promise.withResolvers<void>();
+  const finish = Promise.withResolvers<void>();
+  const call = w.host.call;
+  w.host.call = async (method, path, body) => {
+    if (path === "/themes/t3/nightfall") {
+      loading.resolve();
+      await finish.promise;
+    }
+    if (method === "PATCH" && path === "/appearance") {
+      await call(method, path, body);
+      return { status: 0 };
+    }
+    return call(method, path, body);
+  };
+  const m = await w.mount(<ThemesPage />);
+  const group = section(m.root, "Light and dark");
+  await choose(group, "Dark");
+  expect(group.textContent).toContain("cannot reach pluxy");
+  expect(w.core.appearance.mode).toBe("dark");
+  expect(w.state().choices.appearance).toBe("system");
+
+  w.core.current = "t3/nightfall";
+  w.core.files.set(w.core.current, JSON.parse(nightfallText));
+  const refresh = w.themes.refresh();
+  try {
+    await loading.promise;
+    await settle();
+    expect(checkedWords(group)).toEqual(["Dark"]);
+    expect(w.state().choices.appearance).toBe("dark");
+    expect(notices(m.root)).toEqual([]);
+    expect(buttons(group)).not.toContain("Try again");
+    expect(w.core.count("PATCH /appearance")).toBe(1);
+  } finally {
+    finish.resolve();
+    await refresh;
+    await settle();
+  }
+});
+
+test("a failed appearance read keeps the retry until pluxy confirms different choices", async () => {
+  const w = world();
+  Object.assign(w.core.appearance, { saved: true, mode: "light" });
+  const m = await w.mount(<ThemesPage />);
+  const group = section(m.root, "Light and dark");
+  w.core.instead = refuse("PATCH", "/appearance");
+  await choose(group, "Dark");
+  w.core.instead = refuse("GET", "/appearance");
+  await act(async () => w.themes.refresh());
+  await settle();
+  expect(checkedWords(group)).toEqual(["Dark"]);
+  expect(buttons(group)).toContain("Try again");
+
+  w.core.instead = () => undefined;
+  await act(async () => w.themes.refresh());
+  await settle();
+  expect(checkedWords(group)).toEqual(["Light"]);
+  expect(buttons(group)).not.toContain("Try again");
+  expect(group.textContent).not.toContain("Saved");
+  expect(notices(m.root)).toEqual([]);
+  expect(w.core.count("PATCH /appearance")).toBe(1);
+});
+
+test("Reset layout shows one pending save and cannot submit twice", async () => {
+  const w = world();
+  const m = await w.mount(<ThemesPage />);
+  const layout = section(m.root, "Layout");
+  await choose(layout, "Flat");
+  const release = Promise.withResolvers<void>();
+  const call = w.host.call;
+  w.host.call = async (method, path, body) => {
+    if (method === "PATCH" && path === "/appearance") await release.promise;
+    return call(method, path, body);
+  };
+  const reset = buttonIn(layout, "Reset layout");
+  await press(reset);
+  expect(reset.disabled).toBe(true);
+  expect(layout.textContent).toContain("Saving…");
+  await press(reset);
+  release.resolve();
+  await settle();
+  expect(w.core.count("PATCH /appearance")).toBe(2);
+  expect(reset.disabled).toBe(false);
+  expect(layout.textContent).not.toContain("Saving…");
+  expect(w.core.appearance.layout).toEqual({});
+});

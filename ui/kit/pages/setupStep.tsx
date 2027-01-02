@@ -56,7 +56,7 @@ export interface SetupState {
   models?: ServedModel[];
   accountRead: "loading" | "failed" | "ready";
   proofs: Proofs;
-  takeToolCheck(): boolean;
+  takeToolCheck(): readonly SetupClient[];
   setProof: (tool: string, next: (now?: Proof) => Proof | undefined) => void;
   accountProofs: ReadonlyMap<string, AccountProof>;
   setAccountProof: (id: string, proof: AccountProof) => void;

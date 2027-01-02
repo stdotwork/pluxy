@@ -1,6 +1,8 @@
 import type { ComponentChildren } from "preact";
-import { useState } from "preact/hooks";
+import { useLayoutEffect, useState } from "preact/hooks";
 import { problem } from "../api";
+import type { Host, Reply } from "../host";
+import { useCoreLabel } from "../hosted";
 import { SettingRow } from "../parts";
 import { strings } from "../strings";
 import { Switch, useKit, useLoad } from "../ui";
@@ -14,23 +16,44 @@ const t = strings("start_with_computer", {
   copyCommand: "Copy {command}",
 });
 
+const pending = new WeakMap<Host, { on: boolean; result: Promise<Reply<unknown> | undefined> }>();
+
 export function StartWithComputerRow(props: {
-  onlyWhenOff?: boolean;
+  setup?: boolean;
   wrap?: (row: ComponentChildren) => ComponentChildren;
 }) {
   const wrap = props.wrap ?? ((row: ComponentChildren) => row);
-  const { api, unauthorized } = useKit();
+  const { api, host, unauthorized } = useKit();
   const status = useLoad("status", api.status);
   const [picked, setPicked] = useState<boolean>();
-  const [saving, setSaving] = useState(false);
+  const [saving, setSaving] = useState(() => pending.get(host));
   const [error, setError] = useState<string>();
+  useLayoutEffect(() => {
+    if (!saving) return;
+    let live = true;
+    saving.result.then((reply) => {
+      if (!live) return;
+      setSaving(undefined);
+      if (reply?.status === 401) return unauthorized();
+      const why = reply && problem(reply);
+      if (why !== undefined) return setError(why);
+      setPicked(saving.on);
+      if (reply) status.reload();
+    });
+    return () => {
+      live = false;
+    };
+  }, [saving]);
+  const coreLabel = useCoreLabel();
+  const name = props.setup ? coreLabel(t("start")) : t("start");
   const starts = status.data?.starts_with_computer;
   const command = status.data?.service_command;
-  if (starts === undefined || (props.onlyWhenOff && starts && picked === undefined)) return null;
+  if (starts === undefined || (props.setup && starts && !saving && !error && picked === undefined))
+    return null;
   if (!status.data?.can_start_with_computer) {
     if (!command) return null;
     return wrap(
-      <SettingRow name={t("start")} description={t("aboutCommand")}>
+      <SettingRow name={name} description={t("aboutCommand")}>
         <span class="general-command">
           <code class="mono">{command}</code>
           <CopyButton value={command} name={t("copyCommand", { command })} />
@@ -38,24 +61,23 @@ export function StartWithComputerRow(props: {
       </SettingRow>,
     );
   }
-  const change = async (on: boolean) => {
-    setPicked(on);
-    setSaving(true);
-    setError(undefined);
+  const save = async (on: boolean) => {
     const reply = await api.startWithComputer(on);
-    setSaving(false);
-    if (reply.status === 401) return unauthorized();
-    const why = problem(reply);
-    if (why !== undefined) {
-      setPicked(starts);
-      setError(why);
-      return;
-    }
-    status.reload();
+    const read = reply.status === 0 ? await api.status() : undefined;
+    if (read?.status === 401) return read;
+    if (read?.status === 200 && read.body?.starts_with_computer === on) return;
+    return reply;
+  };
+  const change = (on: boolean) => {
+    if (pending.has(host)) return;
+    const request = { on, result: save(on).finally(() => pending.delete(host)) };
+    pending.set(host, request);
+    setSaving(request);
+    setError(undefined);
   };
   return wrap(
-    <SettingRow name={t("start")} description={t("about")} saving={saving} error={error}>
-      <Switch label={t("start")} checked={picked ?? starts} onChange={change} />
+    <SettingRow name={name} description={t("about")} saving={!!saving} error={error}>
+      <Switch label={name} checked={saving?.on ?? picked ?? starts} disabled={!!saving} onChange={change} />
     </SettingRow>,
   );
 }

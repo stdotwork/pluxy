@@ -1,6 +1,6 @@
 import { type Privacy, privacyMasks } from "../../ui/kit/privacy";
 import type { CoreStatus } from "../../ui/kit/sidebar";
-import { hostOf, noAnswer, WHERE } from "./connectionCopy";
+import { displayAddress, hostOf, noAnswer, shownAddress, WHERE } from "./connectionCopy";
 import { type Connection, coreRestart, viewDevice, viewHome } from "./host";
 
 export type SwitcherItem =
@@ -19,21 +19,21 @@ function addressOf(c: Connection): URL | undefined {
   }
 }
 
-function where(c: Connection): string {
+function where(c: Connection, p: Privacy): string {
+  if (c.mode === "remote") return displayAddress(c.target ?? c.url, p, c.home)?.host ?? "another computer";
   const url = addressOf(c);
-  if (c.mode === "remote") return url?.host ?? "another computer";
   if (!c.mode) return "not set up";
   return url?.port ? `this computer :${url.port}` : "this computer";
 }
 
-export function coreName(c: Connection): string {
-  if (c.mode === "remote") return addressOf(c)?.host ?? "Another computer";
+export function coreName(c: Connection, p?: Privacy): string {
+  if (c.mode === "remote") return hostOf(c.target ?? c.url, p) ?? "Another computer";
   return "This computer";
 }
 
-export function coreTitle(c: Connection): string {
+export function coreTitle(c: Connection, p?: Privacy): string {
   const port = addressOf(c)?.port;
-  return c.mode === "local" && port ? `This computer :${port}` : coreName(c);
+  return c.mode === "local" && port ? `This computer :${port}` : coreName(c, p);
 }
 
 export function connectionMenu(c: Connection, onChange: (c: Connection) => void = () => {}): SwitcherItem[] {
@@ -88,8 +88,9 @@ export function viewsOf(
 }
 
 export function connectionStatus(c: Connection, p: Privacy = privacyMasks(false)): CoreStatus {
-  const at = p.text(where(c), [c.home]);
-  const address = p.text(c.target ?? c.url, [c.home]);
+  const target = c.target ?? c.url;
+  const address = target && shownAddress(target, p, c.home);
+  const at = where(c, p);
   if (c.keyring_pending)
     return { state: "unknown", word: "Waiting for the keyring", where: at, address, href: OPEN };
   if (c.starting) return { state: "unknown", word: "Starting", where: at, address, href: OPEN };

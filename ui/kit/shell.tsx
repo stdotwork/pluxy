@@ -13,6 +13,7 @@ import { ExtensionPage, type ExtensionPageProps } from "./extensions/page";
 import { Focus, FocusBarContext, FocusedContext, FocusGround } from "./focus";
 import { homeLinkStatus, useHomeLink } from "./homeLink";
 import { type Host, markCurrentHost, type Reply } from "./host";
+import { HostedContext } from "./hosted";
 import { Icon } from "./icons";
 import { isApple, openKeys, opensMenu, opensShortcuts, refreshesPage } from "./keys";
 import { appearsLater, later } from "./later";
@@ -513,6 +514,7 @@ export function Shell(props: {
   extensionPage?: ExtensionPageView;
   safeAddress?: boolean;
   status?: CoreStatus;
+  settingsHost?: string;
   switcher?: Switcher;
   surface?: Surface;
   versionActions?: (mismatch: Mismatch) => ComponentChildren;
@@ -878,12 +880,18 @@ export function Shell(props: {
     </KitContext.Provider>
   );
 
-  if (focusedSetup && page) {
+  const flowPage = flow && page && (
+    <HostedContext.Provider value={{ query: "", settingsHost: props.settingsHost }}>
+      {page.render()}
+    </HostedContext.Provider>
+  );
+
+  if (focusedSetup && flowPage) {
     return providers(
       <FocusedContext.Provider value={true}>
         <FocusBarContext.Provider value={<NamesHiddenButton privacy={privacy} />}>
           <div class="shell" data-part="shell" ref={rootRef}>
-            {page.render()}
+            {flowPage}
             <p class="sr-only" aria-live="polite">
               {announced}
             </p>
@@ -893,7 +901,7 @@ export function Shell(props: {
     );
   }
 
-  if (flow && page) {
+  if (flowPage) {
     return providers(
       <FlowFrame
         brand={brand}
@@ -908,7 +916,7 @@ export function Shell(props: {
           </>
         }
       >
-        {page.render()}
+        {flowPage}
       </FlowFrame>,
     );
   }
@@ -991,16 +999,8 @@ export function Shell(props: {
                   ) : undefined
                 ) : undefined
               }
-              end={
-                <>
-                  {identity && (
-                    <span class="label" style={{ overflowWrap: "anywhere" }}>
-                      {identity.label}
-                    </span>
-                  )}
-                  <NamesHiddenButton privacy={privacy} />
-                </>
-              }
+              settingsHost={props.settingsHost}
+              end={<NamesHiddenButton privacy={privacy} />}
               refresh={settingsRefresh}
             >
               <Fragment key={`${settingsOpen.section.id}/${settingsOpen.view.id}`}>

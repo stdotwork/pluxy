@@ -194,3 +194,14 @@ for (const hide of [false, true]) {
     expect(got).toEqual([]);
   });
 }
+
+test("Hide names masks a direct remote connection in the switcher and its menu", async () => {
+  const target = "https://studio.test:7589";
+  const m = await mount(hidden(switcher({ ...device, mode: "remote", target }, undefined, () => {})));
+  const button = part(m.root, "core-switcher") as FakeNode;
+  expect(button.textContent).toBe("st***st:7589");
+  expect(m.attr(button, "aria-label")).toBe("pluxy in use: st***st:7589. Change");
+  await m.fire(button, "click");
+  expect(m.text()).toContain("https://st***st:7589");
+  expect(m.text()).not.toContain("studio.test");
+});

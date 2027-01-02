@@ -1,7 +1,9 @@
 import { useEffect, useState } from "preact/hooks";
 import type { Mismatch } from "../../ui/kit/compat";
+import { usePrivacy } from "../../ui/kit/privacy";
 import { strings } from "../../ui/kit/strings";
 import { Button } from "../../ui/kit/ui";
+import { hostOf } from "./connectionCopy";
 import { type Connection, coreInstall, coreVersions, type Versions } from "./host";
 
 export const UPDATES = "#/settings/updates/app";
@@ -110,9 +112,9 @@ function UpdatePluxy(props: { connection: Connection }) {
 
 export function VersionActions(props: { connection: Connection; mismatch: Mismatch }) {
   const c = props.connection;
+  const host = hostOf(c.target, usePrivacy());
   if (props.mismatch.older === "client") return <Button onClick={goToUpdates}>{t("updateApp")}</Button>;
   if (c.mode === "managed") return <UpdatePluxy connection={c} />;
-  if (c.mode === "remote" && c.target)
-    return <span class="muted">{t("remote", { host: new URL(c.target).host })}</span>;
+  if (c.mode === "remote" && host) return <span class="muted">{t("remote", { host })}</span>;
   return <span class="muted">{t("own")}</span>;
 }

@@ -1,4 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
+import { PrivacyContext, privacyMasks } from "../../ui/kit/privacy";
 import type { Connection } from "../src/host";
 import { type AppUpdateView, type ReleaseView, UpdatesPage } from "../src/updates";
 import { restoreDom } from "./fakeDom";
@@ -301,4 +302,14 @@ test("a download prevents switching the running pluxy until the app finishes upd
     core_versions: { installed: [], available: [{ version: "0.2.0" }] },
   });
   expect(m.button("Install 0.2.0").disabled).toBe(true);
+});
+
+test("Hide names masks the computer in the app's update instructions", async () => {
+  const m = await mount(
+    <PrivacyContext.Provider value={privacyMasks(true)}>
+      <UpdatesPage connection={remote} />
+    </PrivacyContext.Provider>,
+    { release_get: view(), app_update_get: updater() },
+  );
+  expect(m.text()).toContain("Runs on pl***le:8317; update it there.");
 });
