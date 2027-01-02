@@ -491,3 +491,39 @@ test("errors and the log do not name a computer while names are hidden", async (
   await expect(page.getByText("linking to Ma***er ended").first()).toBeVisible();
   await expectHidden(page);
 });
+
+test("a linked computer opens just its own report at home without local search or identifying filters", async ({
+  page,
+}) => {
+  let state = linked;
+  await answer(page, "/link", () => state);
+  await start(page);
+  await hideNames(page);
+  await page.setViewportSize({ width: 375, height: 812 });
+  const main = page.getByRole("main");
+  const report = main.locator(`a[href^="${HOME_AT}/panel/#/"]`);
+  const picks = "account=local-only&key=tool-here&model=example-model&provider=example";
+  await open(page, `#/usage?range=30d&show=tokens&${picks}`);
+  await expect(report).toBeVisible();
+  const usage = new URL((await report.getAttribute("href")) ?? "");
+  expect(usage.hash.split("?")[0]).toBe("#/usage");
+  expect(Object.fromEntries(new URLSearchParams(usage.hash.split("?")[1]))).toEqual({
+    range: "30d",
+    show: "tokens",
+    device: linked.core_id,
+  });
+  await expectHidden(page);
+  await open(page, `#/requests?${picks}`);
+  await page.getByPlaceholder("Search requests").fill("local search text");
+  await expect(report).toHaveAttribute("href", `${HOME_AT}/panel/#/requests?device=${linked.core_id}`);
+  await expectHidden(page);
+  state = { ...linked, connection: "offline" };
+  await page.reload();
+  await expect(main.locator('a[href^="#/devices"]').first()).toBeVisible();
+  await expect(report).toHaveCount(0);
+  state = none;
+  await page.reload();
+  await expect(page.getByPlaceholder("Search requests")).toBeVisible();
+  await expect(report).toHaveCount(0);
+  await expect(main.locator('a[href^="#/devices"]')).toHaveCount(0);
+});
