@@ -1,7 +1,7 @@
 import { useState } from "preact/hooks";
 import type { Account, UsageGroup } from "../api";
 import { Button, Meter } from "../base";
-import { leftPercent, useNow, windowName } from "../parts";
+import { leftPercent, missedReading, useNow, windowName } from "../parts";
 import { quotaPace } from "../parts/pace";
 import { strings } from "../strings";
 import { accountsHash } from "./accounts.helpers";
@@ -20,7 +20,7 @@ export function UsagePace(props: { accounts?: Account[]; groups: UsageGroup[]; n
   const used = new Set(props.groups.map((g) => g.name));
   const rows = (props.accounts ?? [])
     .flatMap((a) => {
-      if (!used.has(a.id)) return [];
+      if (!used.has(a.id) || missedReading(a)) return [];
       return (a.quota?.quota.limits ?? []).flatMap((limit) => {
         const pace = quotaPace(a, limit, now);
         return pace ? [{ a, limit, pace }] : [];

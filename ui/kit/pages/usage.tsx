@@ -4,7 +4,7 @@ import { Button, Empty, LinkButton, SegmentedControl, Skeleton } from "../base";
 import { OTHER_COLOUR, type Series, StackedBars } from "../charts";
 import { Slot } from "../extensions/slot";
 import { Icon } from "../icons";
-import { Phases, timeTaken, useNaming } from "../parts";
+import { Phases, timeTaken, useNaming, useQuotaMembership } from "../parts";
 import { usePrivacy } from "../privacy";
 import { usePageRefresh, useSaidInHeader } from "../refresh";
 import { strings } from "../strings";
@@ -495,6 +495,7 @@ export function UsagePage() {
   const [address, setAddress] = useAddressQuery("usage");
   const view = viewOf(address);
   const accounts = useLoad("accounts", api.accounts);
+  useQuotaMembership(accounts.phase === "ready" ? accounts.data?.accounts : undefined);
   usePoll(accounts.reload, 60_000);
   const keys = useLoad("keys", api.clientKeys);
   const devices = useLoad("devices", api.devices);
