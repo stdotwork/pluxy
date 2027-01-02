@@ -443,6 +443,12 @@ Served by `manageroute.go`, `managechains.go`, `manageusage.go`, `managelogs.go`
 | `GET /usage/events?before=<seq>` | Single requests, newest first, from memory and then from the day files, back to `usage.keep_days`. `before=0` starts at the newest; `next` is the `before` of the next page while `more` is true. Requests brought in by an import are counted in `/usage` and left out here. `weekday` (0 is Sunday) and `hour`, in `zone` or UTC, keep the requests of that hour of the week. `min_wait_ms` keeps the requests that waited at least that long for their first word, or for the whole reply when core does not know when that came. An attempt in `tried` has `start_ms`, how long after the request arrived it began, and `took_ms` |
 | `GET`, `DELETE /logs`; `GET /request-error-logs`, `/request-error-logs/{name}`, `/request-log-by-id/{id}` | Core's log, and the logs of requests that [failed at an account](../user/usage.md#find-a-request) |
 
+In `GET /usage`, `unpriced_requests` counts requests with `cost_missing: "no_price"`.
+`unpriced_subscription_requests` counts the subset covered by a subscription, excluding
+requests marked `paid_extra`. A known cost of zero contributes to neither count.
+Buckets in `series` and `split[].series` and hours in `clock` omit each count when it is zero.
+Older cores omit both counts from buckets and hours even when the totals include them.
+
 In a usage event, `chain_step` counts from 1. The optional `chain_model` names the model on
 that step when it differs from the requested name. `upstream_model` is the name selected for
 the provider and `served_model` is the name the provider reported, when available.
