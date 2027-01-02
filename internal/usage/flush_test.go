@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -87,4 +88,27 @@ func TestSyncPutsEveryDayWrittenSinceOnTheDisk(t *testing.T) {
 	if len(synced) != 2 {
 		t.Fatalf("a second sync with nothing new synced again: %v", synced)
 	}
+}
+
+func TestSpendSnapshotWaitsForTheFirstRecordAcrossMidnight(t *testing.T) {
+	dir := t.TempDir()
+	synctest.Test(t, func(t *testing.T) {
+		c := &clock{t: time.Date(2026, 11, 18, 23, 59, 59, 0, time.UTC)}
+		w := dayWriter{dir: dir}
+		defer w.close()
+		s, err := openStore(Options{Dir: dir}, c.now, func(day string, line []byte) error {
+			time.Sleep(time.Second)
+			return w.append(day, line)
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer s.Close()
+		seq := s.Add(Event{Timestamp: c.now(), Model: "m", KeyID: "local", HomeKey: &Key{ID: "home"}, CostUSD: new(.25)})
+		c.add(2 * time.Second)
+		snap := s.SpendSnapshot(Filter{Since: c.now().AddDate(0, 0, -1)})
+		if snap.Through != seq || snap.Spent("key", "home") != .25 || snap.Requests != 1 {
+			t.Fatalf("through %d, charged %v for %d requests, want .25 for the first request", snap.Through, snap.Spent("key", "home"), snap.Requests)
+		}
+	})
 }

@@ -960,7 +960,33 @@ func (s *Store) addToOnlySummary(day string, e *Event) (bool, error) {
 	return true, nil
 }
 
-func (s *Store) listClosedDays(f Filter, todayDay string) []string {
+func (f Filter) includesDay(day string) bool {
+	start, err := time.Parse(dayLayout, day)
+	return err == nil && (f.Since.IsZero() || start.AddDate(0, 0, 1).After(f.Since)) && (f.Until.IsZero() || start.Before(f.Until))
+}
+
+func (s *Store) needsDayFlush(f Filter, todayDay string, incompleteToday bool) bool {
+	written := max(s.openSeq, s.writtenSeq.Load())
+	if written >= s.queuedSeq.Load() {
+		return false
+	}
+	if incompleteToday {
+		return true
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for day, seq := range s.daySeq {
+		if seq > written && day < todayDay && f.includesDay(day) {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *Store) listClosedDays(f Filter, todayDay string, incompleteToday bool) []string {
+	if s.needsDayFlush(f, todayDay, incompleteToday) {
+		s.Flush()
+	}
 	daySet := map[string]struct{}{}
 	addFromDir := func(dir, suffix string) {
 		entries, err := os.ReadDir(dir)
@@ -975,12 +1001,7 @@ func (s *Store) listClosedDays(f Filter, todayDay string) []string {
 			if !ok || len(stem) != len(dayLayout) || stem >= todayDay {
 				continue
 			}
-			dayTime, err := time.Parse(dayLayout, stem)
-			if err != nil {
-				continue
-			}
-			dayEnd := dayTime.AddDate(0, 0, 1)
-			if (f.Since.IsZero() || dayEnd.After(f.Since)) && (f.Until.IsZero() || dayTime.Before(f.Until)) {
+			if f.includesDay(stem) {
 				daySet[stem] = struct{}{}
 			}
 		}
@@ -1000,34 +1021,11 @@ func (s *Store) summaryDays(f Filter, todayDay string, incompleteToday bool) []*
 }
 
 func (s *Store) summaryDaysWithBoundaries(f Filter, todayDay string, incompleteToday bool, boundaries map[string]*boundaryDay) []*daySummaryFile {
-	days := s.listClosedDays(f, todayDay)
-	if (incompleteToday && s.writtenSeq.Load() < s.queuedSeq.Load()) ||
-		s.writtenSeq.Load() < s.closedQueuedSeq.Load() ||
-		s.needsClosedFlush(days) {
-		s.Flush()
-		days = s.listClosedDays(f, todayDay)
-	}
+	days := s.listClosedDays(f, todayDay, incompleteToday)
 	if len(days) == 0 {
 		return nil
 	}
 	return s.loadSummaries(days, boundaries)
-}
-
-func (s *Store) needsClosedFlush(days []string) bool {
-	if len(days) == 0 {
-		return false
-	}
-	s.sumMu.Lock()
-	defer s.sumMu.Unlock()
-	for _, day := range days {
-		if s.summaries[day] != nil {
-			continue
-		}
-		if _, err := os.Stat(filepath.Join(s.dir, summarySubdir, day+summarySuffix)); err != nil {
-			return true
-		}
-	}
-	return false
 }
 
 func (s *Store) loadDaySummaries(days []string) []*daySummaryFile {
