@@ -1222,6 +1222,7 @@
   }
 
   .setup-start {
+    overflow-wrap: anywhere;
     display: grid;
     gap: calc(var(--s) * 2);
   }

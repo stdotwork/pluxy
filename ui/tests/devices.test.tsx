@@ -185,6 +185,7 @@ function world(opts: {
   taken?: string;
   keys?: ClientKey[];
   limitKeys?: LentKey[];
+  groupChanges?: Device[];
   limitFailure?: number;
   tailscale?: NetworkMethod;
   shareError?: { code: string; message: string; fix?: string };
@@ -227,7 +228,8 @@ function world(opts: {
         const read = opts.devicesRead?.();
         return reply<T>(read ? await read : 200, snapshot);
       }
-      if (method === "PUT" && path === "/devices/group") return reply<T>(200, { changed: [] });
+      if (method === "PUT" && path === "/devices/group")
+        return reply<T>(200, { changed: opts.groupChanges?.map((device) => ({ device })) ?? [] });
       if (method === "GET" && path === "/link") {
         const read = linkReads.shift();
         const link = read ? await read : state.link;
@@ -2079,6 +2081,99 @@ test("Reconnect now asks once for the saved home and waits for link status to sh
   expect(m.text()).not.toContain("Cannot reach server");
 });
 
+test("returning to Devices keeps the pending retry, then only the remaining five seconds", async () => {
+  jest.useFakeTimers();
+  const retry = Promise.withResolvers<number>();
+  const link: LinkStatus = { ...linked, connection: "offline", reconnect_revision: "first" };
+  const w = world({ devices: standalone(), link, reconnect: retry.promise });
+  let m = await w.mount();
+  const reconnect = () => button(m.root, "Reconnect now");
+  await w.click(reconnect());
+  await m.unmount();
+  jest.advanceTimersByTime(6000);
+  m = await w.mount();
+  expect(reconnect().disabled).toBe(true);
+  expect(m.text()).toContain("Requesting a retry");
+  await w.click(reconnect());
+  await w.settle(async () => retry.resolve(202));
+  expect(m.text()).toContain("Retry requested");
+  await m.unmount();
+  jest.advanceTimersByTime(3000);
+  m = await w.mount();
+  expect(reconnect().disabled).toBe(true);
+  await w.click(reconnect());
+  expect(posts(w, "/link/reconnect/first")).toHaveLength(1);
+  await w.settle(async () => {
+    jest.advanceTimersByTime(1999);
+  });
+  expect(reconnect().disabled).toBe(true);
+  await w.settle(async () => {
+    jest.advanceTimersByTime(1);
+  });
+  expect(reconnect().disabled).toBe(false);
+});
+
+test("an unanswered reconnect times out across visits and a late reply cannot restart the cooldown", async () => {
+  jest.useFakeTimers();
+  const retry = Promise.withResolvers<number>();
+  const link: LinkStatus = { ...linked, connection: "offline", reconnect_revision: "lost" };
+  const w = world({ devices: standalone(), link, reconnect: retry.promise });
+  const first = await w.mount();
+  await w.click(button(first.root, "Reconnect now"));
+  await first.unmount();
+  jest.advanceTimersByTime(14_999);
+  const back = await w.mount();
+  const reconnect = () => button(back.root, "Reconnect now");
+  expect(reconnect().disabled).toBe(true);
+  await w.settle(async () => {
+    jest.advanceTimersByTime(1);
+  });
+  expect(reconnect().disabled).toBe(false);
+  expect(back.text()).toContain("Couldn’t request a retry");
+  await w.settle(async () => retry.resolve(202));
+  expect(reconnect().disabled).toBe(false);
+  await w.click(reconnect());
+  expect(posts(w, "/link/reconnect/lost")).toHaveLength(2);
+  expect(back.text()).toContain("Retry requested");
+});
+
+test("a retry accepted while away blocks only the same computer and revision", async () => {
+  jest.useFakeTimers();
+  const retry = Promise.withResolvers<number>();
+  const link: LinkStatus = { ...linked, connection: "offline", reconnect_revision: "same" };
+  const w = world({ devices: standalone(), link, reconnect: retry.promise });
+  const first = await w.mount();
+  await w.click(button(first.root, "Reconnect now"));
+  await first.unmount();
+  await w.settle(async () => retry.resolve(202));
+  const other = world({ devices: standalone(), link: { ...link, core_id: "d".repeat(32) } });
+  const second = await other.mount();
+  expect(button(second.root, "Reconnect now").disabled).toBe(false);
+  await second.unmount();
+  const back = await w.mount();
+  expect(button(back.root, "Reconnect now").disabled).toBe(true);
+  expect(back.text()).toContain("Retry requested");
+  w.state.link = linked;
+  await w.emit("link.changed");
+  expect(back.text()).not.toContain("Retry requested");
+  w.state.link = { ...link, reconnect_revision: "next" };
+  await w.emit("link.changed");
+  expect(button(back.root, "Reconnect now").disabled).toBe(false);
+});
+
+test("a failed retry after returning to Devices explains the failure and allows another try", async () => {
+  const retry = Promise.withResolvers<number>();
+  const link: LinkStatus = { ...linked, connection: "offline", reconnect_revision: "same" };
+  const w = world({ devices: standalone(), link, reconnect: retry.promise });
+  const first = await w.mount();
+  await w.click(button(first.root, "Reconnect now"));
+  await first.unmount();
+  const back = await w.mount();
+  await w.settle(async () => retry.resolve(503));
+  expect(back.text()).toContain("Couldn’t request a retry");
+  expect(button(back.root, "Reconnect now").disabled).toBe(false);
+});
+
 test("reconnect feedback stays with its link and never falls back to linking or unlinking", async () => {
   const retry = Promise.withResolvers<number>();
   const link: LinkStatus = { ...linked, connection: "offline", reconnect_revision: "old" };
@@ -2219,6 +2314,12 @@ test("the sidebar says this pluxy is a device of its home, with the connection",
     href: "#/devices",
     home: { id: "b".repeat(32), name: "server", panel: "http://192.168.1.20:7589/panel/" },
   });
+  expect(homeLinkStatus({ ...linked, connection: undefined })?.state).toBe("unknown");
+  for (const connection of [undefined, "connecting", "online"] as const)
+    expect(homeLinkStatus({ ...linked, connection })?.trouble).toBeUndefined();
+  const retrying = { ...linked, connection: "connecting", last_error: "server refused" } satisfies LinkStatus;
+  expect(homeLinkStatus(retrying)?.trouble).toContain("Reconnecting to home");
+  expect(homeLinkStatus(retrying)?.trouble).not.toContain("server");
   expect(homeLinkStatus({ ...linked, connection: "connecting" })?.state).toBe("unknown");
   expect(homeLinkStatus({ ...linked, connection: "offline" })).toMatchObject({
     state: "down",
@@ -3429,6 +3530,35 @@ test("removing unavailable computers keeps the group draft and still checks othe
   ]);
 });
 
+test("group save distinguishes offline computers from saved choices", async () => {
+  const member = deviceN(1, { group: "Studio" });
+  const w = world({
+    devices: home(member, { ...offlineBox, limited_to: [] }),
+    groupChanges: [member, { ...offlineBox, group: "Studio" }],
+  });
+  const m = await w.mount();
+  await w.click(button(m.root, "Studio · 1"));
+  await change(ticks(m.root)[1]);
+  await w.click(button(m.root, "Save group"));
+  expect(m.text()).toContain("Saved Studio at home.");
+  expect(m.text()).toContain("Offline computers may keep their previous access until they reconnect.");
+});
+
+test("an offline computer leaving the group keeps its access without waiting for delivery", async () => {
+  const member = deviceN(1, { group: "Studio" });
+  const w = world({
+    devices: home(member, { ...offlineBox, group: "Studio" }),
+    groupChanges: [member, offlineBox],
+  });
+  const m = await w.mount();
+  await w.click(button(m.root, "Studio · 2"));
+  await change(ticks(m.root)[1], false);
+  expect(m.text()).toContain("Keep current accounts and tool keys");
+  await w.click(button(m.root, "Save group"));
+  expect(m.text()).toContain("Saved Studio.");
+  expect(m.text()).not.toContain("until they reconnect");
+});
+
 test("a group save uses only revisions the home supports", async () => {
   const device = deviceN(1, { group: "Studio", access_revision: "one" });
   const w = world({ devices: { ...home(device), group_revisions: { Studio: "original" } } });
@@ -4255,7 +4385,12 @@ test("a linked computer with no accounts directs sharing to home, even with traf
   await w.emit("link.changed");
   expect(m.text()).not.toContain("On your home, open Devices");
   expect(m.text()).not.toContain("No provider yet");
-  expect(m.text()).toContain("Check again in Setup");
+  expect(m.text()).toContain("Check access in Setup");
+  expect(m.text()).toContain("Check that pluxy is running on your home");
+  w.state.link = { ...linked, connection: "connecting" };
+  await w.emit("link.changed");
+  expect(m.text()).toContain("Connecting to your home");
+  expect(m.text()).not.toContain("Check that pluxy is running on your home");
 });
 
 test("a borrowed account turned off here stays inspectable without traffic or an access line", async () => {
@@ -4266,7 +4401,7 @@ test("a borrowed account turned off here stays inspectable without traffic or an
   });
   const m = await w.mount();
   expect(m.text()).not.toContain("No provider yet");
-  expect(m.text()).not.toContain("No accounts from home yet");
+  expect(m.text()).not.toContain("No accounts from home");
   expect(m.text()).not.toContain("Account access");
   const provider = nodeOf(m.root, "provider:pluxy/codex");
   expect(provider.textContent).toContain("1 account turned off");

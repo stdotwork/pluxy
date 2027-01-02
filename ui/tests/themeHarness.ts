@@ -110,8 +110,13 @@ export function setup(prefs: Record<string, string> = {}, features: Feature[] = 
   const win = Object.assign(new EventTarget(), {
     matchMedia: () => ({ matches: false, addEventListener() {} }),
   });
-  const state = () =>
-    new ThemeState(host, doc as unknown as Document, [defaultTheme, terminal], win as unknown as Window);
+  const state = (sharedDoc = doc) =>
+    new ThemeState(
+      host,
+      sharedDoc as unknown as Document,
+      [defaultTheme, terminal],
+      win as unknown as Window,
+    );
   return { core, kept, doc, win, host, signedOut, state };
 }
 

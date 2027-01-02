@@ -162,6 +162,91 @@ test("a local computer filter names this computer and keeps following only its r
   expect(page.root.textContent).not.toContain("elsewhere");
 });
 
+for (const hidden of [false, true]) {
+  test(`request details identify the serving computer and distinguish keys sharing a label (hidden: ${hidden})`, async () => {
+    location.hash = "#/requests?seq=7";
+    const source = { id: "abcdef1234567890abcdef12", masked: "sk****76", label: "Claude Code" };
+    const keys = [{ id: "1234567890abcdef12345678", masked: "sk****48", label: source.label }, source];
+    const page = await mountWith(
+      <RequestsPage />,
+      (path) => {
+        if (path === "/link") return ok({ core_id: "c".repeat(32), state: "none", name: "Studio server" });
+        if (path === "/client-keys") return ok({ keys });
+        if (path.startsWith("/usage/events")) {
+          const event = { ...finished, key_id: source.id, label: source.label };
+          return ok({ enabled: true, events: [event], next: 0, more: false, lost: false });
+        }
+        return requestsAnswer(path);
+      },
+      hidden,
+    );
+    const pane = all(page.root, "aside")[0]?.textContent;
+    expect(pane).toContain(hidden ? "St***er" : "Studio server");
+    expect(pane).toContain(hidden ? "Cl***de" : "Claude Code");
+    expect(pane).toContain("abcdef");
+    expect(pane).not.toContain("123456");
+    if (hidden) {
+      expect(page.root.textContent).not.toContain("Claude Code");
+      expect(page.root.textContent).not.toContain("Studio server");
+    }
+    await page.click("Tool or key");
+    const options = all(page.root, "div").filter((el) =>
+      el.attributes.some((a) => a.name === "role" && a.value === "option"),
+    );
+    expect(options.map((el) => el.textContent)).toEqual(
+      expect.arrayContaining([expect.stringContaining("123456"), expect.stringContaining("abcdef")]),
+    );
+  });
+}
+
+test("a linked request uses the current, distinct computer name even with names hidden", async () => {
+  location.hash = "#/requests?seq=7";
+  const desk = { id: "a".repeat(32), name: "Studio-A", online: true };
+  const devices = [desk, { ...desk, id: "b".repeat(32), name: "Storage-A" }];
+  const page = await mountWith(
+    <RequestsPage />,
+    (path) => {
+      if (path === "/devices") return ok({ linking: { open: false }, devices, requests: [], accounts: [] });
+      if (path.startsWith("/usage/events")) {
+        const event = { ...finished, device: desk.id, device_name: "Before rename" };
+        return ok({ enabled: true, events: [event], next: 0, more: false, lost: false });
+      }
+      return requestsAnswer(path);
+    },
+    true,
+  );
+  expect(all(page.root, "aside")[0]?.textContent).toContain("Ran on S***A · aaaaaa");
+  expect(page.root.textContent).not.toContain("Studio-A");
+});
+
+test("an open request follows a computer rename and a refresh without losing its local filter", async () => {
+  const here = "c".repeat(32);
+  location.hash = `#/requests?seq=7&device=${here}`;
+  let name = "Studio";
+  const page = await mountWith(
+    <RefreshFrame>
+      <RequestsPage />
+    </RefreshFrame>,
+    (path) => {
+      if (path !== "/link") return requestsAnswer(path);
+      return name ? ok({ core_id: here, state: "none", name }) : unavailable;
+    },
+  );
+  const pane = () => all(page.root, "aside")[0]?.textContent;
+  expect(pane()).toContain("Ran on Studio");
+  name = "Desk";
+  await page.hear("link.changed");
+  expect(pane()).toContain("Ran on Desk");
+  name = "Laptop";
+  await page.click("Refresh");
+  expect(pane()).toContain("Ran on Laptop");
+  name = "";
+  await page.hear("link.changed");
+  expect(pane()).toContain("Ran on this pluxy server");
+  expect(page.root.textContent).toContain("This computer");
+  expect(page.root.textContent).not.toContain(here);
+});
+
 test("a setting changed during the first read shows once the stream opens, whatever the first read says", async () => {
   location.hash = "#/requests?seq=7";
   const old = Promise.withResolvers<Answer>();

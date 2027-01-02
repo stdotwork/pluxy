@@ -76,6 +76,11 @@ func deref(p *int64) int64 {
 	return *p
 }
 
+type Key struct {
+	ID    string
+	Label string
+}
+
 type Event struct {
 	SpendID       string `json:"-"`
 	bill          billable
@@ -121,8 +126,16 @@ type Event struct {
 	Reported       *float64 `json:"-"`
 	PublicID       string   `json:"-"`
 	LinkGeneration uint64   `json:"-"`
+	HomeKey        *Key     `json:"-"`
 
 	recorded time.Time
+}
+
+func (e *Event) homeKeyID() string {
+	if e.HomeKey != nil && e.HomeKey.ID != e.KeyID {
+		return e.HomeKey.ID
+	}
+	return ""
 }
 
 func TimedAttempt(t llm.Tried, start, begun time.Time) llm.Tried {
@@ -192,6 +205,7 @@ func (f Filter) matchDevice(id, name string) bool {
 }
 
 type Store struct {
+	spendMu   sync.Mutex
 	mu        sync.Mutex
 	onAdd     func(Event)
 	ring      []Event
@@ -310,6 +324,10 @@ func (s *Store) Keep(e Event) (uint64, bool) {
 }
 
 func (s *Store) add(e Event, keep bool) (uint64, Event, func(Event), bool) {
+	if e.CostUSD != nil && *e.CostUSD > 0 && !e.Subscription() {
+		s.spendMu.Lock()
+		defer s.spendMu.Unlock()
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.expire()
@@ -571,11 +589,13 @@ const (
 var dimensions = [5]Dimension{ByModel, ByProvider, ByAccount, ByKey, ByDevice}
 
 type Detail struct {
-	Calendar bool
-	Split    Dimension
-	Flows    bool
-	Clock    bool
-	Zone     *time.Location
+	OmitGroups bool
+	spending   bool
+	Calendar   bool
+	Split      Dimension
+	Flows      bool
+	Clock      bool
+	Zone       *time.Location
 }
 
 const maxSplit = 24
@@ -610,7 +630,24 @@ type ClockHour struct {
 
 type Snapshot struct {
 	Summary
-	Through uint64
+	Through     uint64
+	sharedSpend map[string]float64
+}
+
+func (s Snapshot) Spent(by, id string) float64 {
+	groups := s.Accounts
+	var usd float64
+	if by == "key" {
+		groups = s.Keys
+		usd = s.sharedSpend[id]
+	}
+	for _, group := range groups {
+		if group.Name == id {
+			usd += group.CostUSD
+			break
+		}
+	}
+	return roundUSD(usd)
 }
 
 type Summary struct {
@@ -640,10 +677,16 @@ func (s *Store) Summarize(f Filter, bucket time.Duration, buckets int) Summary {
 }
 
 func (s *Store) SummarizeDetail(f Filter, bucket time.Duration, buckets int, detail Detail) Summary {
-	return s.Snapshot(f, bucket, buckets, detail).Summary
+	return s.snapshot(f, bucket, buckets, detail).Summary
 }
 
-func (s *Store) Snapshot(f Filter, bucket time.Duration, buckets int, detail Detail) Snapshot {
+func (s *Store) SpendSnapshot(f Filter) Snapshot {
+	s.spendMu.Lock()
+	defer s.spendMu.Unlock()
+	return s.snapshot(f, time.Hour, 0, Detail{spending: true})
+}
+
+func (s *Store) snapshot(f Filter, bucket time.Duration, buckets int, detail Detail) Snapshot {
 	for mark := s.summarizedToday(); ; mark = (todayMark{}) {
 		if sum, ok := s.summarize(f, bucket, buckets, detail, mark); ok {
 			return sum
@@ -733,7 +776,7 @@ func (s *Store) summarize(f Filter, bucket time.Duration, buckets int, detail De
 		window = resolveWindow(f, nowUTC, oldest, bucket, buckets, detail.Zone)
 	}
 	state := summaryState{Series: make([]Bucket, len(window.starts)), window: window,
-		groups: [5]map[string]*Group{{}, {}, {}, {}, {}}, detail: newDetailState(detail)}
+		groups: [5]map[string]*Group{{}, {}, {}, {}, {}}, omitGroups: detail.OmitGroups, detail: newDetailState(detail)}
 	for i, start := range window.starts {
 		state.Series[i].Start = start.UTC()
 	}
@@ -761,22 +804,26 @@ func (s *Store) summarize(f Filter, bucket time.Duration, buckets int, detail De
 			}
 			state.Totals.addRow(r)
 			names := [5]string{r.Model, r.Provider, r.Account, r.KeyID, r.Device}
-			for g, name := range names {
-				if name == "" {
-					continue
+			if !state.omitGroups {
+				for g, name := range names {
+					if name == "" {
+						continue
+					}
+					state.groupFor(g, name, r.Provider, r.DeviceName).addRow(r)
 				}
-				state.groupFor(g, name, r.Provider, r.DeviceName).addRow(r)
 			}
 			b := hour.bucket
 			if r.afterMidnight {
 				b = hour.afterMidnight
 			}
-			state.addDetail(names, b, hour.clock, r.bucket())
+			state.addDetail(names, r.HomeKeyID, b, hour.clock, r.bucket())
 		}
 	}
 
-	for device, name := range today.deviceNames {
-		state.groups[4][device].Label = name
+	if !state.omitGroups {
+		for device, name := range today.deviceNames {
+			state.groups[4][device].Label = name
+		}
 	}
 	for i := range todayEvents {
 		if e := &todayEvents[i]; f.match(e) {
@@ -816,16 +863,17 @@ func (s *Store) summarize(f Filter, bucket time.Duration, buckets int, detail De
 	if detail.Clock {
 		sum.ClockBasis = ClockBasis
 	}
-	return Snapshot{Summary: sum, Through: through}, true
+	return Snapshot{Summary: sum, Through: through, sharedSpend: state.detail.sharedSpend}, true
 }
 
 type summaryState struct {
 	Totals
-	Series    []Bucket
-	window    seriesWindow
-	groups    [5]map[string]*Group
-	lastGroup [5]*Group
-	detail    detailState
+	Series     []Bucket
+	window     seriesWindow
+	groups     [5]map[string]*Group
+	lastGroup  [5]*Group
+	omitGroups bool
+	detail     detailState
 }
 
 type reportHour struct {
@@ -877,16 +925,21 @@ func (state *summaryState) groupFor(g int, name, provider, device string) *Group
 func (state *summaryState) addEvent(e *Event) {
 	state.Totals.add(e)
 	names := [5]string{e.Model, e.Provider, e.Account, e.KeyID, e.Device}
-	for g, name := range names {
-		if name == "" {
-			continue
+	if !state.omitGroups {
+		for g, name := range names {
+			if name == "" {
+				continue
+			}
+			state.groupFor(g, name, e.Provider, e.DeviceName).add(e)
 		}
-		state.groupFor(g, name, e.Provider, e.DeviceName).add(e)
 	}
-	state.addDetail(names, state.window.at(e.Timestamp), state.detail.clockAt(e.Timestamp), e.bucket())
+	state.addDetail(names, e.homeKeyID(), state.window.at(e.Timestamp), state.detail.clockAt(e.Timestamp), e.bucket())
 }
 
-func (state *summaryState) addDetail(names [5]string, b int, clock *Bucket, part Bucket) {
+func (state *summaryState) addDetail(names [5]string, homeKeyID string, b int, clock *Bucket, part Bucket) {
+	if state.detail.sharedSpend != nil && homeKeyID != "" {
+		state.detail.sharedSpend[homeKeyID] += part.CostUSD
+	}
 	state.detail.addFlow(names, part)
 	if clock != nil {
 		clock.add(part)

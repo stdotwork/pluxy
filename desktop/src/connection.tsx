@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from "preact/hooks";
 import { Info, StateChip } from "../../ui/kit/base";
 import { Button as Control } from "../../ui/kit/base/button";
 import { Icon } from "../../ui/kit/icons";
+import { usePrivacy } from "../../ui/kit/privacy";
 import { rich, strings } from "../../ui/kit/strings";
 import { Button, Notice, PageHead, useCopy, useKit } from "../../ui/kit/ui";
 import { ConnectForm } from "./connectForm";
@@ -15,6 +16,7 @@ import {
   type Pane,
   paneOf,
   plainError,
+  shownAddress,
   stateHeading,
   WHERE,
   whoRuns,
@@ -92,14 +94,15 @@ const fill = (text: string, values: Record<string, string | number>) =>
 
 function Address(props: { value: string }) {
   const { state, copy } = useCopy(props.value);
+  const shown = shownAddress(props.value, usePrivacy());
   return (
     <span class="where-address">
-      <span>{props.value}</span>
+      <span>{shown}</span>
       <Control
         variant="ghost"
         size="small"
         icon={state === "copied" ? "check" : "copy"}
-        label={`${WHERE.copy} ${props.value}`}
+        label={`${WHERE.copy} ${shown}`}
         onClick={copy}
       >
         {state === "copied" ? WHERE.copied : WHERE.copy}
@@ -187,6 +190,7 @@ function Now(props: { connection: Connection; onChange: (c: Connection) => void 
   const c = props.connection;
   const { host } = useKit();
   const pane = paneOf(c);
+  const privacy = usePrivacy();
   const { busy, asked, problem, run, label } = useConnectionActions(props);
   const opensPanel =
     c.mode === "managed" && !pane && c.signed_in && Boolean(c.local_key) && c.core?.state === "running";
@@ -199,7 +203,7 @@ function Now(props: { connection: Connection; onChange: (c: Connection) => void 
     ? t(c.home === undefined ? "lost" : "lostHome")
     : !pane && tailscaleOff
       ? t("tailscaleOff")
-      : stateHeading(c);
+      : stateHeading(c, privacy);
   const chip = tone === "danger" ? "bad" : tone === "neutral" ? "muted" : tone;
 
   let act: Command | "sign-out" | undefined;
@@ -299,7 +303,7 @@ function Where(props: { connection: Connection; onChange: (c: Connection) => voi
       setBusy(false);
     }
   }
-  const stops = leaves(c);
+  const switching = leaves(c, usePrivacy());
   const currentHere = c.mode === "managed" && !needsProgram;
   const currentThere = c.mode === "local" || c.mode === "remote";
   return (
@@ -328,7 +332,7 @@ function Where(props: { connection: Connection; onChange: (c: Connection) => voi
           </label>
           {choice === "here" && c.mode !== "managed" && (
             <div class="where-choice-body">
-              {stops && <p class="where-line">{stops}</p>}
+              {switching && <p class="where-line">{switching}</p>}
               <div class="where-action">
                 <Button variant="primary" disabled={busy} onClick={switchHere}>
                   {busy ? WHERE.switching : WHERE.switchHere}
@@ -360,7 +364,7 @@ function Where(props: { connection: Connection; onChange: (c: Connection) => voi
           </label>
           {choice === "there" && (
             <div class="where-choice-body">
-              {c.mode === "managed" && stops && <p class="where-line">{stops}</p>}
+              {c.mode === "managed" && switching && <p class="where-line">{switching}</p>}
               <ConnectForm connection={c} onChange={props.onChange} submit="Connect" />
             </div>
           )}

@@ -373,23 +373,28 @@ test("a key core refuses signs the person out when they act, not when the state 
   expect(signedOut).toBe(1);
 });
 
-test("the plan badge pick is kept on this device and read back", () => {
+test("the plan badge pick is kept on this device and read back after acceptance", async () => {
   const s = setup();
-  s.state().set({ plans: "ink" });
+  const themes = s.state();
+  themes.set({ plans: "ink" });
+  await until(() => themes.appearanceSave?.saving === false);
   expect(JSON.parse(s.kept.get("choices") ?? "{}")).toMatchObject({ plans: "ink" });
   const again = s.state();
   expect(again.choices.plans).toBe("ink");
   expect(again.resolved.tokens["tier.look"]).toBe("ink");
 });
 
-test("clearing the plan badge pick removes it, here and for the next ThemeState", () => {
+test("clearing the plan badge pick removes it, here and for the next ThemeState", async () => {
   const s = setup();
-  s.state().set({ plans: "metal" });
+  const first = s.state();
+  first.set({ plans: "metal" });
+  await until(() => first.appearanceSave?.saving === false);
   const themes = s.state();
   expect(themes.choices.plans).toBe("metal");
   themes.set({ plans: undefined });
   expect("plans" in themes.choices).toBe(false);
   expect(themes.resolved.tokens["tier.look"]).toBe("accent");
+  await until(() => themes.appearanceSave?.saving === false);
   expect(JSON.parse(s.kept.get("choices") ?? "{}")).not.toHaveProperty("plans");
   expect(s.state().choices.plans).toBeUndefined();
 });
@@ -506,6 +511,158 @@ test("a change core refuses is said, not hidden", async () => {
       ? { status: 400, error: { code: "invalid_request", message: "mode is not valid" } }
       : undefined;
   themes.set({ appearance: "light" });
-  await until(() => themes.problem !== undefined);
-  expect(themes.problem).toContain("mode is not valid");
+  await until(() => themes.appearanceSave?.error !== undefined);
+  expect(themes.appearanceSave?.error).toContain("mode is not valid");
+  expect(themes.problem).toBeUndefined();
+});
+
+test("a failed appearance write can recover when core first stores this window's choices", async () => {
+  const s = setup();
+  const themes = s.state();
+  const call = s.host.call;
+  s.host.call = async (method, path, body) => {
+    if (method === "PATCH" && path === "/appearance") throw new Error("connection lost");
+    return call(method, path, body);
+  };
+  themes.set({ appearance: "dark" });
+  await until(() => themes.appearanceSave?.error !== undefined);
+  expect(themes.appearanceSave?.error).toContain("cannot reach pluxy");
+  s.host.call = call;
+  await themes.refresh();
+  expect(s.core.appearance.mode).toBe("dark");
+  expect(themes.appearanceSave?.error).toBeUndefined();
+});
+
+test("a choice rejected at sign-out is never sent to a new computer", async () => {
+  const a = setup();
+  const b = setup();
+  b.host.prefs = a.host.prefs;
+  const first = a.state();
+  const off = first.connect(a.host.signOut);
+  await first.refresh();
+  a.core.instead = (method, path) =>
+    method === "PATCH" && path === "/appearance" ? { status: 401 } : undefined;
+  first.set({ appearance: "dark" });
+  await until(() => a.signedOut.times === 1);
+  off();
+  const second = b.state();
+  await second.refresh();
+  expect(b.core.count("PATCH /appearance")).toBe(0);
+  expect(second.choices.appearance).toBe("system");
+});
+
+test("switching while a save is pending carries only local CSS and ignores the late reply", async () => {
+  const a = setup();
+  const b = setup();
+  b.host.prefs = a.host.prefs;
+  const first = a.state();
+  const off = first.connect();
+  await first.refresh();
+  const release = Promise.withResolvers<void>();
+  const started = Promise.withResolvers<void>();
+  const call = a.host.call;
+  a.host.call = async (method, path, body) => {
+    if (method === "PATCH" && path === "/appearance") {
+      started.resolve();
+      await release.promise;
+    }
+    return call(method, path, body);
+  };
+  first.setLayout("nav", "rail");
+  await started.promise;
+  first.set({ css: "body { margin: 1px }" });
+  expect(first.choices.layout).toEqual({ nav: "rail" });
+  off();
+  const second = b.state();
+  await second.refresh();
+  expect(second.choices.css).toBe("body { margin: 1px }");
+  expect(b.core.count("PATCH /appearance")).toBe(0);
+  second.set({ plans: "ink", css: "body { margin: 2px }" });
+  await until(() => second.appearanceSave?.saving === false);
+  release.resolve();
+  await until(() => first.appearanceSave?.saving === false);
+  expect(a.core.appearance.layout).toEqual({ nav: "rail" });
+  expect(b.state().choices).toEqual(second.choices);
+});
+
+test("a later rejection keeps the earlier accepted snapshot, and retry commits the preview", async () => {
+  const s = setup();
+  const themes = s.state();
+  const pending = Promise.withResolvers<void>();
+  const started = Promise.withResolvers<void>();
+  const call = s.host.call;
+  let writes = 0;
+  s.host.call = async (method, path, body) => {
+    if (method === "PATCH" && path === "/appearance") {
+      writes++;
+      if (writes === 1) {
+        started.resolve();
+        await pending.promise;
+      } else if (writes === 2) return { status: 422 };
+    }
+    return call(method, path, body);
+  };
+  themes.set({ appearance: "dark" });
+  await started.promise;
+  themes.set({ density: "1.25" });
+  themes.set({ css: "body { margin: 3px }" });
+  pending.resolve();
+  await until(() => themes.appearanceSave?.error !== undefined);
+  expect(themes.choices.density).toBe("1.25");
+  const accepted = s.state().choices;
+  expect(accepted.appearance).toBe("dark");
+  expect(accepted.density).toBeUndefined();
+  expect(accepted.css).toBe("body { margin: 3px }");
+  themes.retryAppearance();
+  await until(() => themes.appearanceSave?.saving === false);
+  expect(s.state().choices).toEqual(themes.choices);
+});
+
+test("offline edits preview locally without replacing the last accepted choices", async () => {
+  const s = setup({ choices: JSON.stringify({ appearance: "light", plans: "ink" }) });
+  const themes = s.state();
+  s.core.instead = () => ({ status: 0 });
+  themes.set({ appearance: "dark" });
+  await until(() => themes.appearanceSave?.error !== undefined);
+  themes.setSafe(true);
+  themes.set({ css: "body { margin: 0 }" });
+  expect(themes.choices.appearance).toBe("dark");
+  expect(s.state().choices).toMatchObject({
+    appearance: "light",
+    plans: "ink",
+    safe: true,
+    css: "body { margin: 0 }",
+  });
+});
+
+test("a late appearance read cannot repaint the new computer or replace its cached theme", async () => {
+  const a = setup();
+  const b = setup();
+  b.host.prefs = a.host.prefs;
+  const first = a.state();
+  const off = first.connect();
+  await first.refresh();
+  const started = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const call = a.host.call;
+  a.host.call = async (method, path, body) => {
+    if (method === "GET" && path === "/appearance") {
+      started.resolve();
+      await release.promise;
+    }
+    return call(method, path, body);
+  };
+  a.core.current = "pluxy/terminal";
+  Object.assign(a.core.appearance, { saved: true, mode: "dark" });
+  const stale = first.refresh();
+  await started.promise;
+  off();
+  Object.assign(b.core.appearance, { saved: true, mode: "light" });
+  const second = b.state(a.doc);
+  await second.refresh();
+  expect(a.doc.documentElement.dataset).toMatchObject({ appearance: "light" });
+  release.resolve();
+  await stale;
+  expect(a.doc.documentElement.dataset).toMatchObject({ appearance: "light" });
+  expect(applied(a.kept).id).toBe("pluxy/default");
 });

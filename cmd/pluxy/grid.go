@@ -6,11 +6,12 @@ import (
 )
 
 type column struct {
-	head  string
-	right bool
-	min   int
-	drop  int
-	wraps bool
+	head   string
+	right  bool
+	min    int
+	drop   int
+	wraps  bool
+	middle bool
 }
 
 const columnGap = 2
@@ -34,25 +35,24 @@ func fitGrid(cols []column, rows [][]line, width int) []line {
 			shown = append(shown, i)
 		}
 	}
-	natural := func(i int) int {
+	size := make([]int, len(cols))
+	least := make([]int, len(cols))
+	for _, i := range shown {
 		w := textWidth(cols[i].head)
 		for _, r := range rows {
 			if i < len(r) && !spansGrid(cols, r) {
 				w = max(w, r[i].width())
 			}
 		}
-		return w
-	}
-	least := func(i int) int {
+		size[i], least[i] = w, w
 		if m := cols[i].min; m > 0 {
-			return min(m, natural(i))
+			least[i] = min(m, w)
 		}
-		return natural(i)
 	}
-	total := func(size func(int) int) int {
+	total := func(widths []int) int {
 		n := columnGap * (len(shown) - 1)
 		for _, i := range shown {
-			n += size(i)
+			n += widths[i]
 		}
 		return n
 	}
@@ -68,15 +68,10 @@ func fitGrid(cols []column, rows [][]line, width int) []line {
 		}
 		shown = slices.Delete(shown, worst, worst+1)
 	}
-	size := map[int]int{}
-	for _, i := range shown {
-		size[i] = natural(i)
-	}
-	fitted := func(i int) int { return size[i] }
-	for width > 0 && total(fitted) > width {
+	for width > 0 && total(size) > width {
 		widest := -1
 		for _, i := range shown {
-			if size[i] > least(i) && (widest < 0 || size[i]-least(i) > size[widest]-least(widest)) {
+			if size[i] > least[i] && (widest < 0 || size[i]-least[i] > size[widest]-least[widest]) {
 				widest = i
 			}
 		}
@@ -105,7 +100,26 @@ func fitGrid(cols []column, rows [][]line, width int) []line {
 
 func spansGrid(cols []column, row []line) bool { return len(row) == 1 && len(cols) > 1 }
 
-func gridRow(cols []column, shown []int, size map[int]int, row []line) []line {
+func (l line) cutMiddle(width int) line {
+	if l.width() <= width || width < 3 {
+		return l.cut(width)
+	}
+	last := l[len(l)-1]
+	suffix := []rune(escapeTableCell(last.text))
+	start, used := len(suffix), 0
+	for start > 0 {
+		w := runeWidth(suffix[start-1])
+		if used+w > (width-1)/2 {
+			break
+		}
+		used += w
+		start--
+	}
+	last.text = string(suffix[start:])
+	return append(l.cut(width-used), last)
+}
+
+func gridRow(cols []column, shown []int, size []int, row []line) []line {
 	cells := make([][]line, len(shown))
 	high := 1
 	for at, i := range shown {
@@ -115,6 +129,8 @@ func gridRow(cols []column, shown []int, size map[int]int, row []line) []line {
 		}
 		if cols[i].wraps {
 			cells[at] = cell.wrap(size[i])
+		} else if cols[i].middle {
+			cells[at] = []line{cell.cutMiddle(size[i])}
 		} else {
 			cells[at] = []line{cell.cut(size[i])}
 		}

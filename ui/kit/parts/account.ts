@@ -176,6 +176,21 @@ export function packageTitle(id: string, packages?: readonly Pick<Package, "id" 
   return packages?.find((p) => p.id === id)?.title?.trim() || packageName(id);
 }
 
+export function requestKeyName(
+  id: string | undefined,
+  keys: ClientKey[] | undefined,
+  label: string | undefined,
+  mask: (name: string) => string = (name) => name,
+) {
+  const name = keyName(id, keys, label, mask);
+  if (!id || !name) return name;
+  if (!keys?.some((k) => k.id !== id && k.label && mask(k.label.trim()) === name)) return name;
+  let length = 6;
+  while (length < id.length && keys.some((k) => k.id !== id && k.id.startsWith(id.slice(0, length))))
+    length++;
+  return `${name} · ${id.slice(0, length)}`;
+}
+
 export type RequestSource = { kind: "package"; id: string; name: string } | { kind: "key"; name: string };
 
 export function requestSource(args: {
@@ -187,7 +202,7 @@ export function requestSource(args: {
   const { event, keys, packages, mask } = args;
   if (event.package)
     return { kind: "package", id: event.package, name: packageTitle(event.package, packages) };
-  const name = keyName(event.key_id, keys, event.label, mask);
+  const name = requestKeyName(event.key_id, keys, event.label, mask);
   return name === undefined ? undefined : { kind: "key", name };
 }
 

@@ -414,3 +414,15 @@ test("Refresh reads status on About and models on Models", async () => {
   await press(buttonIn(mod.root, "Refresh"));
   expect(w.calls.filter((c) => c === "GET /models")).toHaveLength(2);
 });
+
+test("About hides the computer in the address and Copy label but copies the full address", async () => {
+  const address = "https://studio.test:7589";
+  const w = world({ address, privacy: true });
+  const m = await w.about({ appVersion: async () => "0.4.2" });
+  expect(factRows(m.root).Address).toContain("https://st***st:7589");
+  expect(m.text()).not.toContain("studio.test");
+  const copy = all(m.root, "button").find((b) => attribute(b, "aria-label") === "Copy https://st***st:7589");
+  if (!copy) throw new Error("no masked Copy button");
+  await press(copy);
+  expect(w.copied).toEqual([address]);
+});

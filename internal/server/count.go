@@ -109,7 +109,7 @@ func serveCount(w http.ResponseWriter, r *http.Request, g *Generation, f countFo
 	if cancelledBeforeRouting(w, r, f.clientFormat, nil) {
 		return
 	}
-	rr := g.routeRequest(r, req, body)
+	rr := g.routeRequest(r, req, body, nil)
 	rr.Count = true
 	used := usedResources(f.format, body)
 	if f.format == llm.FormatAnthropicMessages {

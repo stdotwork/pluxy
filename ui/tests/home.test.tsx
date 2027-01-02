@@ -959,14 +959,17 @@ describe("the page", () => {
     let reply = ok({ ...linked, providers: [{ id: codex, state: "needs_ok" }] });
     const page = await mount([{ ...good, accounts: list() }], { link: () => reply });
     expect(page.text()).toContain("Check providers in Devices");
-    expect(page.text()).not.toContain("No accounts from home yet");
+    expect(page.text()).not.toContain("No accounts from home");
     reply = ok(linked);
     await page.emit({ type: "link.changed" });
-    expect(page.text()).toContain("No accounts from home yet");
+    expect(page.text()).toContain("No accounts from home");
+    expect(page.text()).not.toContain("No accounts from home yet");
     reply = hiccup;
     await page.emit({ type: "link.changed" });
-    expect(page.text()).not.toContain("No accounts from home yet");
-    expect(page.text()).toContain("Check again in Setup");
+    expect(page.text()).not.toContain("No accounts from home");
+    expect(page.text()).toContain("Check access in Setup");
+    expect(page.text()).toContain("Connection status unavailable");
+    expect(page.text()).not.toContain("Check that pluxy is running on your home");
   });
 
   test("a linked Overview follows loss of home and never presents a cached link as online", async () => {
@@ -1784,6 +1787,34 @@ describe("the page", () => {
     forgetWindows();
   });
 
+  test("a failed refresh marks last known setup steps until a successful retry", async () => {
+    let setup = ok({ found: { clients: [], imports: [] }, picks: [] });
+    const page = await mount([good], {
+      prefs: new Map([["setup-later", "http://127.0.0.1:8318"]]),
+      setup: () => setup,
+    });
+    const card = () => parts(page.root, "setup-later")[0];
+    expect(card()?.textContent).toContain("1 step left.");
+    setup = hiccup;
+    await act(async () => void page.hub.refresh());
+    await settle();
+    expect(card()?.textContent).toContain("last known");
+    expect(card()?.textContent).toContain("1 step left.");
+    setup = ok({
+      found: {
+        clients: [
+          { id: "claude-code", name: "Claude Code", installed: true, state: "configured", config: "" },
+        ],
+        imports: [],
+      },
+      picks: [],
+    });
+    await page.click(button(page.root, "Try again"));
+    expect(card()?.textContent).toBeUndefined();
+    const state = page.hub.state();
+    expect(state.offered && state.unread.map((u) => u.what)).not.toContain("setup");
+  });
+
   for (const linked of [false, true]) {
     test(`the setup reminder follows the last ${linked ? "shared" : "local"} account on Overview`, async () => {
       jest.useFakeTimers();
@@ -1810,7 +1841,7 @@ describe("the page", () => {
           for (let i = 0; i < 5; i++) await page.emit({ type: "account.changed" });
           await page.refresh();
           expect(page.text().includes("Which AI account should pluxy use?")).toBe(!active && !linked);
-          expect(page.text().includes("No accounts from home yet")).toBe(!active && linked);
+          expect(page.text().includes("No accounts from home")).toBe(!active && linked);
           if (linked && !active) {
             const links = all(page.root, "a").map((a) => attr(a, "href"));
             expect(links).toContain("#/setup?link");

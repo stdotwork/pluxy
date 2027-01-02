@@ -25,7 +25,7 @@ import {
   whyOf,
 } from "../kit/pages/activity";
 import { usageKeyName } from "../kit/pages/usageNames";
-import { keyName, timeTaken } from "../kit/parts";
+import { keyName, requestKeyName, timeTaken } from "../kit/parts";
 import { backWhen } from "../kit/parts/account";
 import { currentId, type PageDef } from "../kit/shell";
 
@@ -344,6 +344,12 @@ test("a failed request's trace links to its log; one that succeeded links only w
   expect(traceMode({ failed: false }, true)).toBe("link");
   expect(traceMode({ failed: false }, false)).toBe("text");
   expect(traceMode({ failed: false }, undefined)).toBe("text");
+});
+
+test("same-label request keys stay distinguishable when their first six ID characters match", () => {
+  const a = { id: "1234567890abcdef12345678", masked: "sk****48", label: "Codex" };
+  const b = { id: "1234567890abcdef12345679", masked: "sk****41", label: "Codex" };
+  expect(requestKeyName(a.id, [a, b], a.label)).not.toEqual(requestKeyName(b.id, [a, b], b.label));
 });
 
 test("a key is shown by its label, else as Key sk…48, and a key not on this pluxy says so", () => {

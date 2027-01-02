@@ -81,7 +81,7 @@ const t = strings("deviceGroups", {
   retry: "Retry preview",
   pending: "Refreshing the access preview…",
   saved: "Saved {name}.",
-  savedHome: "Saved {name} at home.",
+  savedHome: "Saved {name} at home. Offline computers may keep their previous access until they reconnect.",
   dissolved: "The group is gone. Each computer kept its account and key choices.",
 });
 

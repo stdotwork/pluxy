@@ -89,7 +89,7 @@ const t = strings("setupAccounts", {
   unknown: "Could not check the link and accounts. Try again or open Devices.",
   lost: "Your home is not answering. Check that pluxy is running there and both computers can reach each other.",
   connecting: "Connecting to your home…",
-  none: "No accounts from home yet.",
+  none: "No accounts from home.",
   local: "An account on {device} is ready.",
   share:
     "On {home}, open Devices and select {device}. If it belongs to a group, open the group, choose accounts for all members and select Save group. Otherwise, choose an account under Accounts from home and select Save access.",

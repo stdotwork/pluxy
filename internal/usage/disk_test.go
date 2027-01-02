@@ -1221,3 +1221,47 @@ func TestADayNobodyLookedAtKeepsItsTotalsWhenItsRecordsAreRemoved(t *testing.T) 
 		t.Fatalf("%d requests, want 1", got.Requests)
 	}
 }
+
+func TestSharedSpendStaysPrivateAcrossClosedDays(t *testing.T) {
+	dir := t.TempDir()
+	now := time.Date(2026, 11, 19, 12, 0, 0, 0, time.UTC)
+	c := &clock{t: now}
+	open := func() *Store {
+		t.Helper()
+		s, err := openStore(Options{Dir: dir}, c.now, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	s := open()
+	home := &Key{ID: "home-only-id", Label: "Home label"}
+	e := Event{Timestamp: now, Model: "m", Account: "a", KeyID: "local", HomeKey: home, CostUSD: new(0.12)}
+	s.Add(e)
+	e.AccountKind = KindSubscription
+	s.Add(e)
+	e.AccountKind, e.HomeKey = "", nil
+	s.Add(e)
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	c.add(48 * time.Hour)
+	s = open()
+	defer s.Close()
+	f := Filter{Since: now.Truncate(24 * time.Hour), Until: c.now()}
+	snap := s.SpendSnapshot(f)
+	if snap.Spent("key", home.ID) != .12 || snap.Spent("key", "local") != .24 || snap.Spent("account", "a") != .24 {
+		t.Fatalf("home %v local %v account %v", snap.Spent("key", home.ID), snap.Spent("key", "local"), snap.Spent("account", "a"))
+	}
+	sum := s.Summarize(f, time.Hour, 0)
+	if sum.Requests != 3 || sum.CostUSD != .24 || len(sum.Keys) != 1 || sum.Keys[0].Name != "local" || sum.Keys[0].Requests != 3 {
+		t.Fatalf("usage doubled or split: %+v", sum)
+	}
+	var out strings.Builder
+	if err := s.Export(f, &out); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Count(out.String(), "\n") != 3 || strings.Contains(out.String(), home.ID) || strings.Contains(out.String(), home.Label) {
+		t.Fatalf("unexpected export %s", out.String())
+	}
+}

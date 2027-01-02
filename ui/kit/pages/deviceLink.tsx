@@ -12,7 +12,7 @@ import type {
 } from "../api/devices";
 import { Button, StateChip } from "../base";
 import { homePanel } from "../homeLink";
-import type { Reply } from "../host";
+import { answerWithin, type Reply } from "../host";
 import { Icon } from "../icons";
 import { isEveryHost, isLoopbackHost } from "../loopback";
 import { usePrivacy } from "../privacy";
@@ -24,7 +24,9 @@ import { Panel, Section } from "./detailPane";
 import { StatusLine } from "./devicePanel";
 import { codeEnd, homeName, type LinkInput, readLinkInput, withPort } from "./devices.helpers";
 import { useHere } from "./devicesMap";
+import { READ_MS } from "./home.helpers";
 import { SettingGroup } from "./settingGroup";
+import { viewCache } from "./visits";
 
 const t = strings("deviceLink", {
   linkTo: "Link to your home",
@@ -779,30 +781,68 @@ export function Waiting(props: { link: LinkStatus; reload: () => void }) {
 const linkKey = (l: LinkStatus) =>
   `${l.home?.core_id}:${l.linked_at}:${l.switch_revision}:${l.switch_with_code}`;
 
-function ReconnectHome(props: { revision: string; connecting: boolean; reload: () => void }) {
-  const { api } = useKit();
-  const act = useLinkRun(props.reload, (r) => ({ text: t(r.status === 409 ? "changed" : "retryFailed") }));
-  const [requested, setRequested] = useState(false);
-  useEffect(() => {
-    if (!requested) return;
-    const timer = setTimeout(() => setRequested(false), 5000);
-    return () => clearTimeout(timer);
-  }, [requested]);
-  const disabled = act.busy || requested || props.connecting;
+type RetryState = "idle" | "requesting" | "requested" | "changed" | "retryFailed";
+
+const retries = viewCache(() => {
+  let state: RetryState = "idle";
+  const listeners = new Set<(state: RetryState) => void>();
+  return {
+    listeners,
+    current: () => state,
+    set(next: RetryState) {
+      state = next;
+      for (const notify of listeners) notify(next);
+    },
+  };
+});
+
+function ReconnectHome(props: {
+  session: string;
+  revision: string;
+  connecting: boolean;
+  reload: () => void;
+}) {
+  const { host, api, unauthorized } = useKit();
+  const attempt = retries(host, props.session);
+  const state = attempt.current();
+  const [, redraw] = useState(0);
+  useLayoutEffect(() => {
+    const update = (next: RetryState) => {
+      redraw((n) => n + 1);
+      if (next !== "requesting" && next !== "idle") props.reload();
+    };
+    attempt.listeners.add(update);
+    return () => attempt.listeners.delete(update);
+  }, [attempt, props.reload]);
+  const busy = state === "requesting";
+  const disabled = busy || state === "requested" || props.connecting;
   const retry = async () => {
-    if (disabled) return;
-    const r = await act.run(() => api.reconnectHome(props.revision));
-    if (r?.status === 202) setRequested(true);
+    if (disabled || attempt.current() !== state) return;
+    attempt.set("requesting");
+    const controller = new AbortController();
+    const r = await answerWithin(
+      api.reconnectHome(props.revision, controller.signal),
+      READ_MS,
+      t("retryFailed"),
+    ).catch(() => ({ status: 0 }));
+    if (!r.status) controller.abort();
+    if (r.status === 401) {
+      attempt.set("idle");
+      return unauthorized();
+    }
+    if (r.status !== 202) return attempt.set(r.status === 409 ? "changed" : "retryFailed");
+    attempt.set("requested");
+    setTimeout(() => attempt.set("idle"), 5000);
   };
   return (
     <div class="devices-actions">
-      <Button variant="primary" icon="refresh" disabled={disabled} busy={act.busy} onClick={retry}>
+      <Button variant="primary" icon="refresh" disabled={disabled} busy={busy} onClick={retry}>
         {t("reconnectNow")}
       </Button>
       <p class="devices-muted devices-link-state" role="status">
-        {props.connecting ? t("connecting") : act.busy ? t("requesting") : requested && t("requested")}
+        {props.connecting ? t("connecting") : (busy || state === "requested") && t(state)}
       </p>
-      {act.error && <LinkError error={act.error} />}
+      {(state === "changed" || state === "retryFailed") && <LinkError error={{ text: t(state) }} />}
     </div>
   );
 }
@@ -815,6 +855,7 @@ export function HomeTrouble(props: { link: LinkStatus; reload: () => void; makeH
   if (!l.connection || l.connection === "online" || (!away.current && !l.last_error)) return null;
   const home = homeName(l.home);
   const title = t("away", { home: p.id(home) });
+  const session = `${l.core_id}:${l.home?.core_id}:${l.reconnect_revision}`;
   return (
     <section class="devices-away" data-part="home-away" aria-label={title}>
       <div class="devices-away-text">
@@ -826,7 +867,8 @@ export function HomeTrouble(props: { link: LinkStatus; reload: () => void; makeH
       </div>
       {l.reconnect_revision && (
         <ReconnectHome
-          key={l.reconnect_revision}
+          key={session}
+          session={session}
           revision={l.reconnect_revision}
           connecting={l.connection === "connecting"}
           reload={props.reload}

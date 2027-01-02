@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { act } from "preact/test-utils";
 import { AppFrame, type PageFrame, type PageWidth, usePageFrame } from "../kit/appFrame";
-import { homePanel } from "../kit/homeLink";
+import { homeLinkStatus, homePanel } from "../kit/homeLink";
 import { Icon, type IconName } from "../kit/icons";
 import { askingBadge, needsYouBadge } from "../kit/shell";
 import { type CoreStatus, type NavLink, Sidebar, type Switcher } from "../kit/sidebar";
@@ -121,7 +121,13 @@ function Page(props: { frame?: PageFrame }) {
   return <p>body</p>;
 }
 
-async function frame(props: { width?: PageWidth; frame?: PageFrame }) {
+async function frame(props: {
+  width?: PageWidth;
+  frame?: PageFrame;
+  link?: CoreStatus;
+  status?: CoreStatus;
+  page?: string;
+}) {
   const m = await mountIn(
     <AppFrame
       themes={themes}
@@ -134,7 +140,9 @@ async function frame(props: { width?: PageWidth; frame?: PageFrame }) {
         icon: "accounts",
         crumbs: [{ label: "Home", href: "#/home", name: "Back to Home" }],
       }}
-      page="accounts"
+      page={props.page ?? "accounts"}
+      link={props.link}
+      status={props.status}
       width={props.width}
     >
       <Page frame={props.frame} />
@@ -143,6 +151,44 @@ async function frame(props: { width?: PageWidth; frame?: PageFrame }) {
   await settle();
   return m;
 }
+
+test("a phone links to home trouble without disclosing names or duplicating the page warning", async () => {
+  const original = Object.getOwnPropertyDescriptor(globalThis, "matchMedia");
+  Object.defineProperty(globalThis, "matchMedia", {
+    configurable: true,
+    value: () => ({ matches: true, addEventListener() {}, removeEventListener() {} }),
+  });
+  try {
+    const link = homeLinkStatus({
+      state: "linked",
+      core_id: "c".repeat(32),
+      name: "laptop",
+      home: { core_id: "b".repeat(32), name: "studio", address: "http://192.168.1.20" },
+      connection: "offline",
+    });
+    const accounts = await frame({ link });
+    const problem = all(accounts.root, "a").find((a) => a.textContent.includes("Home offline"));
+    expect(problem?.textContent).toContain("sign-ins");
+    expect(problem?.textContent).toContain("Devices");
+    expect(attribute(problem ?? accounts.root, "href")).toBe("#/devices");
+    expect(accounts.text()).not.toContain("studio");
+    expect(accounts.text()).not.toContain("192.168");
+    await accounts.unmount();
+    for (const page of ["home", "devices"]) {
+      const m = await frame({ link, page });
+      expect(m.text()).not.toContain("Home offline");
+      await m.unmount();
+    }
+    const stale = await frame({ link, status: { state: "down", word: "Not answering", where: "Here" } });
+    expect(stale.text()).not.toContain("Home offline");
+    await stale.unmount();
+    const online = await frame({ link: linked });
+    expect(online.text()).not.toContain("Home offline");
+  } finally {
+    if (original) Object.defineProperty(globalThis, "matchMedia", original);
+    else Reflect.deleteProperty(globalThis, "matchMedia");
+  }
+});
 
 test("the frame centres the page at the width its route asks for, and a page can ask for the full width", async () => {
   const wide = await frame({});

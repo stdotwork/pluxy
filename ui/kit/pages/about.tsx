@@ -1,4 +1,5 @@
 import type { ComponentChildren } from "preact";
+import { shownAddress } from "../address";
 import type { Status } from "../api/status";
 import { BrandLockup } from "../brand";
 import { MANAGEMENT_API, mismatchOf } from "../compat";
@@ -68,6 +69,7 @@ export function AboutPage(props: { options?: AboutOptions }) {
   usePageRefresh();
   const { api, host } = useKit();
   const privacy = usePrivacy();
+  const address = host.address && shownAddress(host.address, privacy);
   const status = useLoad("status", api.status);
   const s = status.data;
   const app = useLoad("version", appVersionLoad(props.options?.appVersion)).data?.version;
@@ -107,10 +109,10 @@ export function AboutPage(props: { options?: AboutOptions }) {
                     [t("built"), when(d.built, "exact") ?? t("unknown")],
                     [
                       t("address"),
-                      host.address && (
+                      host.address && address && (
                         <span class="about-address">
-                          <span class="mono">{host.address}</span>
-                          <CopyButton value={host.address} name={t("copyUrl", { url: host.address })} />
+                          <span class="mono">{address}</span>
+                          <CopyButton value={host.address} name={t("copyUrl", { url: address })} />
                         </span>
                       ),
                     ],

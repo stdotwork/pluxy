@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -171,6 +172,62 @@ func TestManageUsageRangesByKeyAndBefore(t *testing.T) {
 	code, raw = callUsageMgmt(t, c, fmt.Sprintf("/usage/events?before=%d&limit=2", page1.Next), &page2)
 	if code != http.StatusOK || len(page2.Events) != 2 || !page2.More || page2.Events[0].Model != "today-0" || page2.Events[1].Model != "m-beta" {
 		t.Fatalf("GET /usage/events?before=%d&limit=2: code=%d page=%+v body=%s", page1.Next, code, page2, raw)
+	}
+}
+
+func TestManageUsageWithoutGroups(t *testing.T) {
+	today := time.Now().UTC().Truncate(24 * time.Hour)
+	day := today.AddDate(0, 0, -2)
+	e := usage.Event{
+		Seq: 1, Timestamp: day.Add(18*time.Hour + 29*time.Minute), Model: "m", Provider: "p/a",
+		Account: "a", KeyID: "k", Device: "d", DeviceName: "laptop",
+	}
+	c := startTestCoreWithUsage(t, func(dir string) {
+		writeRawUsageDay(t, dir, day, []usage.Event{e})
+	})
+	e.Timestamp, e.Failed = today, true
+	c.usage.Add(e)
+	e.Device, e.DeviceName = "other", "desk"
+	c.usage.Add(e)
+	read := func(path string) management.UsageReply {
+		t.Helper()
+		var got management.UsageReply
+		if code, raw := callUsageMgmt(t, c, path, &got); code != http.StatusOK {
+			t.Fatalf("%s: %d %s", path, code, raw)
+		}
+		return got
+	}
+	since := day.Add(-5*time.Hour - 30*time.Minute).Format(time.RFC3339)
+	for _, tc := range []struct {
+		query    string
+		requests int64
+	}{
+		{"since=" + since + "&bucket=24h&zone=Asia/Kolkata&day_basis=local", 2},
+		{"since=" + today.Format(time.RFC3339) + "&bucket=5m&buckets=288", 1},
+	} {
+		path := "/usage?device=d&flows=true&clock=true&" + tc.query
+		full := read(path)
+		if full.Requests != tc.requests || full.Failure != 1 || len(full.Flows) != 1 || len(full.Clock) == 0 ||
+			len(full.Devices) != 1 || full.Devices[0].Label != "laptop" {
+			t.Fatalf("%s: requests %d, failed %d, devices %+v", path, full.Requests, full.Failure, full.Devices)
+		}
+		if got := read(path + "&groups=true"); !reflect.DeepEqual(got, full) {
+			t.Fatal("explicit groups changed the default reply")
+		}
+		for _, group := range []*[]usage.Group{&full.Models, &full.Providers, &full.Accounts, &full.Keys, &full.Devices} {
+			if len(*group) != 1 {
+				t.Fatalf("%s: expected one entry per group, got %v", path, *group)
+			}
+			*group = []usage.Group{}
+		}
+		if got := read(path + "&groups=false"); !reflect.DeepEqual(got, full) {
+			t.Errorf("%s: expected only groups to change, got %+v", path, got.Summary)
+		}
+	}
+	for _, bad := range []string{"groups=maybe", "groups=false&by=model", "groups=false&split=device"} {
+		if code, _ := callUsageMgmt(t, c, "/usage?"+bad, nil); code != http.StatusBadRequest {
+			t.Errorf("%s: got %d, want 400", bad, code)
+		}
 	}
 }
 

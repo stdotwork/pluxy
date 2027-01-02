@@ -440,7 +440,8 @@ export const devicesApi = (host: Host) => ({
   installHere: (allow?: ProviderConsent[]) =>
     host.call<LinkStatus>("POST", "/link/providers", allow ? { allow } : {}),
   linkStatus: () => host.call<LinkStatus>("GET", "/link"),
-  reconnectHome: (revision: string) => host.call<undefined>("POST", `/link/reconnect/${one(revision)}`),
+  reconnectHome: (revision: string, signal?: AbortSignal) =>
+    host.call<undefined>("POST", `/link/reconnect/${one(revision)}`, undefined, { signal }),
   homesNearby: () => host.call<HomesNearby>("GET", "/link/homes"),
   linkToHome: (address: string, name?: string) =>
     host.call<LinkStatus>("POST", "/link", name ? { address, name } : { address }),

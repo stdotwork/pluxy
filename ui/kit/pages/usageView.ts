@@ -138,7 +138,7 @@ export function queriesOf(
       since: iso(span.since),
       ...(span.until && { until: iso(span.until) }),
       ...both,
-      ...(breakdown && { split: view.by, flows: "true" }),
+      ...(breakdown ? { split: view.by, flows: "true" } : { groups: "false" }),
       ...(breakdown && span.unit === "day" && { clock: "true" }),
     }).toString(),
     before: new URLSearchParams({

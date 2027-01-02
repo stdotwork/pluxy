@@ -1,9 +1,10 @@
-import { useMemo, useState } from "preact/hooks";
+import { useContext, useMemo, useState } from "preact/hooks";
 import { type Account, runningExtensions, type Status } from "../api";
 import { Button, LinkButton } from "../base";
 import type { Host, Reply } from "../host";
 import { Icon } from "../icons";
 import { tryAgainWord, useShownAfter } from "../parts";
+import { RefreshContext } from "../refresh";
 import { strings } from "../strings";
 import { BUSY_SHOWS_AFTER_MS, type Kit, useKit, useLoad } from "../ui";
 import {
@@ -20,6 +21,7 @@ const t = strings("setupLater", {
   title: "Finish setting up pluxy",
   checking: "Checking setup progress…",
   failed: "Could not check setup progress.",
+  stale: "Could not refresh. Showing the last known steps.",
   left: { one: "{count} step left.", other: "{count} steps left." },
   "step.switch": "Switch from CLIProxyAPI",
   "step.accounts": "Accounts",
@@ -97,6 +99,7 @@ export function SetupLaterCard(props: OverviewProgress) {
 
 function SetupProgress(props: OverviewProgress & { onHide: () => void }) {
   const { api } = useKit();
+  const hub = useContext(RefreshContext);
   const showLoading = useShownAfter(BUSY_SHOWS_AFTER_MS);
   const progress = useLoad<SetupFacts | null>("setup", async () => {
     const facts = await readSetupFacts(api);
@@ -114,13 +117,15 @@ function SetupProgress(props: OverviewProgress & { onHide: () => void }) {
   if (progress.data === null || (progress.phase === "loading" && !showLoading)) return null;
   const left = steps?.filter((s) => !s.done).length;
   if (left === 0) return null;
-  const message = progress.loading ? t("checking") : t("failed");
+  const failed = progress.phase === "failed";
+  const retry = steps && hub?.state().offered ? hub.refresh : progress.reload;
   return (
     <section class="card setup-later-card" data-part="setup-later" aria-labelledby="setup-later-title">
       <div class="setup-later-text">
         <h2 id="setup-later-title">{t("title")}</h2>
         <p class="muted" role="status">
-          {left === undefined ? message : t("left", { count: left })}
+          {failed && steps && `${t("stale")} `}
+          {left !== undefined ? t("left", { count: left }) : t(progress.loading ? "checking" : "failed")}
         </p>
       </div>
       {steps && (
@@ -137,8 +142,8 @@ function SetupProgress(props: OverviewProgress & { onHide: () => void }) {
         </ol>
       )}
       <div class="actions setup-later-actions">
-        {!steps && progress.phase !== "loading" && (
-          <Button size="small" busy={progress.loading} onClick={progress.reload}>
+        {failed && (
+          <Button size="small" busy={progress.loading} onClick={retry}>
             {tryAgainWord()}
           </Button>
         )}

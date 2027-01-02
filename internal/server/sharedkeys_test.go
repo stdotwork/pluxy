@@ -33,10 +33,10 @@ func TestSharedKeysWorkBesideTheConfigsOwn(t *testing.T) {
 		t.Error("quota keys: want the home's and the config's own, and no client key")
 	}
 	g := &Generation{Config: cfg, KeyID: func(string) string { return "own" }}
-	if id := g.keyIDOf("home-client-key"); id != "h1" || cfg.KeyLabel(id) != "from home" {
+	if id, home := g.usageKeys("home-client-key"); home != nil || id != "h1" || cfg.KeyLabel(id) != "from home" {
 		t.Errorf("a request with the home's key is recorded as key %q labelled %q, want h1, from home", id, cfg.KeyLabel(id))
 	}
-	if id := g.keyIDOf("own-client-key"); id != "own" || cfg.KeyLabel(id) != "mine" {
+	if id, home := g.usageKeys("own-client-key"); home != nil || id != "own" || cfg.KeyLabel(id) != "mine" {
 		t.Errorf("a request with the config's own key is recorded as key %q labelled %q, want own, mine", id, cfg.KeyLabel(id))
 	}
 

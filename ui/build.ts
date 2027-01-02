@@ -1,7 +1,7 @@
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { version as oxcVersion } from "oxc-minify/package.json";
-import { dist as out, report } from "./perf/budget";
+import { dist as out, report, shouldPack } from "./perf/budget";
 import { groupText } from "./perf/groupText";
 import { dedupeSelectors } from "./perf/selectors";
 
@@ -35,12 +35,22 @@ const built = await Bun.build({
 });
 if (!built.success) failed(built.logs);
 
+function writeText(path: string, text: string | Buffer) {
+  const bytes = Buffer.from(text);
+  if (minify && shouldPack(path, bytes.length)) {
+    writeFileSync(`${path}.gz`, Bun.gzipSync(bytes, { level: 9 }));
+  } else {
+    writeFileSync(path, bytes);
+  }
+}
+
 async function writeOutput(file: Bun.BuildArtifact) {
   const path = join(out, file.path);
+  if (path.endsWith(".css")) return writeText(path, await file.text());
   if (!minify || !path.endsWith(".js")) return Bun.write(path, file);
   const { code, errors } = await minify(file.path, groupText(await file.text()), options);
   if (errors.length) failed(errors);
-  return Bun.write(path, code);
+  writeText(path, code);
 }
 
 const EMBEDDED_FONT = /url\("?data:font\/woff2;base64,([A-Za-z0-9+/=]+)"?\)/g;
@@ -57,7 +67,7 @@ async function stylesheet(name: string): Promise<string> {
   });
   const css = dedupeSelectors(extracted);
   const file = `${name}-${contentHash(css)}.css`;
-  writeFileSync(join(out, file), css);
+  writeText(join(out, file), css);
   return file;
 }
 
@@ -93,7 +103,7 @@ const manifest = panelAsset(
     ],
   }),
 );
-writeFileSync(join(out, "offline.js"), readFileSync(join(ui, "panel", "offline.js")));
+writeText(join(out, "offline.js"), readFileSync(join(ui, "panel", "offline.js")));
 
 const [first, pages, last] = await Promise.all([
   stylesheet("first"),
@@ -106,7 +116,7 @@ const early = await Bun.build({ entrypoints: [join(ui, "panel", "early.ts")], mi
 const earlyScript = await early.outputs[0]?.text();
 if (!early.success || !earlyScript) failed(early.logs);
 const earlyName = `early-${contentHash(earlyScript)}.js`;
-writeFileSync(join(out, earlyName), earlyScript);
+writeText(join(out, earlyName), earlyScript);
 
 const page = join(out, "index.html");
 const html = readFileSync(page, "utf8");

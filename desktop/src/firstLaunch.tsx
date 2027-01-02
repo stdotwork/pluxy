@@ -7,6 +7,7 @@ import { LINK_FORM_ADDRESS } from "../../ui/kit/homeLink";
 import { Icon } from "../../ui/kit/icons";
 import { extensionPagesLabel, PLACE_ICONS, PLACES, placeLabel } from "../../ui/kit/nav";
 import { StatePane } from "../../ui/kit/parts";
+import { usePrivacy } from "../../ui/kit/privacy";
 import type { ThemeState } from "../../ui/kit/theme/state";
 import { Button, Notice } from "../../ui/kit/ui";
 import { useConnect } from "./connectForm";
@@ -208,7 +209,7 @@ export function NotRunningPane(props: {
   safeMode?: boolean;
 }) {
   const c = props.connection;
-  const pane = paneOf(c);
+  const pane = paneOf(c, usePrivacy());
   const { busy, asked, problem, run, label } = useConnectionActions(props);
   if (!pane) return null;
   const button = (act: Act) => {
@@ -276,7 +277,7 @@ export function NotRunning(props: {
     window.addEventListener("hashchange", on);
     return () => window.removeEventListener("hashchange", on);
   }, []);
-  const status = connectionStatus(c);
+  const status = connectionStatus(c, usePrivacy());
   return (
     <AppFrame
       themes={props.themes}

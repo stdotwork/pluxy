@@ -1,7 +1,9 @@
 import type { ComponentChildren } from "preact";
 import { useSuggestionsShown } from "../extensions/slot";
+import { useCoreLabel } from "../hosted";
 import { SettingRow, useSavedTick } from "../parts";
 import { usePrivacyOn } from "../privacy";
+import { usePageRefresh } from "../refresh";
 import { strings } from "../strings";
 import { ConfirmButton, PageHead, Switch, useKit } from "../ui";
 import { SettingGroup, SettingsColumn } from "./settingGroup";
@@ -35,12 +37,16 @@ export function GeneralPage(props: { options?: GeneralOptions }) {
   const [suggest, setSuggest] = useSuggestionsShown();
   const signOut = props.options?.signOut !== false && host.features.has("signOut");
   const startRow = props.options?.startRow;
+  usePageRefresh({ offered: startRow === undefined });
+  const coreLabel = useCoreLabel();
   return (
     <>
       <PageHead title={pageTitle("general")} />
       <SettingsColumn>
         {startRow === undefined ? (
-          <StartWithComputerRow wrap={(row) => <SettingGroup title={t("thisPluxy")}>{row}</SettingGroup>} />
+          <StartWithComputerRow
+            wrap={(row) => <SettingGroup title={coreLabel(t("thisPluxy"))}>{row}</SettingGroup>}
+          />
         ) : (
           startRow && <SettingGroup title={t("thisPluxy")}>{startRow()}</SettingGroup>
         )}

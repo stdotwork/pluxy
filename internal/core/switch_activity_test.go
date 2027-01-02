@@ -27,6 +27,11 @@ func TestAHomeOnlySeesRequestsStartedOnItsLink(t *testing.T) {
 				device = startLinkCore(t)
 			}
 			other := startLinkCore(t)
+			localID := device.keyID(device.Config().ClientKeys[0])
+			homeID := other.keyID(other.Config().ClientKeys[0])
+			if r := manageCall(t, device.Management(), http.MethodPatch, "/client-keys/"+localID, `{"label":"Laptop"}`); r.Code != http.StatusOK {
+				t.Fatal(r.Code, r.Body)
+			}
 			code, err := other.home.NewCode(1, 0, []string{serveLink(t, other)}, nil)
 			if err != nil {
 				t.Fatal(err)
@@ -38,10 +43,17 @@ func TestAHomeOnlySeesRequestsStartedOnItsLink(t *testing.T) {
 				t.Fatalf("link returned %d", rec.Code)
 			}
 			waitFor(t, "online", func() bool { return linkOf(t, device).Connection == management.ConnectionOnline })
+			waitFor(t, "shared key", func() bool {
+				_, _, ok := device.Config().CallerWithKey(homeID)
+				return ok
+			})
 			current, finishCurrent := holdUpload(t, api, device, "after")
 			waitFor(t, "new request on home", func() bool {
 				for _, r := range other.home.Running()[device.CoreID()] {
 					if r.ID == current {
+						if r.KeyID != homeID || r.Label != "" {
+							t.Error("the home should see its own unlabeled key on the running upload")
+						}
 						return true
 					}
 				}
@@ -60,9 +72,16 @@ func TestAHomeOnlySeesRequestsStartedOnItsLink(t *testing.T) {
 			if len(local) != 2 || local[0].ID != old || local[1].ID != current {
 				t.Error("local history should keep both requests")
 			}
+			for _, event := range local {
+				if event.KeyID != localID || event.Label != "Laptop" {
+					t.Error("the device should see its own labeled key on both requests")
+				}
+			}
 			got := other.usage.Events(usage.Filter{}, 0, 10).Events
 			if len(got) != 1 || got[0].ID != current {
 				t.Errorf("the home should receive only the new request, received %d", len(got))
+			} else if got[0].KeyID != homeID || got[0].Label != "" {
+				t.Error("the home should see its own unlabeled key in history")
 			}
 		})
 	}

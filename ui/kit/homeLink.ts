@@ -18,6 +18,9 @@ const t = strings("homeLink", {
   online: "Online",
   connecting: "Connecting…",
   offline: "Offline",
+  unknown: "Unknown",
+  away: "Home offline. Existing sign-ins may still work.",
+  retrying: "Reconnecting to home. Existing sign-ins may still work.",
 });
 
 export const DEVICES_ADDRESS = "#/devices";
@@ -56,13 +59,19 @@ export function homeLinkStatus(
       where: t("approveThere"),
       href: DEVICES_ADDRESS,
     };
-  const connection = link.connection ?? "offline";
+  const connection = link.connection ?? "unknown";
   const state: CoreState =
     connection === "online" ? "running" : connection === "offline" ? "down" : "unknown";
   return {
     state,
     word: t("deviceOf", { home: p.id(home) }),
     where: t(connection),
+    trouble:
+      connection === "offline"
+        ? t("away")
+        : connection === "connecting" && link.last_error
+          ? t("retrying")
+          : undefined,
     address: link.home?.address,
     href: DEVICES_ADDRESS,
     home: link.home?.address

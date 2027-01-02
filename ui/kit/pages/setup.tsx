@@ -25,7 +25,7 @@ import { SETUP_LINK } from "./setupChoice";
 import { type AccountProof, DoneStep } from "./setupDone";
 import { forgetLater, rememberLater } from "./setupLater";
 import { SetupPicture } from "./setupPicture";
-import type { Proofs } from "./setupProof";
+import { type Proofs, proofKey } from "./setupProof";
 import { type SetupNav, type SetupState, SetupStateContext } from "./setupStep";
 import { SwitchStep } from "./setupSwitch";
 import { ToolsStep } from "./setupTools";
@@ -184,6 +184,7 @@ export function SetupPage(props: { options?: SetupOptions }) {
   const [switchBusy, setSwitchBusy] = useState(false);
   const [problemText, setProblemText] = useState<string>();
   const checkTools = useRef(false);
+  const requestedTools = useRef<SetupClient[]>([]);
   const [proofs, setProofs] = useState<Proofs>({});
   const [accountProofs, setAccountProofs] = useState(() => new Map<string, AccountProof>());
   const remote = options?.isRemote ?? !onThisMachine(host.address);
@@ -308,6 +309,10 @@ export function SetupPage(props: { options?: SetupOptions }) {
     moved,
     next: () => {
       checkTools.current = current === "tools";
+      if (checkTools.current && !connected.some((c) => proofs[proofKey(c)]?.phase === "sending")) {
+        requestedTools.current = connected;
+        setProofs({});
+      }
       go(steps[index + 1] ?? current);
     },
     back: index > 0 ? () => go(steps[index - 1] ?? current) : undefined,
@@ -359,7 +364,7 @@ export function SetupPage(props: { options?: SetupOptions }) {
     takeToolCheck: () => {
       const requested = checkTools.current;
       checkTools.current = false;
-      return requested;
+      return requested ? requestedTools.current : [];
     },
     setProof: (tool, next) =>
       setProofs((now) => {

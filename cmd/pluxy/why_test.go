@@ -46,9 +46,13 @@ func TestWhyTellsTheStoryOfARequest(t *testing.T) {
 			[]string{"✗ m failed", "No account could take it.", "limit used up, back 11:00", "needs sign-in", "→ pluxy account login old-laptop", "in 1h"}, "Why "},
 		{"nothing serves the model", usage.Event{Model: "claude-sonet", Timestamp: now, Failed: true, Status: 404, ErrorCode: "not_found"},
 			[]string{"No account here serves claude-sonet.", "Did the tool mean claude-sonnet?", "→ pluxy models"}, "pluxy log request"},
+		{"the model is listed now", usage.Event{Model: "claude-sonnet", Timestamp: now, Failed: true, Status: 404, ErrorCode: "not_found"},
+			[]string{"No account here served claude-sonnet then.", "This model is listed now", "→ pluxy models"}, "Did the tool mean"},
 		{"the provider's size limit", usage.Event{Model: "m", Timestamp: now, Failed: true, Status: 413, ErrorCode: "invalid_request", Attempts: 1, Account: "work",
 			Tried: []llm.Tried{{Account: "acc_1", Provider: "pluxy/claude", Result: "invalid_request"}}},
 			[]string{"too large for this provider or its extension", "fewer attachments"}, "Send it again"},
+		{"too large on another computer", usage.Event{Model: "m", Timestamp: now, DeviceName: "Studio", Failed: true, Status: 413, ErrorCode: "invalid_request", Attempts: 1},
+			[]string{"from Studio", "fewer attachments"}, "pluxy device"},
 		{"too large before an attempt", usage.Event{Model: "m", Timestamp: now, Failed: true, Status: 413, ErrorCode: "invalid_request", Account: "work"},
 			[]string{"The request was too large.", "fewer attachments"}, "provider"},
 		{"a wrong key", usage.Event{Model: "m", Timestamp: now, Failed: true, Status: 401, ErrorCode: "auth"},
@@ -62,6 +66,42 @@ func TestWhyTellsTheStoryOfARequest(t *testing.T) {
 		}
 		if strings.Contains(got, c.never) {
 			t.Errorf("%s: %q in\n%s", c.name, c.never, got)
+		}
+	}
+}
+
+func TestWhyForLinkedComputer(t *testing.T) {
+	const device = "8cb32365279d7295f39ec8a43f90a87f"
+	const trace = "20261229142512-152983f24cf1b1ce"
+	o := &overview{at: time.Now()}
+	e := usage.Event{Timestamp: o.at, Seq: 2, ID: trace, Model: "gpt-6-luna", Device: device, DeviceName: "Studio Book", Failed: true, Status: 404, ErrorCode: "not_found"}
+	got := whyText(o, e, "gpt-6-luna")
+	mustContain(t, "why", got, "from Studio Book", "No account on the linked computer", "On your home", "pluxy device show "+device, "On the linked computer", "pluxy models", "pluxy history --trace "+trace)
+	if strings.Contains(got, "Did the tool mean") || strings.Contains(got, "No account here") || strings.Index(got, "pluxy models") < strings.Index(got, "On the linked computer") {
+		t.Errorf("uses the home's models:\n%s", got)
+	}
+
+	e.DeviceName, e.Status, e.ErrorCode, e.Account, e.Attempts = "", 401, "auth", "work", 1
+	got = whyText(o, e)
+	mustContain(t, "why", got, "from "+device, "1 attempt", "pluxy device show "+device, "pluxy history --trace "+trace)
+	if strings.Contains(got, "refused the key") || strings.Contains(got, "pluxy connect") {
+		t.Errorf("mistook a provider refusal for a local tool problem:\n%s", got)
+	}
+
+	e.Device = "old device"
+	e.Tried = []llm.Tried{{Account: "work", Provider: "pluxy/codex", Result: "auth"}}
+	got = whyText(o, e)
+	mustContain(t, "why", got, "pluxy device list", "pluxy history --trace "+trace)
+	if strings.Contains(got, "pluxy log") || strings.Contains(got, "pluxy route") || strings.Contains(got, "pluxy device show") {
+		t.Errorf("sent to a local log, route or unverified computer:\n%s", got)
+	}
+
+	e = usage.Event{Timestamp: o.at, ID: "old-trace", DeviceName: "Studio Book", Model: "gpt-6-luna", Failed: true, Status: 429, ErrorCode: "rate_limit"}
+	got = whyText(o, e)
+	mustContain(t, "why", got, "from Studio Book", "pluxy device list", "pluxy link status")
+	for _, bad := range []string{"pluxy device show", "pluxy route", "pluxy log", "--trace old-trace"} {
+		if strings.Contains(got, bad) {
+			t.Errorf("unexpected %q in\n%s", bad, got)
 		}
 	}
 }

@@ -552,7 +552,7 @@ func serve(w http.ResponseWriter, r *http.Request, g *Generation, f clientFormat
 	if cancelledBeforeRouting(w, r, f, m) {
 		return
 	}
-	rr := g.routeRequest(r, req, body)
+	rr := g.routeRequest(r, req, body, m)
 	used := usedResources(f.format, body)
 	g.keepToHolders(&rr, used)
 	named := namedResources(f.format, body)

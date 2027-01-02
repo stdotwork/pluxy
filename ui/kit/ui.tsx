@@ -744,6 +744,7 @@ export function Switch(props: {
   hint?: string;
   checked: boolean;
   onChange: (v: boolean) => void;
+  disabled?: boolean;
 }) {
   return (
     <label class="field switch" data-part="field">
@@ -752,6 +753,7 @@ export function Switch(props: {
         role="switch"
         aria-checked={props.checked}
         checked={props.checked}
+        disabled={props.disabled}
         onChange={(e) => props.onChange(e.currentTarget.checked)}
       />
       <span class="track" data-slot="switch" aria-hidden="true" />

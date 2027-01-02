@@ -1,10 +1,14 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 
 export const FIRST_LOAD_LIMIT_KB = 200;
 export const TOTAL_LIMIT_KB = 650;
 
 export const dist = join(import.meta.dir, "..", "..", "internal", "panel", "dist");
+
+export function shouldPack(name: string, bytes: number) {
+  return bytes >= 1024 && /\.(js|css)$/.test(name);
+}
 
 export function measured(folder: string) {
   const html = readFileSync(join(folder, "index.html"), "utf8");
@@ -13,10 +17,12 @@ export function measured(folder: string) {
   );
   const files = readdirSync(folder)
     .filter((name) => name !== ".gitkeep")
-    .map((name) => {
-      const data = readFileSync(join(folder, name));
-      const kb = (name.endsWith(".woff2") ? data.length : Bun.gzipSync(data).length) / 1024;
-      return { name, bytes: data.length, kb, first: name === "index.html" || linked.has(name) };
+    .map((stored) => {
+      const path = join(folder, stored);
+      const name = stored.replace(/\.gz$/, "");
+      const bytes = statSync(path).size;
+      const kb = (shouldPack(stored, bytes) ? Bun.gzipSync(readFileSync(path)).length : bytes) / 1024;
+      return { name, bytes, kb, first: name === "index.html" || linked.has(name) };
     })
     .sort((a, b) => Number(b.first) - Number(a.first) || b.kb - a.kb);
   const sum = (list: typeof files) => list.reduce((all, file) => all + file.kb, 0);

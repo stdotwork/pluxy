@@ -3,7 +3,7 @@ import type { UsageGroup, UsageSummary } from "../kit/api/usage";
 import type { UsageEvent } from "../kit/api/usageEvents";
 import { causesOf } from "../kit/pages/requestCauses";
 import { costTile } from "../kit/pages/requestPane";
-import { remainderOf } from "../kit/pages/usageBreakdown";
+import { remainderOf } from "../kit/pages/usageComputerData";
 import { exactMoney, money, priceLine, priceText, requestCost } from "../kit/parts/cost";
 import { failureGroupCodes, failureGroupOf, failureReason, failureWord } from "../kit/states";
 

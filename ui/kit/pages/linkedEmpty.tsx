@@ -5,22 +5,36 @@ import { SETUP_LINK } from "./setupChoice";
 import { pageTitle } from "./titles";
 
 const t = strings("linkedEmpty", {
-  none: "No accounts from home yet",
+  none: "No accounts from home",
   share:
     "On your home, open Devices and select this computer or its group. Choose which accounts to share and save.",
+  connecting: "Connecting to your home",
+  wait: "Wait for the connection before checking for shared accounts.",
+  unknown: "Connection status unavailable",
+  refresh: "Choose Refresh to check the link.",
   check: "Check the connection to your home",
   retry: "Check that pluxy is running on your home and both computers can reach each other.",
   providers: "Check providers in Devices",
   needsProvider: "This computer needs a provider for accounts from home.",
   tools: "Connect tools once an account is ready.",
-  setup: "Check again in Setup",
+  setup: "Check access in Setup",
 });
 
+function guidance(link: LinkStatus | undefined): [string, string] {
+  switch (link?.connection) {
+    case "online":
+      return link.providers?.length ? [t("providers"), t("needsProvider")] : [t("none"), t("share")];
+    case "offline":
+      return [t("check"), t("retry")];
+    case "connecting":
+      return [t("connecting"), t("wait")];
+    default:
+      return [t("unknown"), t("refresh")];
+  }
+}
+
 export function LinkedEmpty({ link, caption }: { link: LinkStatus | undefined; caption?: boolean }) {
-  const online = link?.connection === "online";
-  const provider = online && link.providers?.length;
-  const title = !online ? t("check") : provider ? t("providers") : t("none");
-  const detail = !online ? t("retry") : provider ? t("needsProvider") : t("share");
+  const [title, detail] = guidance(link);
   if (caption) {
     return (
       <p class="dnet-caption">
