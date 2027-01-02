@@ -62,6 +62,8 @@ type live struct {
 	open      bool
 	helping   bool
 	devices   bool
+	deviceID  string
+	inDetail  bool
 	offset    int
 	canScroll bool
 	checked   time.Time
@@ -260,12 +262,21 @@ func (v *live) press(key string) (quit bool) {
 	v.helping = false
 	if key == "d" || key == "D" {
 		v.devices = !v.devices && v.lost == nil && v.seen.hasDevices()
-		v.offset = 0
+		v.deviceID, v.inDetail, v.offset = "", false, 0
+		if v.devices && len(v.seen.devices) > 0 {
+			v.deviceID = v.seen.devices[0].ID
+		}
 		v.mu.Unlock()
 		return false
 	}
 	if v.devices {
-		v.mu.Unlock()
+		if key == "r" || key == "R" {
+			v.manual = true
+			v.mu.Unlock()
+			v.load()
+			return false
+		}
+		defer v.mu.Unlock()
 		return v.deviceKey(key)
 	}
 	v.mu.Unlock()
@@ -543,7 +554,7 @@ func (v *live) draw() {
 
 func (v *live) foot(s screen, now time.Time) []line {
 	if v.devices {
-		return v.deviceFoot()
+		return v.deviceFoot(s.width)
 	}
 	var keys line
 	key := func(k, does string) {

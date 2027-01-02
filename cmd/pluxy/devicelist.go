@@ -2,6 +2,8 @@ package main
 
 import (
 	"fmt"
+	"slices"
+	"strings"
 
 	"github.com/stdotwork/pluxy/management"
 )
@@ -113,14 +115,33 @@ func deviceReport(d management.Device) line {
 	return text(plural(int64(total), "account"))
 }
 
-func (o *overview) homeAccess(d management.Device) string {
+func (o *overview) deviceAccountNames() map[string]string {
+	accounts := make([]namedAccount, 0, len(o.accounts))
+	for _, a := range o.accounts {
+		accounts = append(accounts, namedAccount{id: a.ID, name: shownName(a)})
+	}
+	names := distinctNames(accounts)
+	for _, a := range o.accounts {
+		if a.PublicID != "" && names[a.PublicID] == "" {
+			names[a.PublicID] = names[a.ID]
+		}
+	}
+	return names
+}
+
+func homeAccess(d management.Device, names map[string]string) string {
 	if d.LimitedTo == nil {
 		return "all"
 	}
 	if len(*d.LimitedTo) == 0 {
 		return "none"
 	}
-	return "only " + o.accountNames(*d.LimitedTo)
+	chosen := make([]string, 0, len(*d.LimitedTo))
+	for _, id := range *d.LimitedTo {
+		chosen = append(chosen, cmpOr(names[id], id))
+	}
+	slices.Sort(chosen)
+	return "only " + strings.Join(chosen, ", ")
 }
 
 func deviceName(d management.Device, width int) line {
@@ -151,6 +172,7 @@ func (o *overview) deviceLines(r management.DevicesReply, width int) []line {
 		out = append(out, text(hint).wrap(width)...)
 		out = append(out, nil)
 	}
+	names := o.deviceAccountNames()
 	if len(r.Devices) == 0 {
 		out = append(out, toned(plainTone, "No other computer is linked to this pluxy. A linked computer uses the accounts here.").wrap(width)...)
 	} else {
@@ -171,7 +193,9 @@ func (o *overview) deviceLines(r management.DevicesReply, width int) []line {
 			if d.Requests != nil {
 				today = countOf(int(d.Requests.Today), "request", "requests")
 			}
-			rows = append(rows, []line{deviceName(d, width), now, deviceReport(d), routingCell(d), text(o.homeAccess(d)), text(today), toned(quiet, osName(d.OS)), toned(quiet, d.Version), toned(quiet, d.Address)})
+			name := deviceName(d, width)
+			cols[0].min = max(cols[0].min, name.width())
+			rows = append(rows, []line{name, now, deviceReport(d), routingCell(d), text(homeAccess(d, names)), text(today), toned(quiet, osName(d.OS)), toned(quiet, d.Version), toned(quiet, d.Address)})
 			if len(d.MissingProviders) > 0 {
 				var titles []string
 				for _, p := range d.MissingProviders {
@@ -183,6 +207,24 @@ func (o *overview) deviceLines(r management.DevicesReply, width int) []line {
 				notes = append(notes, problem{tone: warn, title: d.Name + " has a pluxy too old for limits", why: "It does not get " + heldBackText(*d.HeldBack) + ". Update pluxy on it."})
 			}
 		}
+		statusWidth := cols[1].min + cols[2].min + len("Routing") + cols[4].min + 4*columnGap
+		if cols[0].min > max(nameWidth, width-statusWidth) {
+			cols[1].head = "  Now"
+			cols[1].min += 2
+			var stacked [][]line
+			for _, row := range rows {
+				name := row[0]
+				if name.width() > width {
+					name = name[len(name)-1:]
+				}
+				for _, part := range name.wrap(width) {
+					stacked = append(stacked, []line{part})
+				}
+				row[1] = text("  ").with(row[1]...)
+				stacked = append(stacked, row[1:])
+			}
+			cols, rows = cols[1:], stacked
+		}
 		out = append(out, fitGrid(cols, rows, width)...)
 		if len(notes) > 0 {
 			out = append(append(out, nil), problemLines(notes, width)...)
@@ -191,7 +233,7 @@ func (o *overview) deviceLines(r management.DevicesReply, width int) []line {
 	var stays [][]line
 	for _, a := range r.Accounts {
 		if !a.Lent {
-			stays = append(stays, []line{text(o.accountNames([]string{a.ID})), toned(quiet, a.Why)})
+			stays = append(stays, []line{text(cmpOr(names[a.ID], a.ID)), toned(quiet, a.Why)})
 		}
 	}
 	if len(stays) > 0 && len(r.Devices) > 0 {

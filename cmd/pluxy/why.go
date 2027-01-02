@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/stdotwork/pluxy/internal/link"
 	"github.com/stdotwork/pluxy/internal/route"
 	"github.com/stdotwork/pluxy/internal/server"
 	"github.com/stdotwork/pluxy/internal/usage"
@@ -37,9 +38,10 @@ func runWhy(x *invocation) error {
 		}
 		return x.writeBody(b)
 	}
-	o := x.around(true, false)
+	local := !fromDevice(e)
+	o := x.around(local, false)
 	var models []string
-	if e.ErrorCode == "not_found" {
+	if local && e.ErrorCode == "not_found" {
 		var r management.ModelsReply
 		_, _ = x.client.Call(x.ctx, http.MethodGet, "/models", nil, nil, &r)
 		for _, m := range r.Models {
@@ -145,8 +147,8 @@ func (o *overview) whyLines(e usage.Event, models []string, width int) []line {
 	if e.Package != "" {
 		from = providerTitle(e.Package)
 	}
-	if e.DeviceName != "" {
-		from = strings.TrimPrefix(from+" on "+e.DeviceName, " on ")
+	if device := cmp.Or(e.DeviceName, e.Device); device != "" {
+		from = strings.TrimPrefix(from+" on "+device, " on ")
 	}
 	head := toned(good, "✓ ").say(strong, model+" was answered")
 	switch {
@@ -196,7 +198,7 @@ func (o *overview) whyLines(e usage.Event, models []string, width int) []line {
 		}
 		out = append(out, fitGrid([]column{{}, {min: 12}, {min: 12}, {drop: 1}, {min: 10, drop: 2}}, rows, width)...)
 	} else {
-		indented(text(notTriedWords(e)))
+		indented(text(notTriedWords(e, models)))
 	}
 	account := cmpOr(e.AccountName, e.Account)
 	if e.ChainStep > 1 {
@@ -260,8 +262,18 @@ func commandOrWords(p problem, width int) []line {
 	return out
 }
 
-func notTriedWords(e usage.Event) string {
+func fromDevice(e usage.Event) bool {
+	return e.Device != "" || e.DeviceName != ""
+}
+
+func notTriedWords(e usage.Event, models []string) string {
 	switch {
+	case fromDevice(e) && e.Attempts > 0:
+		return "The linked computer reported " + plural(int64(e.Attempts), "attempt") + "."
+	case fromDevice(e) && e.ErrorCode == "not_found":
+		return "No account on the linked computer served " + e.Model + "."
+	case e.ErrorCode == "not_found" && slices.Contains(models, e.Model):
+		return "No account here served " + e.Model + " then."
 	case e.ErrorCode == "not_found":
 		return "No account here serves " + e.Model + "."
 	case e.ErrorCode == "auth" || e.ErrorCode == "permission":
@@ -332,9 +344,41 @@ func leftOutThen(l llm.LeftOut, now time.Time) (tone, string) {
 	return quiet, cmp.Or(leftOutWords[l.State], strings.ReplaceAll(l.State, "_", " ")) + back
 }
 
+func sizeAdvice(e usage.Event) problem {
+	reason := "The request was too large."
+	if e.Attempts > 0 {
+		reason = "The request was too large for this provider or its extension."
+	}
+	return problem{title: reason + " Start a new chat or send fewer attachments."}
+}
+
+func deviceNext(e usage.Event) []problem {
+	if e.Status == http.StatusRequestEntityTooLarge {
+		return []problem{sizeAdvice(e)}
+	}
+	home := []string{"device", "list"}
+	if link.ValidCoreID(e.Device) {
+		home = []string{"device", "show", e.Device}
+	}
+	out := []problem{
+		{title: "On your home, check what you share with that computer:", fix: home},
+		{title: "On the linked computer, check what it can use:", fix: []string{"link", "status"}},
+	}
+	if e.ErrorCode == "not_found" {
+		out = append(out, problem{fix: []string{"models"}, about: "lists the models available there"})
+	}
+	if server.IsTraceID(e.ID) {
+		out = append(out, problem{fix: []string{"history", "--trace", e.ID}, about: "finds the request there"})
+	}
+	return out
+}
+
 func (o *overview) whyNext(e usage.Event, models []string) []problem {
 	if !e.Failed || e.ErrorCode == "cancelled" {
 		return nil
+	}
+	if fromDevice(e) {
+		return deviceNext(e)
 	}
 	var out []problem
 	for _, a := range o.accounts {
@@ -353,9 +397,10 @@ func (o *overview) whyNext(e usage.Event, models []string) []problem {
 		for _, m := range models {
 			all = append(all, named{id: m})
 		}
-		near := closest(all, e.Model)
 		title := "Set the tool's model to one of these:"
-		if near != "" {
+		if slices.Contains(models, e.Model) {
+			title = "This model is listed now. Check which accounts serve it:"
+		} else if near := closest(all, e.Model); near != "" {
 			title = "Did the tool mean " + near + "? The ones you can use:"
 		}
 		out = append(out, problem{title: title, fix: []string{"models"}})
@@ -367,11 +412,7 @@ func (o *overview) whyNext(e usage.Event, models []string) []problem {
 		}
 		out = append(out, problem{fix: []string{"route", e.Model}, about: "shows which account would take it now"})
 	case e.Status == http.StatusRequestEntityTooLarge:
-		reason := "The request was too large."
-		if e.Attempts > 0 {
-			reason = "The request was too large for this provider or its extension."
-		}
-		out = append(out, problem{title: reason + " Start a new chat or send fewer attachments."})
+		out = append(out, sizeAdvice(e))
 	case len(out) == 0 && e.Model != "":
 		out = append(out, problem{title: "The provider failed, not your setup. Send it again; if it keeps failing:", fix: []string{"route", e.Model}, about: "shows which account would take it now"})
 	}
