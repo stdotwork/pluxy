@@ -103,6 +103,7 @@ export interface CoreStatus {
   state: CoreState;
   word: string;
   where: string;
+  trouble?: string;
   address?: string;
   href?: string;
   home?: { id: string; name: string; panel: string };

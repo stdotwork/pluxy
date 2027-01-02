@@ -1723,6 +1723,24 @@
     padding-bottom: calc(var(--s) * 10);
   }
 
+  .home-trouble {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: calc(var(--s) * 2);
+    min-height: 44px;
+    padding: calc(var(--s) * 2) var(--page-edge);
+    background: var(--px-tone-warn-surface);
+    color: var(--px-tone-warn-text);
+    font-size: 13px;
+    line-height: 1.4;
+    text-decoration: none;
+  }
+
+  .home-trouble > span {
+    flex: 1;
+  }
+
   .tabbar {
     position: relative;
     z-index: 2;
