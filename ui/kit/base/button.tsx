@@ -19,6 +19,8 @@ export type ButtonProps = ButtonContent & {
   busy?: boolean;
   type?: "button" | "submit";
   pressed?: boolean;
+  expanded?: boolean;
+  controls?: string;
   buttonRef?: Ref<HTMLButtonElement>;
   describedBy?: string;
   title?: string;
@@ -59,6 +61,8 @@ export function Button(props: ButtonProps) {
       disabled={props.disabled}
       aria-busy={busy ? "true" : undefined}
       aria-pressed={props.pressed}
+      aria-expanded={props.expanded}
+      aria-controls={props.controls}
       aria-label={props.label}
       aria-describedby={props.describedBy}
       aria-keyshortcuts={props.keys}

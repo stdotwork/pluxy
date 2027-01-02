@@ -1,4 +1,5 @@
 import { useState } from "preact/hooks";
+import { Button } from "../base";
 import { type HeatAxis, Heatmap } from "../charts";
 import { strings } from "../strings";
 import { formatTime, hourRange } from "../time";
@@ -204,19 +205,15 @@ export function UsagePaid(props: { read: UsageRead; nameOf: NameOf }) {
             })}
           </ul>
           {rows.length > PAID_SHOWN && (
-            <button
-              type="button"
-              class="b-button"
-              data-part="button"
-              data-slot="button"
-              data-size="small"
-              data-variant="ghost"
-              aria-expanded={all}
-              aria-controls="usage-paid-accounts"
+            <Button
+              size="small"
+              variant="ghost"
+              expanded={all}
+              controls="usage-paid-accounts"
               onClick={() => setAll(!all)}
             >
               {all ? t("fewer") : t("showAll", { count: rows.length })}
-            </button>
+            </Button>
           )}
         </>
       )}
