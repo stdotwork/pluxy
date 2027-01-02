@@ -224,12 +224,14 @@ export class ThemeState {
   }
 
   private update() {
+    if (this.disconnected) return;
     this.resolved = resolve(this.current.theme, this.choices, this.env);
     this.applier.apply(this.resolved);
     for (const fn of this.listeners) fn();
   }
 
   private apply(id: string) {
+    if (this.disconnected) return;
     this.themeId = id;
     const read = this.usable(id);
     this.host.prefs.set(PREF_APPLIED, JSON.stringify(read ? { id, file: read.file } : { id }));
@@ -268,7 +270,7 @@ export class ThemeState {
   private async readAppearance(): Promise<void> {
     if (this.appearanceSave?.saving) return;
     const r = await this.api.appearance();
-    if (this.appearanceSave?.saving || !ok(r) || !r.body) return;
+    if (this.disconnected || this.appearanceSave?.saving || !ok(r) || !r.body) return;
     if (!r.body.saved) {
       const mine = this.choices;
       if (mine.appearance !== "system" || mine.density || mine.plans || Object.keys(mine.layout).length > 0)

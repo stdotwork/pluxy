@@ -634,3 +634,35 @@ test("offline edits preview locally without replacing the last accepted choices"
     css: "body { margin: 0 }",
   });
 });
+
+test("a late appearance read cannot repaint the new computer or replace its cached theme", async () => {
+  const a = setup();
+  const b = setup();
+  b.host.prefs = a.host.prefs;
+  const first = a.state();
+  const off = first.connect();
+  await first.refresh();
+  const started = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const call = a.host.call;
+  a.host.call = async (method, path, body) => {
+    if (method === "GET" && path === "/appearance") {
+      started.resolve();
+      await release.promise;
+    }
+    return call(method, path, body);
+  };
+  a.core.current = "pluxy/terminal";
+  Object.assign(a.core.appearance, { saved: true, mode: "dark" });
+  const stale = first.refresh();
+  await started.promise;
+  off();
+  Object.assign(b.core.appearance, { saved: true, mode: "light" });
+  const second = b.state(a.doc);
+  await second.refresh();
+  expect(a.doc.documentElement.dataset).toMatchObject({ appearance: "light" });
+  release.resolve();
+  await stale;
+  expect(a.doc.documentElement.dataset).toMatchObject({ appearance: "light" });
+  expect(applied(a.kept).id).toBe("pluxy/default");
+});
