@@ -95,7 +95,22 @@ fn pool_line(pool: &Value) -> Option<String> {
         .and_then(Value::as_str)
         .filter(|l| !l.trim().is_empty())
         .or_else(|| limit.get("id")?.as_str())?;
-    Some(one_line(&format!("{title}: {left}% left ({label})")))
+    let average = if crate::alerts::averaged(pool) {
+        "avg "
+    } else {
+        ""
+    };
+    let (label, group) = if limit["id"].as_str().is_some_and(crate::alerts::model_group) {
+        (
+            label.strip_suffix(" limit").unwrap_or(label),
+            ", lowest model group",
+        )
+    } else {
+        (label, "")
+    };
+    Some(one_line(&format!(
+        "{title}: {average}{left}% left ({label}{group})"
+    )))
 }
 
 fn number(v: f64) -> String {
@@ -174,7 +189,7 @@ mod tests {
             live.lines(),
             [
                 "2 accounts need you",
-                "Claude: 41% left (Weekly)",
+                "Claude: avg 41% left (Weekly)",
                 "Codex: 100% left (five_hour)"
             ]
         );
@@ -223,7 +238,7 @@ mod tests {
         let live = Live::read(Some(&glance()), None, false);
         assert_eq!(
             tooltip("pluxy: Running", &live),
-            "pluxy: Running\n2 accounts need you\nClaude: 41% left (Weekly)\nCodex: 100% left (five_hour)"
+            "pluxy: Running\n2 accounts need you\nClaude: avg 41% left (Weekly)\nCodex: 100% left (five_hour)"
         );
         let calm = Live {
             needs_you: Some(0),

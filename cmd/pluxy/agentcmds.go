@@ -107,16 +107,31 @@ func runGlance(x *invocation) error {
 		if len(r.Pools) == 0 {
 			return
 		}
-		rows := [][]string{{"PROVIDER", "ACCOUNTS", "LIMIT", "LEFT", "RESETS"}}
+		rows := [][]string{{"PROVIDER", "ACCOUNTS", "LIMIT", "LEFT", "NEXT RESET"}}
+		var averaged, grouped bool
 		for _, p := range r.Pools {
+			averaged = averaged || p.Accounts > 1
 			for _, l := range p.Limits {
 				resets := "-"
 				if l.ResetsAt > 0 {
 					resets = time.Unix(l.ResetsAt, 0).Local().Format(time.DateTime)
 				}
-				rows = append(rows, []string{p.Title, strconv.Itoa(p.Accounts), l.Label, fmt.Sprintf("%d%% left", l.LeftPercent), resets})
+				label := l.Label
+				if seconds, ok := strings.CutPrefix(l.ID, "window_"); ok {
+					if n, err := strconv.ParseInt(seconds, 10, 64); err == nil && n > 0 {
+						label += "*"
+						grouped = true
+					}
+				}
+				rows = append(rows, []string{p.Title, strconv.Itoa(p.Accounts), label, fmt.Sprintf("%d%% left", l.LeftPercent), resets})
 			}
 		}
 		x.table(rows)
+		if averaged {
+			x.printf("Each account reporting a limit counts equally in the average.\n")
+		}
+		if grouped {
+			x.printf("* Only the model group with the least left counts for each account.\n")
+		}
 	})
 }

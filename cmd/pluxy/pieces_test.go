@@ -36,7 +36,7 @@ func TestPiecesPrintsShapesSuggestionsAndEscapesTerminal(t *testing.T) {
 	}
 	mustContain(t, "pieces", out,
 		"12 keys today (+3)",
-		"5 hours 42% used, tokens 50/100 k",
+		"Average usage by account", "5 hours 42% used, tokens 50/100 k",
 		"2 items: Low quota [warn]",
 		"bar: matched (2 pts)",
 		"tier=pro (stale: slow)",

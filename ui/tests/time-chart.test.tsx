@@ -214,6 +214,17 @@ test("points out of order are drawn in time order", async () => {
   expect(m.text()).toContain("5-hour 20%");
 });
 
+test("pooled meters explain the average and the next reset once per card", async () => {
+  const items = [
+    { label: "Claude · 5-hour limit", used_percent: 73, resets_at: NOW + HOUR },
+    { label: "Claude · Weekly limit", used_percent: 43, resets_at: NOW + DAY },
+  ];
+  const m = await mount({ ...chartPiece([]), source: "quota.pool", shape: "meters", data: { items } });
+  expect(m.text()).toContain("73% used");
+  expect(m.text().match(/average/gi)).toHaveLength(1);
+  expect(m.text()).toContain("next reset");
+});
+
 test("a pool with no readings links to Accounts", async () => {
   const m = await mount({ ...chartPiece([]), source: "quota.pool", shape: "meters", data: { items: [] } });
   expect(m.text()).toContain("No quota readings yet.");
