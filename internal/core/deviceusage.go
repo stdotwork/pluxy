@@ -84,6 +84,9 @@ func (c *Core) shareUsage(e usage.Event) {
 			Why: e.Why, PinnedAccount: e.PinnedAccount, Attempts: e.Attempts, KeyID: e.KeyID, Label: e.Label, Package: e.Package, Failed: e.Failed, Status: e.Status,
 			ErrorCode: e.ErrorCode, Error: e.Error, RetryAt: e.RetryAt, LatencyMS: e.LatencyMS, TTFTMS: e.TTFTMS, Tokens: e.Tokens, CostUSD: e.CostUSD, CostMissing: e.CostMissing,
 			CostSource: e.CostSource, ReplyNote: e.ReplyNote}
+		if e.Price != nil && e.CostUSD != nil && e.CostSource == "" {
+			s.CostSource = usage.SourceEstimated
+		}
 		raw, err := json.Marshal(s)
 		if err != nil {
 			log.Printf("error: link: a usage record for your home: %v", err)

@@ -2,7 +2,7 @@ import type { ComponentChildren } from "preact";
 import type { ClientKey, Package, UsageEvent } from "../api";
 import { Icon } from "../icons";
 import { ProviderMark, ResultMark, requestSource, timeTaken } from "../parts";
-import { exactMoney, money, type RequestCost, requestCost } from "../parts/cost";
+import { estimatedCost, exactMoney, money, type RequestCost, requestCost } from "../parts/cost";
 import { usePrivacy } from "../privacy";
 import { failureWord } from "../states";
 import { strings } from "../strings";
@@ -160,9 +160,7 @@ function CostText(props: { cost: RequestCost; events: readonly UsageEvent[] }) {
     case "charged":
       return (
         <span title={t("charged", { amount: exactMoney(cost.usd) })}>
-          {props.events.some((e) => e.price && !e.cost_source && e.cost_usd !== undefined)
-            ? t("about", { amount: money(cost.usd) })
-            : money(cost.usd)}
+          {props.events.some(estimatedCost) ? t("about", { amount: money(cost.usd) }) : money(cost.usd)}
         </span>
       );
     case "subscription":

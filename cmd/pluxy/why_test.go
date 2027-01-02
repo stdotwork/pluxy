@@ -42,6 +42,8 @@ func TestWhyTellsTheStoryOfARequest(t *testing.T) {
 			Tokens: usage.Tokens{Input: new(int64(280)), Output: new(int64(64)), Total: new(int64(344))},
 			Price:  &usage.AppliedPrice{Source: usage.SourceModelsDev, Rates: usage.Rates{Input: 3, Output: 15}}},
 			[]string{"estimated cost $0.0018"}, "spent"},
+		{"estimate from another computer", usage.Event{Model: "m", DeviceName: "Studio", CostUSD: new(0.0018), CostSource: "estimated"},
+			[]string{"estimated cost $0.0018"}, "reported"},
 		{"reported cost", usage.Event{Model: "m", CostUSD: new(0.02), CostSource: usage.SourceUpstream},
 			[]string{"provider reported $0.02"}, "estimated"},
 		{"included usage", usage.Event{Model: "m", CostUSD: new(0.02), AccountKind: "oauth"},

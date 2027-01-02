@@ -67,6 +67,15 @@ test("a paid run marks estimates even when the newest amount came from the provi
   expect(page.rows().map((row) => row.text.at(-1))).toEqual(["≈ $0.20", "$0.10", "≈ $0.10"]);
 });
 
+test("a linked estimate needs no rates and older costs stay unmarked", async () => {
+  const device = { device: "studio", account_kind: "api_key" };
+  const page = await table([
+    event(2, 0, { ...device, cost_source: "estimated" }),
+    event(1, 1, { ...device, model: "older" }),
+  ]);
+  expect(page.rows().map((row) => row.text.at(-1))).toEqual(["≈ $0.10", "$0.10"]);
+});
+
 test("request durations round up to a whole minute without displaying 60 seconds", async () => {
   const times = [1_000, 60_000, 119_499, 119_500, 120_000];
   const page = await table(

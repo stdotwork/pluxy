@@ -68,6 +68,8 @@ test("the cost source is visible without hovering, including for paid extra usag
     plain(renderToString(<Pane e={event({ cost_usd: 0.0018, ...fields })} />));
   const price = { model: "opus-5", input: 3, output: 15, source: "models.dev" };
   expect(cost({ price })).toContain("Estimated cost$0.0018");
+  expect(cost({ device: "studio", cost_source: "estimated" })).toContain("Estimated cost$0.0018");
+  expect(cost({ device: "studio" })).toContain("Cost$0.0018");
   expect(cost({ price, account_kind: "oauth", paid_extra: true })).toContain(
     "Estimated cost$0.0018Extra usage",
   );

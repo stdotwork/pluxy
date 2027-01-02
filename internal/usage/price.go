@@ -17,6 +17,7 @@ const (
 	SourceModelsDev = "models.dev"
 	SourceConfig    = "config"
 	SourceUpstream  = "upstream"
+	SourceEstimated = "estimated"
 
 	MaxRate        = 1e6
 	MaxReportedUSD = 1e6
