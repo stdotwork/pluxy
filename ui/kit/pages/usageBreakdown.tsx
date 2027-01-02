@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
-import type { UsageGroup, UsageSummary } from "../api";
+import type { UsageGroup } from "../api";
 import { Button } from "../base";
 import { Icon } from "../icons";
 import { timeTaken } from "../parts";
@@ -8,16 +8,9 @@ import { keepPlace, scrollParent } from "../scroll";
 import { strings } from "../strings";
 import { TableFrame, useKit } from "../ui";
 import { type Picked, requestsHref, shortCount } from "./activity";
-import {
-  changeWord,
-  exactFigure,
-  figure,
-  KindMark,
-  kindName,
-  measureName,
-  type NameOf,
-  restName,
-} from "./usageNames";
+import { remainderOf } from "./usageComputerData";
+import { restName } from "./usageLabels";
+import { changeWord, exactFigure, figure, KindMark, kindName, measureName, type NameOf } from "./usageNames";
 import type { UsageRead } from "./usageRead";
 import { amountOf, groupsOf, type Measure, spanFilters } from "./usageView";
 import { newView, viewCache } from "./visits";
@@ -52,33 +45,6 @@ const TOP = 10;
 export const unpricedOnly = (
   g: Pick<UsageGroup, "cost_usd" | "subscription_cost_usd" | "unpriced_requests">,
 ) => (g.cost_usd ?? 0) === 0 && (g.subscription_cost_usd ?? 0) === 0 && (g.unpriced_requests ?? 0) > 0;
-
-export function remainderOf(u: UsageSummary, groups: readonly UsageGroup[]): UsageGroup | undefined {
-  const sum = (pick: (g: UsageGroup) => number | undefined) => groups.reduce((n, g) => n + (pick(g) ?? 0), 0);
-  const requests = u.total_requests - sum((g) => g.total_requests);
-  if (requests <= 0) return undefined;
-  const failed = Math.max(0, u.failure_count - sum((g) => g.failure_count));
-  const tokens = Math.max(0, (u.tokens?.total_tokens ?? 0) - sum((g) => g.tokens?.total_tokens));
-  const cents = (v: number) => Math.max(0, Math.round(v * 1e9) / 1e9);
-  return {
-    name: "",
-    total_requests: requests,
-    success_count: requests - failed,
-    failure_count: failed,
-    success_rate: (requests - failed) / requests,
-    tokens: {
-      input_tokens: 0,
-      output_tokens: 0,
-      reasoning_tokens: 0,
-      cached_tokens: 0,
-      cache_creation_tokens: 0,
-      total_tokens: tokens,
-    },
-    cost_usd: cents((u.cost_usd ?? 0) - sum((g) => g.cost_usd)),
-    subscription_cost_usd: cents((u.subscription_cost_usd ?? 0) - sum((g) => g.subscription_cost_usd)),
-    unpriced_requests: Math.max(0, (u.unpriced_requests ?? 0) - sum((g) => g.unpriced_requests)),
-  };
-}
 
 const percentOf = (part: number, total: number) => {
   const percent = (part / Math.max(total, 1e-9)) * 100;

@@ -1,12 +1,10 @@
-import { useEffect, useState } from "preact/hooks";
 import type { Device } from "../api";
 import { LinkButton } from "../base";
-import { useTurnedSource } from "../refresh";
 import { rich, strings } from "../strings";
 import { dateText, formatTime, parseTime } from "../time";
-import { useKit } from "../ui";
 import { FilterMenu } from "./activityChips";
 import { devicesHash, HERE } from "./computers";
+import { offlineBefore } from "./usageComputerData";
 import type { NameOf } from "./usageNames";
 import type { UsageRead } from "./usageRead";
 
@@ -22,27 +20,6 @@ const t = strings("usage.computers", {
   many: "{count} computers were offline at the last check. They report usage when they reconnect.",
   seen: "Last seen {time}",
 });
-
-export function useLocalComputer(needed: boolean) {
-  const { api, unauthorized } = useKit();
-  const [id, setId] = useState<string>();
-  const { turn, settle } = useTurnedSource("devices");
-  useEffect(() => {
-    if (!needed || id) return settle(turn, true);
-    let live = true;
-    void api.linkStatus().then((r) => {
-      if (!live) return;
-      if (r.status === 401) return unauthorized();
-      const local = r.status === 200 && r.body?.core_id;
-      if (local) setId(local);
-      settle(turn, !!local);
-    });
-    return () => {
-      live = false;
-    };
-  }, [api, unauthorized, needed, id, turn, settle]);
-  return id;
-}
 
 export function ComputerFilter(props: {
   here?: string;
@@ -96,14 +73,6 @@ export function delayedComputers(devices: readonly Device[], read: UsageRead) {
     device,
     read.span.until?.getTime(),
   );
-}
-
-export function offlineBefore(devices: readonly Device[], device?: string, end = Date.now()) {
-  return devices.flatMap((d) => {
-    if (d.online !== false || (device && d.id !== device)) return [];
-    const seen = parseTime(d.last_seen);
-    return seen && seen.getTime() < end ? [{ id: d.id, seen }] : [];
-  });
 }
 
 export function UsageDelay(props: {

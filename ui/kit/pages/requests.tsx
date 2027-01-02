@@ -86,8 +86,9 @@ import {
 } from "./requestsVisit";
 import { pageTitle } from "./titles";
 import { ToolMark } from "./toolMark";
-import { offlineBefore, UsageDelay, useLocalComputer } from "./usageComputers";
-import { restName } from "./usageNames";
+import { offlineBefore, useLocalComputer } from "./usageComputerData";
+import { UsageDelay } from "./usageComputers";
+import { restName } from "./usageLabels";
 import { DEVICE_USAGE_MS } from "./usageRead";
 import { midnight } from "./usageView";
 import { useRunningElsewhere } from "./useComputers";
