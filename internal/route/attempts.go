@@ -129,7 +129,7 @@ func (c *call) noTarget(accounts []*Account) *llm.Error {
 			return WaitingForHomeError(msg)
 		}
 	case pinned != nil && pinned.QuotaOnly:
-		return &llm.Error{Code: llm.CodeNotFound, ProviderCode: "account_quota_only",
+		return &llm.Error{Code: llm.CodeNotFound, ProviderCode: "account_quota_only", PinnedAccount: pin,
 			Message: fmt.Sprintf("account %q only shows its quota: pluxy sends it no requests", pin)}
 	case pinned != nil:
 		msg = fmt.Sprintf("pinned account %q does not serve model %q", pin, model)
@@ -139,8 +139,9 @@ func (c *call) noTarget(accounts []*Account) *llm.Error {
 		return &llm.Error{Code: llm.CodeNotFound, ProviderCode: "model_not_found", Message: msg, PinnedAccount: pin}
 	case c.req.Pin != "":
 		if w, ok := pinnedWaiting(waiting, c.req.Pin, r.state); ok {
-			return &llm.Error{Code: llm.CodeNotFound, ProviderCode: "model_not_found",
-				Message: fmt.Sprintf("account %q cannot serve model %q: %s", r.state.PublicID(w.ID), model, waitingWhy(w))}
+			pin = r.state.PublicID(w.ID)
+			return &llm.Error{Code: llm.CodeNotFound, ProviderCode: "model_not_found", PinnedAccount: pin,
+				Message: fmt.Sprintf("account %q cannot serve model %q: %s", pin, model, waitingWhy(w))}
 		}
 		return &llm.Error{Code: llm.CodeNotFound, ProviderCode: ProviderAccountNotFound,
 			Message: fmt.Sprintf("the requested account does not exist or does not serve model %q", model)}

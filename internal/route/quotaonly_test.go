@@ -74,6 +74,9 @@ func TestAPinnedQuotaOnlyAccountSaysSo(t *testing.T) {
 	req := h.req("m")
 	req.Pin = "q"
 	e := lastError(t, h.run(req))
+	if e.PinnedAccount != h.public("q") {
+		t.Errorf("missing pin in history: %q", e.PinnedAccount)
+	}
 	h.wantAttempts()
 	if e.Code != llm.CodeNotFound || e.ProviderCode != "account_quota_only" || e.Message != `account "`+h.public("q")+`" only shows its quota: pluxy sends it no requests` {
 		t.Errorf("error = %q %q %q", e.Code, e.ProviderCode, e.Message)
