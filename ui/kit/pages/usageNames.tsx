@@ -4,49 +4,15 @@ import { type EntityKind, OTHER_COLOUR, slotColour, toolSlug, useColourBook } fr
 import { Icon } from "../icons";
 import { keyName, ProviderMark, providerName } from "../parts";
 import { exactMoney, money } from "../parts/cost";
-import { strings } from "../strings";
 import { type Picked, shortCount } from "./activity";
 import { ToolMark } from "./toolMark";
+import { usageText as t } from "./usageLabels";
 import { type Measure, type Moved, movedBy } from "./usageView";
-
-const t = strings("usage.names", {
-  provider: "Provider",
-  model: "Model",
-  account: "Account",
-  key: "Tool",
-  device: "Computer",
-  noKey: "Extensions",
-  thisPluxy: "This computer",
-  noAccount: "No account took them",
-  noProvider: "No provider took them",
-  other: "Other",
-  keyElsewhere: "A key not on this pluxy ({id})",
-  keyUnread: "Key {id}",
-  requests: "Requests",
-  tokens: "Tokens",
-  perUse: "Paid per use",
-  inPlan: "Covered by plans",
-  failed: "Failed",
-  about: "≈ {amount}",
-  onComputer: "{name} · {computer}",
-  same: "No change",
-  new: "New",
-  up: "{percent}% up",
-  down: "{percent}% down",
-  times: "{times} times",
-});
 
 export const KIND_ORDER: readonly Picked[] = ["key", "account", "model", "provider", "device"];
 
 export const kindName = (by: Picked): string => t(by);
 export const measureName = (measure: Measure): string => t(measure);
-
-export const restName = (by: Picked, folded = 0): string => {
-  if (folded > 0 || by === "model") return t("other");
-  if (by === "key") return t("noKey");
-  if (by === "device") return t("thisPluxy");
-  return by === "provider" ? t("noProvider") : t("noAccount");
-};
 
 type Mask = (name: string) => string;
 

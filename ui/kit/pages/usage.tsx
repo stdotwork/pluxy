@@ -28,8 +28,10 @@ import { Spending } from "./spending";
 import { pageTitle } from "./titles";
 import { PaidAccounts, UsageBreakdown } from "./usageBreakdown";
 import { UsageMovers, UsagePaid, UsageWeek } from "./usageCards";
-import { ComputerFilter, delayedComputers, UsageDelay, useLocalComputer } from "./usageComputers";
+import { useLocalComputer } from "./usageComputerData";
+import { ComputerFilter, delayedComputers, UsageDelay } from "./usageComputers";
 import { UsageHistory } from "./usageHistory";
+import { restName } from "./usageLabels";
 import {
   axisFigure,
   changeWord,
@@ -41,7 +43,6 @@ import {
   measureName,
   type NameOf,
   namesOf,
-  restName,
   useSeriesColours,
 } from "./usageNames";
 import { UsagePace } from "./usagePace";

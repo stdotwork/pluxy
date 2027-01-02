@@ -5,9 +5,8 @@ import { strings } from "../strings";
 import { isComputerId, useComputerList } from "./accountComputers";
 import { shortCount } from "./activity";
 import { activityComputerNames } from "./computers";
-import { remainderOf } from "./usageBreakdown";
-import { offlineBefore, useLocalComputer } from "./usageComputers";
-import { restName } from "./usageNames";
+import { offlineBefore, remainderOf, useLocalComputer } from "./usageComputerData";
+import { restName } from "./usageLabels";
 
 const t = strings("accountComputerUsage", {
   title: "Requests by computer",
