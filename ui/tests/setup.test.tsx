@@ -976,7 +976,6 @@ for (const outcome of ["connected", "refused", "partial"]) {
     await goRail(m.root, "tools");
     const row = () => must(rows(m.root, "tool-row")[0]);
     await press(buttonIn(row(), "Connect"));
-    // Making the tool key changes config before the add-on writes the tool's settings.
     w.state.setup.found.clients = [{ ...claude, connected_by_pluxy: true }, codex];
     await w.emit("config.changed");
     expect(row().textContent).not.toContain("Connect again");

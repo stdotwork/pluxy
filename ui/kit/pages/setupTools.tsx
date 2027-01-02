@@ -140,7 +140,6 @@ export function ToolsStep(props: { nav: SetupNav; options?: SetupOptions }) {
             setRowNote(client.id, note.tone === "ok" && note.verb === "connect" ? undefined : note);
           }}
           onChanged={async () => {
-            // The new key can expose a recovery record before the tool writes its settings.
             await changed();
             setChanging((now) => ({ ...now, [client.id]: undefined }));
           }}
