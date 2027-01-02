@@ -1,4 +1,4 @@
-import type { VNode } from "preact";
+import type { Ref, VNode } from "preact";
 import { useId, useRef } from "preact/hooks";
 import { Icon, type IconName } from "../icons";
 
@@ -48,6 +48,7 @@ export function Tabs<V extends string>(props: {
   onChange: (value: V) => void;
   panelId?: string;
   vertical?: boolean;
+  selectedRef?: Ref<HTMLButtonElement>;
 }) {
   const { box, onKeyDown } = useRoving(props.choices, props.value, props.onChange);
   return (
@@ -67,6 +68,7 @@ export function Tabs<V extends string>(props: {
             key={c.value}
             type="button"
             role="tab"
+            ref={on ? props.selectedRef : undefined}
             class="b-tab"
             data-part="view-tab"
             data-value={c.value}
