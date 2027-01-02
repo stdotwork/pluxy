@@ -89,3 +89,33 @@ func TestUsageEventsLastIsTheNewestFirstAndTakesTheFilters(t *testing.T) {
 		t.Errorf("core received %d calls for refused flags, want 0", len(queries))
 	}
 }
+
+func TestUsageDistinguishesComputersThatReusedAName(t *testing.T) {
+	const id1 = "aaaaaa12345678901234567890123456"
+	const id2 = "bbbbbb12345678901234567890123456"
+	for _, tc := range []struct {
+		path string
+		args []string
+		body string
+	}{
+		{"/usage", []string{"usage", "--by", "device"}, `{"enabled":true,"by":"device","total_requests":2,"breakdown":[{"name":"` + id1 + `","label":"Lab","total_requests":1},{"name":"` + id2 + `","label":"Lab","total_requests":1}]}`},
+		{"/usage/events", []string{"usage", "events"}, `{"enabled":true,"events":[{"seq":1,"device":"` + id1 + `","device_name":"Lab"},{"seq":2,"device":"` + id2 + `","device_name":"Lab"},{"seq":3,"device":"cc","device_name":"Office"},{"seq":4,"device":"cc","device_name":"Office"}]}`},
+	} {
+		srv, calls := fakeConfigCore(t, map[string]string{"GET " + tc.path: tc.body, "GET /client-keys": `{"keys":[]}`})
+		for _, width := range []int{0, 120} {
+			onTerminal(t, width)
+			out, errOut, code := runLogs(srv, width > 0, tc.args...)
+			if code != 0 || !strings.Contains(out, "aaaaaa") || !strings.Contains(out, "bbbbbb") || strings.Count(out, "Lab") != 2 || strings.Contains(out, "Office (") {
+				t.Errorf("%s width=%d exit=%d, err=%s\n%s", tc.path, width, code, errOut, out)
+			}
+		}
+		if out, errOut, code := runLogs(srv, false, append(tc.args, "--json")...); code != 0 || out != tc.body+"\n" {
+			t.Errorf("%s --json exit=%d, err=%s\n%s", tc.path, code, errOut, out)
+		}
+		for _, c := range calls() {
+			if c.path != tc.path && c.path != "/client-keys" {
+				t.Errorf("unexpected call %s", c.path)
+			}
+		}
+	}
+}
