@@ -1,13 +1,16 @@
 import { DEVICES_ADDRESS, homePanel } from "../homeLink";
+import { Icon } from "../icons";
+import { isEveryHost, isLoopbackHost } from "../loopback";
 import { StatePane } from "../parts";
 import { strings } from "../strings";
-import { useComputer } from "../ui";
+import { useComputer, useKit } from "../ui";
 import { requestsHref } from "./activityLinks";
+import { onThisComputer } from "./devices.helpers";
 import { addressOf, type UsageView, usualBy } from "./usageView";
 
 const t = strings("activity.record", {
-  local: "This computer only.",
-  check: "Check this computer at home",
+  local: "History saved here.",
+  check: "See what home received",
   filters: "Other filters stay here.",
   delayed: "Reports can arrive later.",
   devices: "Check link in Devices",
@@ -33,21 +36,26 @@ function reportRoute(device: string, view?: UsageView) {
   return `#/usage?${addressOf({ range, day, measure, picks, by: usualBy(picks) })}`;
 }
 
-function reportPanel(panel: string) {
+function reportPanel(panel: string, reachedAt: string | undefined) {
   if (!URL.canParse(panel)) return;
   const url = new URL(panel);
+  if (isEveryHost(url.hostname) || (isLoopbackHost(url.hostname) && !onThisComputer(reachedAt))) return;
   return url.href === homePanel(url.origin) ? url.href : undefined;
 }
 
-export function ActivityScope({ usage }: { usage?: UsageView }) {
+export function ActivityScope({ usage, filtered }: { usage?: UsageView; filtered?: boolean }) {
   const computer = useComputer();
+  const { host } = useKit();
   if (!computer?.linked) return null;
   const { reports } = computer;
-  const panel = reports && reportPanel(reports.panel);
+  const panel = reports && reportPanel(reports.panel, host.address);
   if (!reports || !panel)
     return (
       <p class="activity-scope">
-        {t("local")} {t("delayed")} <a href={DEVICES_ADDRESS}>{t("devices")}</a>
+        <span>
+          {t("local")} {t("delayed")}
+        </span>{" "}
+        <a href={DEVICES_ADDRESS}>{t("devices")}</a>
       </p>
     );
   const route = reportRoute(reports.device, usage);
@@ -58,10 +66,10 @@ export function ActivityScope({ usage }: { usage?: UsageView }) {
         reports.action(route, t("check"))
       ) : (
         <a href={panel + route} target="_blank" rel="noopener noreferrer">
-          {t("check")}
+          {t("check")} <Icon name="arrowUpRight" size={13} />
         </a>
       )}{" "}
-      · {t("filters")}
+      {(filtered || (usage && Object.values(usage.picks).some(Boolean))) && <span>{t("filters")}</span>}
     </p>
   );
 }

@@ -12,10 +12,20 @@
   }
 
   .activity-scope {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--s) calc(var(--s) * 2);
     margin: 0;
     color: var(--px-color-text-muted);
     font-size: var(--px-font-size-small);
     text-wrap: pretty;
+  }
+
+  .activity-scope a {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--s);
   }
 
   .activity-toolbar {

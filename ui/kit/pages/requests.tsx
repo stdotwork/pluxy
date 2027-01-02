@@ -1324,7 +1324,11 @@ function RequestHistory() {
           )
         }
       />
-      <ActivityScope />
+      <ActivityScope
+        filtered={
+          !!(searching || lookup || nearby || applied.length || span || filters.failed || filters.slow)
+        }
+      />
       {!recordOff && lost > 0 && (
         <Notice tone="warn">
           {t("lost", { count: lost })} <a href="#/logs">{t("logs")}</a>

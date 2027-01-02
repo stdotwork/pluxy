@@ -43,10 +43,12 @@ async function mountWith(
   tree: ComponentChildren,
   answers: (path: string) => Answer | Promise<Answer>,
   privacy = false,
+  address?: string,
 ) {
   const reads: string[] = [];
   let send: (type: string, data?: unknown) => void = () => {};
   const host = {
+    address,
     call: async (_method: Method, path: string) => {
       reads.push(path);
       return answers(path);
@@ -125,21 +127,26 @@ function ReportShell() {
 }
 
 const hereId = "c".repeat(32);
-async function reportsAt(hash: string) {
+async function reportsAt(hash: string, address?: string) {
   location.hash = hash;
   const home = { name: "Private home", core_id: "b".repeat(32), address: "https://desk.example:7589/" };
   const link = { state: "linked", name: "Private laptop", core_id: hereId, home, connection: "online" };
-  const page = await mountWith(<ReportShell />, (path) => {
-    if (path === "/link") return ok({ ...link, home: { ...home } });
-    if (path === "/status") return ok({ extensions: [] });
-    if (path === "/spending") return ok({ limits: [] });
-    if (path === "/settings") return ok({ models: { prices: [] }, logs: { request_log: false } });
-    if (path.startsWith("/usage/events"))
-      return ok({ enabled: true, events: [], next: 0, more: false, lost: false });
-    if (path.startsWith("/usage?")) return ok({ enabled: true, total_requests: 0, models: [], series: [] });
-    return requestsAnswer(path);
-  });
-  const shortcut = () => all(page.root, "a").find((a) => a.textContent === "Check this computer at home");
+  const page = await mountWith(
+    <ReportShell />,
+    (path) => {
+      if (path === "/link") return ok({ ...link, home: { ...home } });
+      if (path === "/status") return ok({ extensions: [] });
+      if (path === "/spending") return ok({ limits: [] });
+      if (path === "/settings") return ok({ models: { prices: [] }, logs: { request_log: false } });
+      if (path.startsWith("/usage/events"))
+        return ok({ enabled: true, events: [], next: 0, more: false, lost: false });
+      if (path.startsWith("/usage?")) return ok({ enabled: true, total_requests: 0, models: [], series: [] });
+      return requestsAnswer(path);
+    },
+    false,
+    address,
+  );
+  const shortcut = () => all(page.root, "a").find((a) => a.textContent.trim() === "See what home received");
   const attr = (name: string) => shortcut()?.attributes.find((a) => a.name === name)?.value;
   return { ...page, link, attr };
 }
@@ -152,8 +159,16 @@ test("empty Usage opens only this computer at home, keeping the period and measu
     `https://desk.example:7589/panel/#/usage?range=30d&show=tokens&device=${hereId}`,
   );
   expect(page.reads.filter((r) => r === "/link")).toHaveLength(1);
-  expect(page.root.textContent).toContain("This computer only");
+  expect(page.root.textContent).toContain("History saved here");
   expect(page.root.textContent).toContain("Other filters stay here");
+});
+
+test("a remote panel never sends the viewer to their own localhost for a report", async () => {
+  const page = await reportsAt("#/usage", "https://laptop.example");
+  page.link.home.address = "http://127.0.0.1:7589";
+  await page.hear("link.changed");
+  expect(page.attr("href")).toBeUndefined();
+  expect(page.root.textContent).toContain("Check link in Devices");
 });
 
 test("Requests leaves searches and filters here and follows the current link", async () => {
@@ -190,7 +205,7 @@ test("Requests leaves searches and filters here and follows the current link", a
   page.link.state = "none";
   await page.hear("link.changed");
   expect(page.attr("href")).toBeUndefined();
-  expect(page.root.textContent).not.toContain("This computer only");
+  expect(page.root.textContent).not.toContain("History saved here");
 });
 
 test("a refused spreadsheet save shows neither a saved count nor a warning about names in the file", async () => {
