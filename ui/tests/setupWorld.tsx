@@ -166,12 +166,14 @@ export function world(init: WorldInit = {}) {
     const tried = /^\/setup\/clients\/([^/]+)\/test$/.exec(path);
     if (method === "POST" && tried) {
       const by = state.accounts[0];
+      const configured = state.setup.found.clients.find((c) => c.id === tried[1]);
       return ok({
         result: {
           ok: true,
           tool: tried[1],
-          api: "messages",
-          model: "model-a",
+          api: tried[1] === "codex" ? "responses" : "messages",
+          key_id: configured?.key_id,
+          model: configured?.model ?? "model-a",
           provider: by?.extension,
           account: by?.id,
           request_id: "req-test",

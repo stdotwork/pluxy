@@ -1264,6 +1264,58 @@ test("a failed request on the configured model replaces a previous success only 
 
 const OTHER = client("codex", "Codex", { state: "configured", key_id: "key-2", model: "model-b" });
 
+for (const changed of [
+  { ...OTHER, key_id: "key-3" },
+  { ...OTHER, model: "model-c" },
+]) {
+  test(`a queued tool checked with different saved settings (${changed.key_id}/${changed.model}) triggers a rescan without claiming success`, async () => {
+    const pending = Promise.withResolvers<{ status: number; body: object }>();
+    const rescanned = Promise.withResolvers<{ status: number; body: object }>();
+    let changedOnDisk = false;
+    const { w, m } = await mount({
+      ...READY,
+      clients: [KEYED, OTHER],
+      reply: (c) => {
+        if (c.path === "/setup/clients/claude-code/test") return pending.promise;
+        if (changedOnDisk && c.path === "/setup/scan") return rescanned.promise;
+      },
+    });
+    await checkTools(m.root);
+    expect(states(m.root)).toEqual(["sending", "waiting"]);
+    const scans = w.sent("POST", "/setup/scan").length;
+    changedOnDisk = true;
+    w.state.setup.found.clients = [KEYED, changed];
+    await act(async () =>
+      pending.resolve({
+        status: 200,
+        body: {
+          result: {
+            ok: true,
+            tool: "claude-code",
+            api: "messages",
+            status: 200,
+            key_id: "key-1",
+            model: "model-a",
+            served_model: "alias-target",
+            latency_ms: 50,
+            request_id: "alias-request",
+          },
+        },
+      }),
+    );
+    await flush();
+    expect(states(m.root)).toEqual(["passed", "waiting"]);
+    expect(must(proofs(m.root)[0]).textContent).toContain("using alias-target");
+    expect(must(proofs(m.root)[1]).textContent).not.toContain("See the request");
+    expect(w.sent("POST", "/setup/scan")).toHaveLength(scans + 1);
+    await act(async () => rescanned.resolve({ status: 200, body: w.state.setup }));
+    await flush();
+    expect(states(m.root)).toEqual(["passed", "waiting"]);
+    expect(must(proofs(m.root)[1]).textContent).toContain(`using ${changed.model}`);
+    expect(w.sent("POST", "/setup/clients/codex/test").map((c) => c.body)).toEqual([undefined]);
+  });
+}
+
 test("returning to a pending check from Tools resumes the remaining tests once", async () => {
   const pending = Promise.withResolvers<{ status: number; body: object }>();
   const { w, m } = await mount({

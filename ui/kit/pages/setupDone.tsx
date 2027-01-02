@@ -108,8 +108,14 @@ function useProofs(clients: SetupClient[]) {
     const r = await api.testClient(client.id);
     if (r.status === 401) return unauthorized();
     const result = r.body?.result;
+    const changed =
+      result &&
+      ((client.key_id && result.key_id && client.key_id !== result.key_id) ||
+        (client.model && result.model && client.model !== result.model));
+    if (changed) void s.tools.scan();
     s.setProof(key, (now) => {
       if (now !== pending) return now;
+      if (changed) return { phase: "waiting" };
       return result
         ? proofOfTest(result)
         : { phase: "failed", status: r.status, message: r.error?.message ?? "" };
