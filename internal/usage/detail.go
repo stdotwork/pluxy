@@ -86,7 +86,8 @@ func (d *detailState) clockList() []ClockHour {
 		for hour, b := range d.clock[day] {
 			if b.Requests > 0 {
 				out = append(out, ClockHour{Weekday: day, Hour: hour, Requests: b.Requests, Failure: b.Failure, Tokens: b.Tokens,
-					CostUSD: roundUSD(b.CostUSD), SubscriptionCostUSD: roundUSD(b.SubscriptionCostUSD)})
+					CostUSD: roundUSD(b.CostUSD), SubscriptionCostUSD: roundUSD(b.SubscriptionCostUSD),
+					Unpriced: b.Unpriced, UnpricedSubscription: b.UnpricedSubscription})
 			}
 		}
 	}
@@ -136,10 +137,13 @@ func (b *Bucket) add(part Bucket) {
 	b.Tokens += part.Tokens
 	b.CostUSD += part.CostUSD
 	b.SubscriptionCostUSD += part.SubscriptionCostUSD
+	b.Unpriced += part.Unpriced
+	b.UnpricedSubscription += part.UnpricedSubscription
 }
 
 func (r *summaryRow) bucket() Bucket {
-	b := Bucket{Requests: r.Requests, Tokens: r.Total, CostUSD: r.CostUSD, SubscriptionCostUSD: r.SubscriptionCostUSD}
+	b := Bucket{Requests: r.Requests, Tokens: r.Total, CostUSD: r.CostUSD, SubscriptionCostUSD: r.SubscriptionCostUSD,
+		Unpriced: r.Unpriced, UnpricedSubscription: r.UnpricedSubscription}
 	if r.Failed {
 		b.Failure = r.Requests
 	}
@@ -150,6 +154,12 @@ func (e *Event) bucket() Bucket {
 	b := Bucket{Requests: 1, Tokens: deref(e.Tokens.Total)}
 	if e.Failed {
 		b.Failure = 1
+	}
+	if e.CostMissing == MissingPrice {
+		b.Unpriced = 1
+		if e.Subscription() {
+			b.UnpricedSubscription = 1
+		}
 	}
 	if e.CostUSD == nil {
 		return b

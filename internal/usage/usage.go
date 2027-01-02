@@ -572,12 +572,14 @@ type Group struct {
 }
 
 type Bucket struct {
-	Start               time.Time `json:"start"`
-	Requests            int64     `json:"requests"`
-	Failure             int64     `json:"failure_count"`
-	Tokens              int64     `json:"total_tokens"`
-	CostUSD             float64   `json:"cost_usd"`
-	SubscriptionCostUSD float64   `json:"subscription_cost_usd"`
+	Start                time.Time `json:"start"`
+	Requests             int64     `json:"requests"`
+	Failure              int64     `json:"failure_count"`
+	Tokens               int64     `json:"total_tokens"`
+	CostUSD              float64   `json:"cost_usd"`
+	SubscriptionCostUSD  float64   `json:"subscription_cost_usd"`
+	Unpriced             int64     `json:"unpriced_requests,omitempty"`
+	UnpricedSubscription int64     `json:"unpriced_subscription_requests,omitempty"`
 }
 
 type Dimension string
@@ -623,13 +625,15 @@ type Flow struct {
 const ClockBasis = "utc_hour"
 
 type ClockHour struct {
-	Weekday             int     `json:"weekday"`
-	Hour                int     `json:"hour"`
-	Requests            int64   `json:"requests"`
-	Failure             int64   `json:"failure_count"`
-	Tokens              int64   `json:"total_tokens"`
-	CostUSD             float64 `json:"cost_usd"`
-	SubscriptionCostUSD float64 `json:"subscription_cost_usd"`
+	Weekday              int     `json:"weekday"`
+	Hour                 int     `json:"hour"`
+	Requests             int64   `json:"requests"`
+	Failure              int64   `json:"failure_count"`
+	Tokens               int64   `json:"total_tokens"`
+	CostUSD              float64 `json:"cost_usd"`
+	SubscriptionCostUSD  float64 `json:"subscription_cost_usd"`
+	Unpriced             int64   `json:"unpriced_requests,omitempty"`
+	UnpricedSubscription int64   `json:"unpriced_subscription_requests,omitempty"`
 }
 
 type Snapshot struct {
