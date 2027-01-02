@@ -122,6 +122,7 @@ func (m *meter) attempt(a route.Attempt, trace string) {
 		return
 	}
 	m.ev.ID, m.ev.Provider, m.ev.Account, m.ev.AccountName, m.ev.ChainStep, m.ev.Why = trace, a.Extension, a.Account, a.Name, a.Step, a.Why
+	m.ev.ChainModel = a.ChainModel
 	m.ev.PublicID, m.ev.AccountKind, m.settings = a.Public, a.Kind, a.Settings
 	m.cancelSpend = a.CancelSpend
 	m.ev.SpendID = a.SpendID

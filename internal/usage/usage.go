@@ -99,6 +99,7 @@ type Event struct {
 	Account       string        `json:"account,omitempty"`
 	AccountName   string        `json:"account_name,omitempty"`
 	ChainStep     int           `json:"chain_step,omitempty"`
+	ChainModel    string        `json:"chain_model,omitempty"`
 	Why           string        `json:"why,omitempty"`
 	Attempts      int           `json:"attempts,omitempty"`
 	Tried         []llm.Tried   `json:"tried,omitempty"`
@@ -366,7 +367,7 @@ func (s *Store) add(e Event, keep bool) (uint64, Event, func(Event), bool) {
 }
 
 func (e *Event) share() {
-	for _, s := range []*string{&e.Endpoint, &e.Model, &e.UpstreamModel, &e.ServedModel, &e.Provider, &e.Account, &e.AccountName,
+	for _, s := range []*string{&e.Endpoint, &e.Model, &e.ChainModel, &e.UpstreamModel, &e.ServedModel, &e.Provider, &e.Account, &e.AccountName,
 		&e.Why, &e.KeyID, &e.Label, &e.Package, &e.Device, &e.DeviceName, &e.ClientIP, &e.ErrorCode, &e.Error, &e.AccountKind,
 		&e.CostMissing, &e.CostSource} {
 		if *s != "" {

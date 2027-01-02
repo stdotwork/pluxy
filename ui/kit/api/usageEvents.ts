@@ -31,6 +31,7 @@ export interface UsageEvent {
   error_code?: string;
   error?: string;
   chain_step?: number;
+  chain_model?: string;
   why?: string;
   attempts?: number;
   tried?: UsageTried[];
