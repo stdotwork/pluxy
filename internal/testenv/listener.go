@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stdotwork/pluxy/internal/private"
 	"github.com/stdotwork/pluxy/sdk/llm"
 	"github.com/stdotwork/pluxy/sdk/protocol"
 )
@@ -52,7 +53,7 @@ func ServeListener(minor int, ops []string) {
 }
 
 func listenConn(conn net.Conn) {
-	if b, err := os.ReadFile("calls.json"); err == nil {
+	if b, err := private.ReadFile("calls.json"); err == nil {
 		var calls []protocol.AttachFrame
 		_ = json.Unmarshal(b, &calls)
 		for _, f := range calls {
@@ -67,7 +68,10 @@ func listenConn(conn net.Conn) {
 			time.Sleep(5 * time.Millisecond)
 		}
 	}
-	lf, _ := os.OpenFile("frames.log", os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	lf, err := os.OpenFile("frames.log", os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	if err != nil {
+		panic(err)
+	}
 	defer lf.Close()
 	frames := protocol.NewFrameReader(conn)
 	for {
@@ -83,7 +87,7 @@ func listenConn(conn net.Conn) {
 
 func ListenerFrames(t *testing.T, dir string) []protocol.AttachFrame {
 	t.Helper()
-	b, _ := os.ReadFile(filepath.Join(dir, "frames.log"))
+	b, _ := private.ReadFile(filepath.Join(dir, "frames.log"))
 	var out []protocol.AttachFrame
 	for line := range strings.SplitSeq(string(b[:bytes.LastIndexByte(b, '\n')+1]), "\n") {
 		if line == "" || line == "closed" {
