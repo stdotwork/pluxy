@@ -46,11 +46,13 @@ func (c *Core) WriteConfig(why string, edit func(cur []byte) ([]byte, error)) er
 	return c.writeConfig("", nil, why, edit)
 }
 
-func (c *Core) writeConfigFor(r *http.Request, why string, edit func(cur []byte) ([]byte, error)) error {
-	return c.writeConfig(clientOf(r), c.ifMatchCheck(r), why, edit)
+type preparedCheck func(prev, next *server.Config) error
+
+func (c *Core) writeConfigFor(r *http.Request, why string, edit func(cur []byte) ([]byte, error), verify ...preparedCheck) error {
+	return c.writeConfig(clientOf(r), c.ifMatchCheck(r), why, edit, verify...)
 }
 
-func (c *Core) writeConfig(who string, check versionCheck, why string, edit func(cur []byte) ([]byte, error)) error {
+func (c *Core) writeConfig(who string, check versionCheck, why string, edit func(cur []byte) ([]byte, error), verify ...preparedCheck) error {
 	_, err := c.writeConfigSnapshot(who, why, func(cur []byte) ([]byte, error) {
 		if check != nil {
 			if err := check(cur); err != nil {
@@ -58,14 +60,14 @@ func (c *Core) writeConfig(who string, check versionCheck, why string, edit func
 			}
 		}
 		return edit(cur)
-	})
+	}, verify...)
 	return err
 }
 
-func (c *Core) writeConfigSnapshot(who, why string, edit func(cur []byte) ([]byte, error)) (*server.Config, error) {
+func (c *Core) writeConfigSnapshot(who, why string, edit func(cur []byte) ([]byte, error), verify ...preparedCheck) (*server.Config, error) {
 	c.reloading.Lock()
 	defer c.reloading.Unlock()
-	if err := c.editConfig(who, why, edit); err != nil {
+	if err := c.editConfig(who, why, edit, verify); err != nil {
 		return nil, err
 	}
 	return c.Config(), nil
@@ -925,6 +927,7 @@ func (c *Core) handleConfig(m *server.Management) {
 				return nil, err
 			}
 			active := c.cur.Load()
+			resolved := slices.Clone(changes)
 			for i, ch := range changes {
 				switch ch.Setting.Name {
 				case "extensions.<id>.model_alias", "extensions.<id>.excluded_models":
@@ -934,10 +937,10 @@ func (c *Core) handleConfig(m *server.Management) {
 					if hash := fileHash(cur); hash != active.hash {
 						return nil, c.staleSettings(active.hash, hash)
 					}
-					changes[i].Path = []string{"extension", ch.Path[2]}
+					resolved[i].Path = []string{"extension", ch.Path[2]}
 				}
 			}
-			if err := d.ApplySettings(changes); err != nil {
+			if err := d.ApplySettings(resolved); err != nil {
 				if errors.Is(err, configdoc.ErrYAMLConflict) {
 					return nil, &editError{http.StatusConflict, "conflict", strings.TrimPrefix(err.Error(), configdoc.ErrYAMLConflict.Error()+": ")}
 				}
@@ -959,7 +962,7 @@ func (c *Core) handleConfig(m *server.Management) {
 				}
 			}
 			return out, nil
-		})
+		}, checkModelRuleTargets(changes))
 		if err != nil {
 			c.abandonListen(move)
 			c.writeChangeError(w, err)
@@ -970,6 +973,20 @@ func (c *Core) handleConfig(m *server.Management) {
 		w.Header().Set("ETag", etag(v.Hash))
 		respond.JSON(w, http.StatusOK, v)
 	})
+}
+
+func checkModelRuleTargets(changes []configdoc.Change) preparedCheck {
+	return func(prev, next *server.Config) error {
+		if prev.Extension.ID == next.Extension.ID {
+			return nil
+		}
+		for _, ch := range changes {
+			if ch.Path[0] == "extensions" && (ch.Path[1] == prev.Extension.ID || ch.Path[1] == next.Extension.ID) {
+				return &editError{http.StatusConflict, "conflict", "the extension manifest changed while editing model rules. Reload the config and try again"}
+			}
+		}
+		return nil
+	}
 }
 
 func toolsEnv(env map[string]string) map[string]string {
