@@ -523,7 +523,11 @@ export function DevicesPage() {
                   )}
                 </div>
                 <Picked
-                  sharing={showSharing && !previewFailed ? address.sharing.account : undefined}
+                  sharing={
+                    showSharing && !previewFailed && address.sharing.comparePage === undefined
+                      ? address.sharing.account
+                      : undefined
+                  }
                   rows={accessRows}
                   back={t(showSharing ? "backSharing" : showList ? "backList" : "backMap")}
                   onSharing={(account) => switchView("sharing", { account, filter: "all", search: "" })}

@@ -1,11 +1,11 @@
-import { useEffect, useMemo } from "preact/hooks";
+import { useEffect, useMemo, useRef } from "preact/hooks";
 import type { Account } from "../api/accounts";
 import type { DevicesReply } from "../api/devices";
-import { Search, SegmentedControl, Select } from "../base";
+import { Button, Search, SegmentedControl, Select } from "../base";
 import { Info } from "../base/info";
 import { Icon } from "../icons";
 import { accountHref, accountName, providerName } from "../parts";
-import { isQuotaOnly } from "../parts/quotaOnly";
+import { isQuotaOnly, quotaOnlyWord } from "../parts/quotaOnly";
 import { type Privacy, usePrivacy } from "../privacy";
 import { strings } from "../strings";
 import { Time } from "../time";
@@ -19,6 +19,15 @@ import { type SharingView, sharingFilters } from "./devicesVisit";
 const t = strings("deviceSharingView", {
   account: "Account",
   open: "Open account",
+  compare: "Compare accounts",
+  back: "Back to account",
+  more: "{names} +{count} more",
+  off: "Turned off",
+  unavailable: "Not shared",
+  unknown: "Sharing unknown",
+  previousPage: "Previous accounts",
+  nextPage: "Next accounts",
+  range: "{start}–{end} of {total} accounts",
   gone: "The selected account is no longer available.",
   choose: "Choose another account",
   title: "Account sharing",
@@ -51,12 +60,59 @@ function accountOptions(accounts: Account[], p: Privacy) {
   const options = accounts.map((a) => {
     const label = `${p.id(accountName(a))} · ${providerName(a.extension)}`;
     counts.set(label, (counts.get(label) ?? 0) + 1);
-    return { value: a.id, label };
+    return { account: a, value: a.id, label };
   });
-  return options.map(({ value, label }, i) => ({
+  return options.map(({ account, value, label }, i) => ({
+    account,
     value,
     label: counts.get(label) === 1 ? label : `${label} · ${p.on ? i + 1 : value}`,
   }));
+}
+
+const pageSize = 10;
+const nameLimit = 5;
+type SharingResult = Exclude<SharingView["filter"], "all">;
+
+function ComparisonRow(props: {
+  label: string;
+  reason?: string;
+  matches: { kind: SharingResult; c: Computer }[];
+  open: () => void;
+}) {
+  return (
+    <li>
+      <button type="button" class="dlist-row dshare-columns dcompare" onClick={props.open}>
+        <span class="dlist-identity">
+          <strong>{props.label}</strong>
+          {props.reason && <span class="dlist-access">{props.reason}</span>}
+        </span>
+        {(["ready", "check", "excluded"] as const).map((kind) => {
+          const list = props.matches.filter((r) => r.kind === kind);
+          const names = list
+            .slice(0, nameLimit)
+            .map((r) => r.c.shown)
+            .join(", ");
+          return (
+            <span key={kind} class="dlist-identity">
+              <span class="dshare-label">{t(kind)} </span>
+              <span class="dcompare-computers">
+                <b class="dcompare-count" data-result={list.length ? kind : "excluded"}>
+                  {list.length}
+                </b>
+                {kind !== "excluded" && list.length > 0 && (
+                  <span>
+                    {" "}
+                    {list.length > nameLimit ? t("more", { names, count: list.length - nameLimit }) : names}
+                  </span>
+                )}
+              </span>
+            </span>
+          );
+        })}
+        <Icon name="chevron" size={14} />
+      </button>
+    </li>
+  );
 }
 
 export function DeviceSharing(props: {
@@ -70,6 +126,7 @@ export function DeviceSharing(props: {
   onPick: (id: string | undefined) => void;
 }) {
   const p = usePrivacy();
+  const heading = useRef<HTMLHeadingElement>(null);
   const { filter, search, account: selected } = props.view;
   const accounts = useMemo(() => props.accounts?.filter((a) => a.source === "login") ?? [], [props.accounts]);
   const options = useMemo(() => accountOptions(accounts, p), [accounts, p]);
@@ -85,25 +142,146 @@ export function DeviceSharing(props: {
       </p>
     );
 
+  const comparing = props.view.comparePage !== undefined;
+  const currentPage = account ? Math.floor(accounts.indexOf(account) / pageSize) : 0;
+  const page = Math.min(props.view.comparePage ?? 0, Math.floor((accounts.length - 1) / pageSize));
+  const start = page * pageSize;
+  const compare = (comparePage?: number) => props.show({ ...props.view, comparePage });
   const header = (
     <header class="dlist-head">
-      <h2 tabIndex={-1}>{t("title")}</h2>
-      <Select
-        label={t("account")}
-        value={account?.id ?? ""}
-        options={account ? options : [{ value: "", label: t("choose"), disabled: true }, ...options]}
-        onChange={(account) => props.show({ account, filter: "all", search: "" })}
-      />
-      {account && (
-        <a
-          href={accountHref(account.id)}
-          onClick={(event) => props.show(props.view, event.currentTarget.getBoundingClientRect().top)}
-        >
-          {t("open")} <Icon name="arrowUpRight" size={13} />
-        </a>
+      <h2 ref={heading} tabIndex={-1}>
+        {t("title")}
+      </h2>
+      {(comparing || accounts.length > 1) && (
+        <Button size="small" onClick={() => compare(comparing ? undefined : currentPage)}>
+          {t(comparing ? "back" : "compare")}
+        </Button>
+      )}
+      {!comparing && (
+        <>
+          <Select
+            label={t("account")}
+            value={account?.id ?? ""}
+            options={account ? options : [{ value: "", label: t("choose"), disabled: true }, ...options]}
+            onChange={(account) => props.show({ account, filter: "all", search: "" })}
+          />
+          {account && (
+            <a
+              href={accountHref(account.id)}
+              onClick={(event) => props.show(props.view, event.currentTarget.getBoundingClientRect().top)}
+            >
+              {t("open")} <Icon name="arrowUpRight" size={13} />
+            </a>
+          )}
+        </>
       )}
     </header>
   );
+  const { devices } = props;
+  const group = groupNames(
+    devices.devices.flatMap((d) => d.group ?? []),
+    p,
+  );
+  const query = search.trim().toLowerCase();
+  const computers = props.computers.flatMap((c) => {
+    const d = c.device;
+    if (!d) return [];
+    const name = d.group && group(d.group);
+    if (query && !c.shown.toLowerCase().includes(query) && !name?.toLowerCase().includes(query)) return [];
+    return [{ c, d, name }];
+  });
+  function results(account: Account) {
+    const loan = devices.accounts.find((a) => a.id === account.id);
+    const matches = computers.map(({ c, d, name }) => {
+      const sharing = sharingFor(d, account, loan);
+      const ready = !props.stale && sharing.shared && !isQuotaOnly(account) && sharing.report.ready;
+      const kind: SharingResult = !sharing.selected ? "excluded" : ready ? "ready" : "check";
+      return { c, name, ...sharing, kind };
+    });
+    return { loan, matches };
+  }
+  const find = (
+    <Search label={t("find")} value={search} onInput={(search) => props.show({ ...props.view, search })} />
+  );
+  const info = <Info label={t("about")}>{t("counts")}</Info>;
+  if (comparing)
+    return (
+      <section class="dlist dshare" aria-label={t("title")}>
+        {header}
+        <div class="dlist-head dcompare-tools">
+          {find}
+          {info}
+          {accounts.length > pageSize && (
+            <>
+              <Button
+                size="small"
+                icon="chevronLeft"
+                label={t("previousPage")}
+                disabled={!page}
+                onClick={() => compare(page - 1)}
+              />
+              <span class="dlist-access" role="status">
+                {t("range", {
+                  start: start + 1,
+                  end: Math.min(start + pageSize, accounts.length),
+                  total: accounts.length,
+                })}
+              </span>
+              <Button
+                size="small"
+                disabled={start + pageSize >= accounts.length}
+                onClick={() => compare(page + 1)}
+                icon="chevron"
+                label={t("nextPage")}
+              />
+            </>
+          )}
+        </div>
+        {props.stale && (
+          <p class="dnet-caption" role="status">
+            {t("stale")}
+          </p>
+        )}
+        {!computers.length ? (
+          <p class="dlist-none">{t("noMatch")}</p>
+        ) : (
+          <>
+            <div class="dshare-columns dcompare dlist-access" aria-hidden="true">
+              <span>{t("account")}</span>
+              <span>{t("ready")}</span>
+              <span>{t("check")}</span>
+              <span>{t("excluded")}</span>
+            </div>
+            <ul class="dlist-rows">
+              {options.slice(start, start + pageSize).map(({ account: a, label }) => {
+                const { loan, matches } = results(a);
+                const blocked = a.disabled
+                  ? t("off")
+                  : !loan
+                    ? t("unknown")
+                    : !loan.lent
+                      ? t("unavailable")
+                      : isQuotaOnly(a)
+                        ? quotaOnlyWord()
+                        : undefined;
+                return (
+                  <ComparisonRow
+                    key={a.id}
+                    label={label}
+                    reason={blocked}
+                    matches={matches}
+                    open={() => {
+                      heading.current?.focus();
+                      props.show({ account: a.id, filter: "all", search });
+                    }}
+                  />
+                );
+              })}
+            </ul>
+          </>
+        )}
+      </section>
+    );
   if (!account)
     return (
       <section class="dlist dshare" aria-label={t("title")}>
@@ -114,37 +292,18 @@ export function DeviceSharing(props: {
       </section>
     );
 
-  const { devices } = props;
-  const loan = devices.accounts.find((a) => a.id === account.id);
+  const { matches, loan } = results(account);
   const note = sharingNote(account, loan, p.on);
-  const group = groupNames(
-    devices.devices.flatMap((d) => d.group ?? []),
-    p,
-  );
-  const query = search.trim().toLowerCase();
-  const matches = props.computers.flatMap((c) => {
-    const d = c.device;
-    if (!d) return [];
-    const name = d.group && group(d.group);
-    if (query && !c.shown.toLowerCase().includes(query) && !name?.toLowerCase().includes(query)) return [];
-    const sharing = sharingFor(d, account, loan);
-    const ready = !props.stale && sharing.shared && !isQuotaOnly(account) && sharing.report.ready;
-    return [{ c, name, ...sharing, kind: !sharing.selected ? "excluded" : ready ? "ready" : "check" }];
-  });
   const rows = matches.filter((r) => filter === "all" || r.kind === filter);
   return (
     <section class="dlist dshare" aria-label={t("title")}>
       {header}
       <p class="dnet-caption" role="status">
-        {recipientSummary(devices.devices, account.id)} <Info label={t("about")}>{t("counts")}</Info>
+        {recipientSummary(devices.devices, account.id)} {info}
         {note && ` · ${note}`} {props.stale && t("stale")}
       </p>
       <div class="dlist-head">
-        <Search
-          label={t("find")}
-          value={search}
-          onInput={(search) => props.show({ ...props.view, search })}
-        />
+        {find}
         <SegmentedControl
           label={t("show")}
           value={filter}

@@ -5320,6 +5320,54 @@ test("a saved failure filter with a removed computer and no history can be clear
   expect(buttonWith(m.root, "work laptop")).toBeDefined();
 });
 
+test("Sharing compares reports across accounts and opens the chosen account without more reads", async () => {
+  const design = { ...codexAccount, id: "second", label: "Design" };
+  const accounts = [codexAccount, design];
+  const reports = accounts.map(({ id, extension }) => ({
+    id,
+    extension,
+    name: id,
+    source: "home",
+    state: "ok",
+    quota_only: false,
+  }));
+  const status = { accounts: reports, packages: [], reported_at: EARLIER };
+  const w = world({
+    hash: "#/devices?view=sharing",
+    accounts,
+    devices: {
+      ...home(
+        deviceN(1, { status, limited_to: [codexAccount.id] }),
+        deviceN(2, { status, limited_to: ["second"] }),
+        deviceN(3, { status, online: false }),
+        deviceN(4, { status: { ...status, more_accounts: 1 } }),
+      ),
+      accounts: accounts.map(({ id }) => ({ id, lent: true })),
+    },
+  });
+  const m = await w.mount();
+  const reads = w.calls.length;
+  await w.click(button(m.root, "Compare accounts"));
+  expect(w.calls).toHaveLength(reads);
+  const row = (label: string) => {
+    const found = all(m.root, "button").find((b) => b.textContent.startsWith(label));
+    if (!found) throw new Error("missing account");
+    return found;
+  };
+  expect(row("Work Codex").textContent).toContain("Reported ready 1 box-01");
+  expect(row("Design").textContent).toContain("Reported ready 1 box-02");
+  expect(row("Design").textContent).toContain("To check 2 box-04, box-03");
+  expect(row("Design").textContent).not.toContain("box-01");
+  accounts[1] = { ...design, quota_only: true };
+  await w.emit("account.changed");
+  expect(row("Design").textContent).toContain("Quota only");
+  expect(row("Design").textContent).toContain("Reported ready 0");
+  await w.click(row("Design"));
+  expect(all(m.root, "a").map((a) => attr(a, "href"))).toContain("#/accounts/second");
+  expect(m.text()).toContain("Reported ready 0");
+  expect(w.calls.filter((c) => c.path === "/devices")).toHaveLength(1);
+});
+
 test("Sharing distinguishes a ready report from a previous connection, a partial report and a different account", async () => {
   const fromHome = {
     id: codexAccount.id,
