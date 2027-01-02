@@ -131,6 +131,13 @@ type Event struct {
 	recorded time.Time
 }
 
+func (e *Event) homeKeyID() string {
+	if e.HomeKey != nil && e.HomeKey.ID != e.KeyID {
+		return e.HomeKey.ID
+	}
+	return ""
+}
+
 func TimedAttempt(t llm.Tried, start, begun time.Time) llm.Tried {
 	if start.IsZero() || begun.IsZero() {
 		return t
@@ -578,6 +585,7 @@ var dimensions = [5]Dimension{ByModel, ByProvider, ByAccount, ByKey, ByDevice}
 
 type Detail struct {
 	OmitGroups bool
+	spending   bool
 	Calendar   bool
 	Split      Dimension
 	Flows      bool
@@ -617,7 +625,24 @@ type ClockHour struct {
 
 type Snapshot struct {
 	Summary
-	Through uint64
+	Through     uint64
+	sharedSpend map[string]float64
+}
+
+func (s Snapshot) Spent(by, id string) float64 {
+	groups := s.Accounts
+	var usd float64
+	if by == "key" {
+		groups = s.Keys
+		usd = s.sharedSpend[id]
+	}
+	for _, group := range groups {
+		if group.Name == id {
+			usd += group.CostUSD
+			break
+		}
+	}
+	return roundUSD(usd)
 }
 
 type Summary struct {
@@ -647,10 +672,14 @@ func (s *Store) Summarize(f Filter, bucket time.Duration, buckets int) Summary {
 }
 
 func (s *Store) SummarizeDetail(f Filter, bucket time.Duration, buckets int, detail Detail) Summary {
-	return s.Snapshot(f, bucket, buckets, detail).Summary
+	return s.snapshot(f, bucket, buckets, detail).Summary
 }
 
-func (s *Store) Snapshot(f Filter, bucket time.Duration, buckets int, detail Detail) Snapshot {
+func (s *Store) SpendSnapshot(f Filter) Snapshot {
+	return s.snapshot(f, time.Hour, 0, Detail{spending: true})
+}
+
+func (s *Store) snapshot(f Filter, bucket time.Duration, buckets int, detail Detail) Snapshot {
 	for mark := s.summarizedToday(); ; mark = (todayMark{}) {
 		if sum, ok := s.summarize(f, bucket, buckets, detail, mark); ok {
 			return sum
@@ -780,7 +809,7 @@ func (s *Store) summarize(f Filter, bucket time.Duration, buckets int, detail De
 			if r.afterMidnight {
 				b = hour.afterMidnight
 			}
-			state.addDetail(names, b, hour.clock, r.bucket())
+			state.addDetail(names, r.HomeKeyID, b, hour.clock, r.bucket())
 		}
 	}
 
@@ -827,7 +856,7 @@ func (s *Store) summarize(f Filter, bucket time.Duration, buckets int, detail De
 	if detail.Clock {
 		sum.ClockBasis = ClockBasis
 	}
-	return Snapshot{Summary: sum, Through: through}, true
+	return Snapshot{Summary: sum, Through: through, sharedSpend: state.detail.sharedSpend}, true
 }
 
 type summaryState struct {
@@ -897,10 +926,13 @@ func (state *summaryState) addEvent(e *Event) {
 			state.groupFor(g, name, e.Provider, e.DeviceName).add(e)
 		}
 	}
-	state.addDetail(names, state.window.at(e.Timestamp), state.detail.clockAt(e.Timestamp), e.bucket())
+	state.addDetail(names, e.homeKeyID(), state.window.at(e.Timestamp), state.detail.clockAt(e.Timestamp), e.bucket())
 }
 
-func (state *summaryState) addDetail(names [5]string, b int, clock *Bucket, part Bucket) {
+func (state *summaryState) addDetail(names [5]string, homeKeyID string, b int, clock *Bucket, part Bucket) {
+	if state.detail.sharedSpend != nil && homeKeyID != "" {
+		state.detail.sharedSpend[homeKeyID] += part.CostUSD
+	}
 	state.detail.addFlow(names, part)
 	if clock != nil {
 		clock.add(part)

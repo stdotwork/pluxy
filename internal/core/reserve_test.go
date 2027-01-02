@@ -312,7 +312,6 @@ func TestDeviceLimitsOnBothCopiesOfAKey(t *testing.T) {
 	}
 	own := device.keyID(shared.Value)
 	limits = append(limits,
-		spendLimit{By: "key", ID: shared.Key.ID, Period: "day", Action: "warn", USD: .02},
 		spendLimit{By: "key", ID: own, Period: "month", Action: "stop", USD: .02},
 		spendLimit{By: "key", ID: own, Period: "day", Action: "stop", USD: .02},
 		spendLimit{By: "account", ID: "a", Period: "month", Action: "stop", USD: .02},
@@ -359,4 +358,21 @@ func TestDeviceLimitsOnBothCopiesOfAKey(t *testing.T) {
 	if len(got) != 1 || got[0].KeyID != own || got[0].SpendID == "" {
 		t.Error("expected one paid request under the local key")
 	}
+
+	limits = append(limits, spendLimit{By: "key", ID: shared.Key.ID, Period: "day", Action: "warn", USD: .02})
+	save(2)
+	check(0, .000012)
+
+	api.restart()
+	device = api.core
+	waitFor(t, "home key after restart", func() bool { return device.Config().KeyLabel(shared.Key.ID) == "Desk" })
+	limits = limits[1:]
+	save(3)
+	limits = append(limits, spendLimit{By: "key", ID: shared.Key.ID, Period: "month", Action: "stop", USD: .01})
+	save(4)
+	check(0, .000012)
+	if status := startPricedUpload(t, api, shared.Value)(); status != 200 {
+		t.Fatalf("second paid request returned %d", status)
+	}
+	check(0, .000024)
 }

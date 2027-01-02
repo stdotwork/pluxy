@@ -36,6 +36,7 @@ func (e *Event) summaryKey(hour int) summaryKey {
 		Provider:   e.Provider,
 		Account:    e.Account,
 		KeyID:      e.KeyID,
+		HomeKeyID:  e.homeKeyID(),
 		Device:     e.Device,
 		DeviceName: e.DeviceName,
 		Failed:     e.Failed,
@@ -43,7 +44,7 @@ func (e *Event) summaryKey(hour int) summaryKey {
 }
 
 func (k summaryKey) bytes() int {
-	return hourRowBytes + len(k.Model) + len(k.Provider) + len(k.Account) + len(k.KeyID) + len(k.Device) + len(k.DeviceName)
+	return hourRowBytes + len(k.Model) + len(k.Provider) + len(k.Account) + len(k.KeyID) + len(k.HomeKeyID) + len(k.Device) + len(k.DeviceName)
 }
 
 func (h *hourRows) midnight(hour int) time.Time {

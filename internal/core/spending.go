@@ -308,20 +308,11 @@ func (c *Core) handleSpending(m *server.Management) {
 			} else {
 				sum, ok := summaries[l.Period]
 				if !ok {
-					sum = c.usage.Snapshot(usage.Filter{Since: start, Until: reset}, time.Hour, 0, usage.Detail{})
+					sum = c.usage.SpendSnapshot(usage.Filter{Since: start, Until: reset})
 					summaries[l.Period] = sum
 				}
 				rule.through = sum.Through
-				groups := sum.Accounts
-				if l.By == "key" {
-					groups = sum.Keys
-				}
-				for _, g := range groups {
-					if g.Name == l.ID {
-						rule.Spent = g.CostUSD
-						break
-					}
-				}
+				rule.Spent = sum.Spent(l.By, l.ID)
 			}
 			next.Limits = append(next.Limits, rule)
 		}

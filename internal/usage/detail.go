@@ -11,11 +11,12 @@ func (d Dimension) Known() bool { return slices.Contains(dimensions[:], d) }
 type flowKey struct{ device, key, provider string }
 
 type detailState struct {
-	by     int
-	series map[string]map[int]*Bucket
-	flows  map[flowKey]*Flow
-	zone   *time.Location
-	clock  *[7][24]Bucket
+	sharedSpend map[string]float64
+	by          int
+	series      map[string]map[int]*Bucket
+	flows       map[flowKey]*Flow
+	zone        *time.Location
+	clock       *[7][24]Bucket
 }
 
 func newDetailState(d Detail) detailState {
@@ -25,6 +26,9 @@ func newDetailState(d Detail) detailState {
 	}
 	if d.Clock {
 		state.zone, state.clock = cmp.Or(d.Zone, time.UTC), &[7][24]Bucket{}
+	}
+	if d.spending {
+		state.sharedSpend = map[string]float64{}
 	}
 	if d.Flows {
 		state.flows = map[flowKey]*Flow{}

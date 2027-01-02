@@ -48,7 +48,8 @@ type Options struct {
 }
 
 type diskEvent struct {
-	V int `json:"v"`
+	V         int    `json:"v"`
+	HomeKeyID string `json:"home_key_id,omitempty"`
 	Event
 }
 
@@ -58,6 +59,7 @@ type summaryKey struct {
 	Provider      string `json:"provider,omitempty"`
 	Account       string `json:"account,omitempty"`
 	KeyID         string `json:"key_id,omitempty"`
+	HomeKeyID     string `json:"home_key_id,omitempty"`
 	Device        string `json:"device,omitempty"`
 	DeviceName    string `json:"device_name,omitempty"`
 	Failed        bool   `json:"failed,omitempty"`
@@ -497,6 +499,9 @@ func decodeRecord(line []byte) (Event, bool) {
 	}
 	var row diskEvent
 	err := json.Unmarshal(line, &row)
+	if row.HomeKeyID != "" {
+		row.Event.HomeKey = &Key{ID: row.HomeKeyID}
+	}
 	return row.Event, err == nil && row.V == recordVersion
 }
 
@@ -613,7 +618,7 @@ func (s *Store) writeEvent(w *dayWriter, e Event) error {
 		t = e.recorded
 	}
 	day := t.UTC().Format(dayLayout)
-	b, err := json.Marshal(diskEvent{V: recordVersion, Event: e})
+	b, err := json.Marshal(diskEvent{V: recordVersion, HomeKeyID: e.homeKeyID(), Event: e})
 	if err != nil {
 		return err
 	}
@@ -1146,6 +1151,7 @@ func compareRows(a, b summaryRow) int {
 		cmp.Compare(a.Provider, b.Provider),
 		cmp.Compare(a.Account, b.Account),
 		cmp.Compare(a.KeyID, b.KeyID),
+		cmp.Compare(a.HomeKeyID, b.HomeKeyID),
 		cmp.Compare(a.Device, b.Device),
 		cmp.Compare(a.DeviceName, b.DeviceName),
 		cmp.Compare(boolInt(a.Failed), boolInt(b.Failed)),
