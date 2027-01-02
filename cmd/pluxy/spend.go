@@ -28,14 +28,19 @@ func millis(ms *int64) string {
 
 func costShown(e usage.Event) string {
 	switch {
-	case e.CostUSD != nil && e.Subscription():
-		return usd(*e.CostUSD) + " sub"
-	case e.CostUSD != nil:
-		return usd(*e.CostUSD)
-	case e.CostMissing == usage.MissingPrice:
-		return "no price"
+	case e.CostUSD == nil:
+		if e.CostMissing == usage.MissingPrice {
+			return "no price"
+		}
+		return "-"
+	case e.Subscription():
+		return "subscription (" + usd(*e.CostUSD) + " at API prices)"
+	case e.CostSource == usage.SourceUpstream:
+		return "provider reported " + usd(*e.CostUSD)
+	case e.Price != nil:
+		return "estimated cost " + usd(*e.CostUSD)
 	}
-	return "-"
+	return usd(*e.CostUSD)
 }
 
 func spendCells(t usage.Totals) []string {
@@ -57,13 +62,13 @@ func priceCell(usdSum float64, unpriced int64) string {
 }
 
 func costLine(t usage.Totals) string {
-	parts := []string{fmt.Sprintf("cost %s paid per use, %s at API prices, covered by your subscriptions", usd(t.CostUSD), usd(t.SubscriptionCostUSD))}
+	parts := []string{fmt.Sprintf("estimated cost %s paid per use, %s at API prices, covered by your subscriptions", usd(t.CostUSD), usd(t.SubscriptionCostUSD))}
 	if t.Unpriced > 0 {
 		verb := "requests have"
 		if t.Unpriced == 1 {
 			verb = "request has"
 		}
-		part := fmt.Sprintf("%d %s no known price, so no cost", t.Unpriced, verb)
+		part := fmt.Sprintf("%d %s no known price", t.Unpriced, verb)
 		if t.UnpricedSubscription > 0 {
 			part += fmt.Sprintf(" (%d on subscriptions)", t.UnpricedSubscription)
 		}

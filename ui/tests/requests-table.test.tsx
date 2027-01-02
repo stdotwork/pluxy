@@ -53,6 +53,20 @@ async function table(events: UsageEvent[], more: { expanded?: number; priced?: b
   return { ...page, show, rows, opened, toggled };
 }
 
+test("a paid run marks estimates even when the newest amount came from the provider", async () => {
+  const page = await table(
+    [
+      event(2, 0, { account_kind: "api_key", cost_source: "upstream" }),
+      event(1, 1, {
+        account_kind: "api_key",
+        price: { model: "opus", source: "config", input: 3, output: 15 },
+      }),
+    ],
+    { expanded: 1 },
+  );
+  expect(page.rows().map((row) => row.text.at(-1))).toEqual(["≈ $0.20", "$0.10", "≈ $0.10"]);
+});
+
 test("request durations round up to a whole minute without displaying 60 seconds", async () => {
   const times = [1_000, 60_000, 119_499, 119_500, 120_000];
   const page = await table(

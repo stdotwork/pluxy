@@ -155,7 +155,10 @@ models.dev catalogue, refreshed once a day, and every hour while a model you use
 An OpenAI-compatible endpoint may charge a different price from OpenAI for the same name, so it
 needs a reported cost or your own rates.
 
-- **Spent** (`COST` in a pipe) includes API keys, Vertex service accounts and paid extra usage when the provider’s quota reading shows the plan has run out.
+Open a request or run `pluxy why` to see whether the provider reported the cost or pluxy
+estimated it from the rates. Totals can include both. In the panel, ≈ marks an estimate.
+
+- **Cost** (`COST` in a pipe) includes API keys, Vertex service accounts and paid extra usage when the provider’s quota reading shows the plan has run out.
 - **Covered** (`SUB AT API PRICES`) is what requests on subscriptions would have cost at the provider's API prices.
   Your subscription did not charge it.
 - `no known price` or `no price` means pluxy has no price for the model.

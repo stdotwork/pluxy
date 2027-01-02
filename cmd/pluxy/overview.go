@@ -371,7 +371,7 @@ func (o *overview) usageLine() line {
 	}
 	l = l.say(quiet, " · ").with(span{text: shortCount(u.Tokens.Input+u.Tokens.Output) + " tokens"})
 	if u.CostUSD > 0 {
-		l = l.say(quiet, " · ").with(span{text: usd(u.CostUSD) + " spent"})
+		l = l.say(quiet, " · ").with(span{text: "≈ " + usd(u.CostUSD) + " paid per use"})
 	}
 	return l
 }

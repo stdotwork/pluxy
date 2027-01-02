@@ -14,7 +14,7 @@ func TestCostShownSaysSubscriptionAndMissingPrice(t *testing.T) {
 		want string
 	}{
 		{usage.Event{CostUSD: &small}, "$0.0000123"},
-		{usage.Event{CostUSD: &big, AccountKind: "oauth"}, "$1.50 sub"},
+		{usage.Event{CostUSD: &big, AccountKind: "oauth"}, "subscription ($1.50 at API prices)"},
 		{usage.Event{CostMissing: usage.MissingPrice}, "no price"},
 		{usage.Event{CostMissing: usage.MissingTokens}, "-"},
 		{usage.Event{}, "-"},
@@ -27,11 +27,11 @@ func TestCostShownSaysSubscriptionAndMissingPrice(t *testing.T) {
 
 func TestCostLineNamesBothSumsUnpricedAndFirstToken(t *testing.T) {
 	got := costLine(usage.Totals{CostUSD: 0.42, SubscriptionCostUSD: 3.1, Unpriced: 2, AverageTTFTMS: 840, TTFTRequests: 5})
-	want := "cost $0.42 paid per use, $3.10 at API prices, covered by your subscriptions; 2 requests have no known price, so no cost; first token after 840 ms on average"
+	want := "estimated cost $0.42 paid per use, $3.10 at API prices, covered by your subscriptions; 2 requests have no known price; first token after 840 ms on average"
 	if got != want {
 		t.Errorf("costLine = %q, want %q", got, want)
 	}
-	if got := costLine(usage.Totals{Unpriced: 1}); got != "cost $0.00 paid per use, $0.00 at API prices, covered by your subscriptions; 1 request has no known price, so no cost" {
+	if got := costLine(usage.Totals{Unpriced: 1}); got != "estimated cost $0.00 paid per use, $0.00 at API prices, covered by your subscriptions; 1 request has no known price" {
 		t.Errorf("costLine = %q", got)
 	}
 }
@@ -52,7 +52,7 @@ func TestSpendCellsSayNoPriceInsteadOfZero(t *testing.T) {
 	if got := spendCells(usage.Totals{CostUSD: 1, Unpriced: 1, UnpricedSubscription: 1}); got[0] != "$1.00" || got[1] != "no price" {
 		t.Errorf("an unpriced subscription request: %q", got)
 	}
-	if got := costLine(usage.Totals{Unpriced: 3, UnpricedSubscription: 1}); !strings.Contains(got, "3 requests have no known price, so no cost (1 on subscriptions)") {
+	if got := costLine(usage.Totals{Unpriced: 3, UnpricedSubscription: 1}); !strings.Contains(got, "3 requests have no known price (1 on subscriptions)") {
 		t.Errorf("costLine = %q", got)
 	}
 }

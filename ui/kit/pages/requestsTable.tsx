@@ -29,6 +29,7 @@ const t = strings("requests.table", {
   noTokens: "No tokens reported",
   covered: "{amount} at API prices, covered by your subscription",
   charged: "{amount}, paid per use",
+  about: "≈ {amount}",
   firstToken: "First token after {time}",
   average: "avg {time}",
   times: "×{count}",
@@ -153,11 +154,17 @@ function AskedCells(props: {
   );
 }
 
-function CostText(props: { cost: RequestCost }) {
+function CostText(props: { cost: RequestCost; events: readonly UsageEvent[] }) {
   const { cost } = props;
   switch (cost.kind) {
     case "charged":
-      return <span title={t("charged", { amount: exactMoney(cost.usd) })}>{money(cost.usd)}</span>;
+      return (
+        <span title={t("charged", { amount: exactMoney(cost.usd) })}>
+          {props.events.some((e) => e.price && !e.cost_source && e.cost_usd !== undefined)
+            ? t("about", { amount: money(cost.usd) })
+            : money(cost.usd)}
+        </span>
+      );
     case "subscription":
       return (
         <span
@@ -205,7 +212,7 @@ function FigureCells(props: { events: readonly UsageEvent[]; priced: boolean }) 
       </td>
       {props.priced && (
         <td class="num req-cost">
-          <CostText cost={cost} />
+          <CostText cost={cost} events={events} />
         </td>
       )}
     </>

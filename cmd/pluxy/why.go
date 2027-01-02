@@ -265,22 +265,21 @@ func (o *overview) whyLines(e usage.Event, models []string, width int) []line {
 			out = append(out, commandOrWords(p, width)...)
 		}
 	}
-	var spent []string
+	var metrics []string
 	if n := e.Tokens.Total; n != nil {
-		spent = append(spent, shortCount(*n)+" tokens")
+		metrics = append(metrics, shortCount(*n)+" tokens")
 	}
 	if e.TTFTMS != nil {
-		spent = append(spent, "first token after "+tookWords(*e.TTFTMS))
+		metrics = append(metrics, "first token after "+tookWords(*e.TTFTMS))
+	}
+	if len(metrics) > 0 || e.CostUSD != nil {
+		out = append(out, nil)
+	}
+	if len(metrics) > 0 {
+		indented(toned(quiet, strings.Join(metrics, " · ")))
 	}
 	if e.CostUSD != nil {
-		if e.Subscription() {
-			spent = append(spent, usd(*e.CostUSD)+" covered by the subscription")
-		} else {
-			spent = append(spent, usd(*e.CostUSD)+" spent")
-		}
-	}
-	if len(spent) > 0 {
-		out = append(append(out, nil), toned(quiet, "  "+strings.Join(spent, " · ")).cut(width))
+		indented(toned(quiet, costShown(e)))
 	}
 	return out
 }

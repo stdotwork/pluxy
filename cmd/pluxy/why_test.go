@@ -38,6 +38,14 @@ func TestWhyTellsTheStoryOfARequest(t *testing.T) {
 		wants []string
 		never string
 	}{
+		{"computed cost", usage.Event{Model: "m", CostUSD: new(0.0018),
+			Tokens: usage.Tokens{Input: new(int64(280)), Output: new(int64(64)), Total: new(int64(344))},
+			Price:  &usage.AppliedPrice{Source: usage.SourceModelsDev, Rates: usage.Rates{Input: 3, Output: 15}}},
+			[]string{"estimated cost $0.0018"}, "spent"},
+		{"reported cost", usage.Event{Model: "m", CostUSD: new(0.02), CostSource: usage.SourceUpstream},
+			[]string{"provider reported $0.02"}, "estimated"},
+		{"included usage", usage.Event{Model: "m", CostUSD: new(0.02), AccountKind: "oauth"},
+			[]string{"subscription", "$0.02 at API prices"}, "spent"},
 		{"a successful empty response", usage.Event{Model: "m", Account: "home", ReplyNote: usage.ReplyEmpty,
 			Tried: []llm.Tried{{Account: "home", Result: "ok"}}},
 			[]string{"✓ m completed", "The assistant reply was empty."}, "answered"},

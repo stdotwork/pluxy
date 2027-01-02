@@ -63,6 +63,18 @@ function Pane(props: {
   );
 }
 
+test("the cost source is visible without hovering, including for paid extra usage", () => {
+  const cost = (fields: Partial<UsageEvent>) =>
+    plain(renderToString(<Pane e={event({ cost_usd: 0.0018, ...fields })} />));
+  const price = { model: "opus-5", input: 3, output: 15, source: "models.dev" };
+  expect(cost({ price })).toContain("Estimated cost$0.0018");
+  expect(cost({ price, account_kind: "oauth", paid_extra: true })).toContain(
+    "Estimated cost$0.0018Extra usage",
+  );
+  expect(cost({ price, account_kind: "oauth" })).toContain("At API prices$0.0018subscription");
+  expect(cost({ cost_source: "upstream" })).toContain("Reported cost$0.0018");
+});
+
 function Lines(props: {
   events?: UsageEvent[];
   running?: ActiveRequest[];

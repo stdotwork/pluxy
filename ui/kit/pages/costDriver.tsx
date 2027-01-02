@@ -6,10 +6,10 @@ import { costDriver, hourName, spanFilters } from "./usageView";
 
 const t = strings("usage.costDriver", {
   title: "What drove the cost",
-  higher: "{model} had the biggest increase, up {extra} to {amount} compared with the day before.",
+  higher: "{model} had the biggest estimated increase, up {extra} to {amount} compared with the day before.",
   highest: "{model} accounted for {amount} of the {total} in estimated API costs.",
-  peak: "Spending across all models peaked at {amount} from {hour}.",
-  peakSelected: "Spending peaked at {amount} from {hour}.",
+  peak: "Estimated costs across all models peaked at {amount} from {hour}.",
+  peakSelected: "Estimated costs peaked at {amount} from {hour}.",
   missing: { one: "One request has no price.", other: "{count} requests have no price." },
   inspect: "See the model’s requests",
 });

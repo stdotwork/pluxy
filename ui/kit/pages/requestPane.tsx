@@ -38,7 +38,9 @@ const t = strings("requests.pane", {
   tokensCachedShort: "{cached} cached",
   tokensInOutShort: "in → out",
   cost: "Cost",
-  costCharged: "estimated paid use",
+  estimated: "Estimated cost",
+  reported: "Reported cost",
+  atRates: "At API prices",
   extra: "paid extra usage beyond the plan",
   unsupportedRate: "no rate for this service tier, media or tool",
   costSubscription: "at API prices, covered by your subscription",
@@ -47,6 +49,7 @@ const t = strings("requests.pane", {
   noCostWhy: "no tokens were used",
   costNotRecorded: "pluxy did not record a cost for this request",
   costChargedShort: "Paid per use",
+  extraShort: "Extra usage",
   costSubscriptionShort: "subscription",
   noPriceShort: "price unknown",
   noCostShort: "no tokens",
@@ -89,18 +92,20 @@ const t = strings("requests.pane", {
 
 const n = (v: number | undefined) => (v ?? 0).toLocaleString();
 
-export function costTile(e: UsageEvent): { value: string; sub: string; short: string; kind: string } {
+export function costTile(e: UsageEvent) {
   const cost = requestCost(e);
   switch (cost.kind) {
     case "charged":
       return {
+        label: t(e.cost_source === "upstream" ? "reported" : e.price ? "estimated" : "cost"),
         value: exactMoney(cost.usd),
-        sub: t(e.paid_extra ? "extra" : "costCharged"),
-        short: t("costChargedShort"),
+        sub: t(e.paid_extra ? "extra" : "costChargedShort"),
+        short: t(e.paid_extra ? "extraShort" : "costChargedShort"),
         kind: cost.kind,
       };
     case "subscription":
       return {
+        label: t("atRates"),
         value: exactMoney(cost.usd),
         sub: t("costSubscription"),
         short: t("costSubscriptionShort"),
@@ -108,6 +113,7 @@ export function costTile(e: UsageEvent): { value: string; sub: string; short: st
       };
     case "unpriced":
       return {
+        label: t("cost"),
         value: t("noCost"),
         sub: t(e.cost_reason ? "unsupportedRate" : "noPriceWhy"),
         short: t("noPriceShort"),
@@ -117,6 +123,7 @@ export function costTile(e: UsageEvent): { value: string; sub: string; short: st
       const unrecorded =
         e.cost_missing !== "no_tokens" && !!(e.tokens?.input_tokens || e.tokens?.output_tokens);
       return {
+        label: t("cost"),
         value: t("noCost"),
         sub: unrecorded ? t("costNotRecorded") : t("noCostWhy"),
         short: unrecorded ? t("notRecordedShort") : t("noCostShort"),
@@ -395,7 +402,7 @@ export function RequestPane(props: {
             )}
           </div>
           <div data-cost={cost.kind}>
-            <dt>{t("cost")}</dt>
+            <dt>{cost.label}</dt>
             <dd title={e.cost_usd !== undefined ? exactMoney(e.cost_usd) : undefined}>{cost.value}</dd>
             <dd class="request-tile-sub" title={cost.sub}>
               {cost.short}
